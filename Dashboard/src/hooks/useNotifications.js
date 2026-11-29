@@ -1,7 +1,7 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { notifyEvent } from '../lib/adminToast';
 import { hasActiveOrderPush } from '../utils/pushNotifications';
-import { notificationSoundReady, playNotificationSound, resumeNotificationSound, unlockNotificationSound } from '../utils/notificationSound';
+import { clearPendingNotificationSound, notificationSoundReady, playNotificationSound, resumeNotificationSound, unlockNotificationSound } from '../utils/notificationSound';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'https://api.crosscoin.in';
 const MAX_NOTIFICATIONS = 50;
@@ -118,6 +118,7 @@ export function useNotifications() {
         if (res.status === 401) return; // stop on auth failure (page reload restarts)
         if (res.ok) {
           const data = await res.json();
+          if (!alive) return;
           if (data.serverTime) sinceRef.current = data.serverTime;
           process(data);
         }
@@ -203,14 +204,17 @@ export function useNotifications() {
     const onGesture = () => { if (!notificationSoundReady()) unlockNotificationSound(); };
     evts.forEach((e) => window.addEventListener(e, onGesture, { passive: true }));
     window.addEventListener('pageshow', resumeNotificationSound);
+    window.addEventListener('focus', resumeNotificationSound);
 
     return () => {
       alive = false;
+      clearPendingNotificationSound();
       clearTimeout(backoffTimer);
       if (controller) { try { controller.abort(); } catch (_) {} }
       document.removeEventListener('visibilitychange', onVisible);
       evts.forEach((e) => window.removeEventListener(e, onGesture));
       window.removeEventListener('pageshow', resumeNotificationSound);
+      window.removeEventListener('focus', resumeNotificationSound);
     };
   }, [addNotification]);
 

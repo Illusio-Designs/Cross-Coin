@@ -1,9 +1,11 @@
 const ORDER_SOUND_URL = '/sounds/new-order.mp3';
+const MAX_TONE_AGE_MS = 60_000;
 
 let audioCtx = null;
 let orderBuffer = null;
 let bufferLoading = null;
 let fallbackAudio = null;
+let pendingTone = null;
 const listeners = new Set();
 
 export const notificationSoundReady = () => audioCtx?.state === 'running';
@@ -13,6 +15,7 @@ export function subscribeToNotificationSound(listener) {
 }
 
 function notifyState() {
+  playPendingTone();
   for (const listener of listeners) listener();
 }
 
@@ -33,7 +36,8 @@ function loadOrderSound(ctx) {
 }
 
 export function resumeNotificationSound() {
-  if (!audioCtx || audioCtx.state === 'closed' || notificationSoundReady()) return;
+  if (notificationSoundReady()) { playPendingTone(); return; }
+  if (!audioCtx || audioCtx.state === 'closed') return;
   try { audioCtx.resume()?.then(notifyState, notifyState); } catch { notifyState(); }
 }
 
@@ -103,11 +107,44 @@ function playSynth(type) {
   } catch (_) { return false; }
 }
 
+function playTone(type) {
+  return (type === 'order' && playOrderBuffer()) || playSynth(type);
+}
+
+function playPendingTone() {
+  if (!pendingTone) return;
+  if (Date.now() - pendingTone.receivedAt > MAX_TONE_AGE_MS) {
+    pendingTone = null;
+  } else if (!document.hidden && notificationSoundReady() && playTone(pendingTone.type)) {
+    pendingTone = null;
+  }
+}
+
+export function clearPendingNotificationSound() {
+  pendingTone = null;
+}
+
+export function previewNotificationSound() {
+  // Use the interrupted live alert as the confirmation tone if there is one.
+  if (!pendingTone || Date.now() - pendingTone.receivedAt > MAX_TONE_AGE_MS) {
+    pendingTone = { type: 'whatsapp', receivedAt: Date.now() };
+  }
+  unlockNotificationSound();
+  playPendingTone();
+}
+
 export function playNotificationSound(type) {
-  if (notificationSoundReady()) {
-    if (type === 'order' && playOrderBuffer()) return;
-    playSynth(type);
-    return;
+  const visible = !document.hidden;
+  if (visible) pendingTone = null;
+  if (playTone(type)) return;
+
+  // A live alert may arrive as iOS is restoring audio, or before the first tap.
+  // Keep one recent tone so that alert still has an audible cue once audio starts.
+  const queued = visible ? { type, receivedAt: Date.now() } : null;
+  if (queued) {
+    pendingTone = queued;
+    resumeNotificationSound();
+    if (window.AudioContext || window.webkitAudioContext) return;
   }
   // Keep the order tone available if the browser allows HTML audio playback.
   if (type !== 'order' || typeof Audio === 'undefined') return;
@@ -117,6 +154,8 @@ export function playNotificationSound(type) {
       fallbackAudio.volume = 0.85;
     }
     fallbackAudio.currentTime = 0;
-    fallbackAudio.play()?.catch(() => {});
+    fallbackAudio.play()?.then(() => {
+      if (pendingTone === queued) pendingTone = null;
+    }, () => {});
   } catch { /* Wait for another gesture. */ }
 }

@@ -5,7 +5,7 @@ import { useNotifications } from '../../hooks/useNotifications';
 import { SkeletonList } from '../ui/Skeleton';
 import { enablePush, sendTestPush, pushSupported, pushPermission } from '../../utils/pushNotifications';
 import { showError, showSuccess } from '../../utils/toastNotification';
-import { notificationSoundReady, subscribeToNotificationSound, unlockNotificationSound } from '../../utils/notificationSound';
+import { notificationSoundReady, previewNotificationSound, subscribeToNotificationSound } from '../../utils/notificationSound';
 
 function timeAgo(date) {
   const s = Math.floor((Date.now() - new Date(date)) / 1000);
@@ -130,12 +130,12 @@ export default function NotificationBell() {
             </div>
           </div>
 
-          {!soundReady && (
-            <div className="notif-sound-setup">
-              <span>Sound while the app is open</span>
-              <button type="button" className="notif-enable" onClick={unlockNotificationSound}>Enable sound</button>
-            </div>
-          )}
+          <div className="notif-sound-setup">
+            <span>Sound while the app is open</span>
+            <button type="button" className="notif-enable" onClick={previewNotificationSound}>
+              {soundReady ? 'Preview sound' : 'Enable sound'}
+            </button>
+          </div>
 
           {iosNeedsInstall && (
             <div style={{
