@@ -3,6 +3,7 @@ import { useRouter } from "next/router";
 import Link from "next/link";
 import { useAuth } from "../context/AuthContext";
 import ObzusLogo from "../components/common/ObzusLogo";
+import { unlockNotificationSound } from "../utils/notificationSound";
 
 const EyeIcon = () => (
   <svg width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
@@ -29,6 +30,7 @@ export default function AdminLogin() {
 
   const handleLogin = async (e) => {
     e.preventDefault();
+    unlockNotificationSound();
     setError("");
     setLoading(true);
     try {

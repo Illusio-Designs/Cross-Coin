@@ -394,6 +394,8 @@
 .notif-enable { color: var(--ds-color-text); }
 .notif-clear { color: var(--ds-color-text-muted); }
 .notif-clear:hover { color: var(--ds-color-text); }
+.notif-sound-setup { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 16px 10px; color: var(--ds-color-text-muted); font-size: 12px; }
+.notif-sound-setup .notif-enable { min-height: 36px; padding-inline: 10px; border: 1px solid var(--ds-color-border); border-radius: 8px; }
 .notif-empty { padding: 34px 16px; text-align: center; color: var(--ds-color-text-faint); font-size: 13px; }
 
 /* One notification = one card, with a colour wash spreading like the toast. */

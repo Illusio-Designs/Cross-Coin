@@ -1,10 +1,11 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useSyncExternalStore } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Notification01Icon, Package01Icon, WhatsappIcon, Tick02Icon } from '@hugeicons/core-free-icons';
 import { useNotifications } from '../../hooks/useNotifications';
 import { SkeletonList } from '../ui/Skeleton';
 import { enablePush, sendTestPush, pushSupported, pushPermission } from '../../utils/pushNotifications';
 import { showError, showSuccess } from '../../utils/toastNotification';
+import { notificationSoundReady, subscribeToNotificationSound, unlockNotificationSound } from '../../utils/notificationSound';
 
 function timeAgo(date) {
   const s = Math.floor((Date.now() - new Date(date)) / 1000);
@@ -21,6 +22,7 @@ const ICONS = {
 
 export default function NotificationBell() {
   const { notifications, unreadCount, markAllRead, clearAll, seeding } = useNotifications();
+  const soundReady = useSyncExternalStore(subscribeToNotificationSound, notificationSoundReady, () => false);
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
 
@@ -50,6 +52,8 @@ export default function NotificationBell() {
       else if (r.reason === 'disabled') showError('notifyFailed', 'Push is not configured on the server yet (VAPID keys missing).');
       else if (r.reason === 'unsupported') showError('notifyFailed', 'This browser does not support push notifications.');
       else showError('notifyFailed', 'Could not enable notifications. Please try again.');
+    } catch {
+      showError('notifyFailed', 'Could not enable notifications. Please try again.');
     } finally { setPushBusy(false); }
   };
 
@@ -125,6 +129,13 @@ export default function NotificationBell() {
               )}
             </div>
           </div>
+
+          {!soundReady && (
+            <div className="notif-sound-setup">
+              <span>Sound while the app is open</span>
+              <button type="button" className="notif-enable" onClick={unlockNotificationSound}>Enable sound</button>
+            </div>
+          )}
 
           {iosNeedsInstall && (
             <div style={{
