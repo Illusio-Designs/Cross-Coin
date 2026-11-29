@@ -103,6 +103,27 @@ const rupee = (n) => '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN');
 const plural = (n, w) => `${Number(n || 0).toLocaleString('en-IN')} ${w}${Number(n) === 1 ? '' : 's'}`;
 const PRIORITY_LABEL = { urgent: 'Urgent', today: 'Today', later: 'When free' };
 
+function PaymentMixCard({ mix }) {
+  const total = mix ? mix.cod + mix.prepaid : 0;
+  const codTenths = total ? Math.round(1000 * mix.cod / total) : 0;
+  return (
+    <div className="hm-kpi">
+      <span className="kl">COD vs prepaid · today</span>
+      {!mix ? <span className="kf">Payment split unavailable.</span> : total === 0 ? (
+        <span className="kf">No orders placed today.</span>
+      ) : (
+        <>
+          <dl className="hm-payment-mix">
+            <div><dt>COD</dt><dd><strong>{codTenths / 10}%</strong><span>{plural(mix.cod, 'order')}</span></dd></div>
+            <div><dt>Prepaid</dt><dd><strong>{(1000 - codTenths) / 10}%</strong><span>{plural(mix.prepaid, 'order')}</span></dd></div>
+          </dl>
+          <div className="hm-payment-mix-bar" aria-hidden="true"><span style={{ width: `${codTenths / 10}%` }} /></div>
+        </>
+      )}
+    </div>
+  );
+}
+
 // Card copy for each queue the backend returns.
 function queueCard(q) {
   switch (q.key) {
@@ -221,7 +242,7 @@ function TodayHome() {
       {first ? (
         <section className="hm-kpis" aria-label="Numbers" role="status" aria-busy="true">
           <span className="ds-sr-only">Loading figures…</span>
-          {['Orders today', 'Booked today', 'Net sales · this month', 'RTO rate · 30 days'].map((l) => (
+          {['Orders today', 'Booked today', 'Net sales · this month', 'RTO rate · 30 days', 'COD vs prepaid · today'].map((l) => (
             <div className="hm-kpi" key={l}><span className="kl">{l}</span><Skeleton w="55%" h={26} /><Skeleton w="80%" h={11} /></div>
           ))}
         </section>
@@ -231,6 +252,7 @@ function TodayHome() {
         <div className="hm-kpi"><span className="kl">Booked today</span><span className="kv">{rupee(k.bookedToday)}</span><span className="kf"><Delta v={k.bookedDelta} /> avg order {rupee(k.aovToday)}</span></div>
         <div className="hm-kpi"><span className="kl">Net sales · this month</span><span className="kv">{rupee(k.netSalesMonth)}</span><span className="kf">delivered minus {rupee(k.refundsMonth)} refunds</span></div>
         <div className="hm-kpi"><span className="kl">RTO rate · 30 days</span><span className="kv">{k.rto30 ?? 0}%</span><span className="kf">{rtoDelta != null && <b className={rtoDelta <= 0 ? 'up' : 'down'}>{rtoDelta <= 0 ? '▼' : '▲'} {Math.abs(rtoDelta)} pts </b>}COD {k.codRto30 ?? 0}% · prepaid {k.prepaidRto30 ?? 0}%</span></div>
+        <PaymentMixCard mix={k.paymentMixToday} />
       </section>
       )}
 

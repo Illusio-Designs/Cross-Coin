@@ -37,3 +37,24 @@ test('unavailable delivery history is distinct from seven zero-delivery days', a
   });
   expect(await getToday()).toMatchObject({ deliveredWeek: null });
 });
+
+test('today’s payment mix uses the same India date and brand as orders today', async () => {
+  sequelize.query.mockImplementation(async (sql) => sql.includes('AS cod_orders')
+    ? [{ orders: '7', cod_orders: '4', booked: '1500', booked_n: '5' }] : [{}]);
+
+  const result = await getToday({ brandId: 8 });
+  expect(result.kpis).toMatchObject({ ordersToday: 7, paymentMixToday: { cod: 4, prepaid: 3 } });
+  const [sql, options] = sequelize.query.mock.calls.find(([query]) => query.includes('AS cod_orders'));
+  expect(sql).toContain("COUNT(CASE WHEN LOWER(o.payment_type) = 'cod' THEN 1 END) AS cod_orders");
+  expect(sql).toContain('o.created_at >= :todayStart AND o.created_at <= :now AND o.brand_id = :brandId');
+  expect(options.replacements).toMatchObject({
+    brandId: 8,
+    todayStart: new Date('2026-11-25T18:30:00Z'),
+    now: new Date('2026-11-25T19:00:00Z'),
+  });
+});
+
+test('today’s payment mix is empty when no orders were placed', async () => {
+  sequelize.query.mockResolvedValue([{}]);
+  expect((await getToday()).kpis.paymentMixToday).toEqual({ cod: 0, prepaid: 0 });
+});

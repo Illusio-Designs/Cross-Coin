@@ -139,7 +139,8 @@ async function getToday({ brandId = null } = {}) {
   // ── Today vs the same time yesterday ──
   const [[t], [y]] = await Promise.all([
     q(`SELECT COUNT(*) AS orders, COALESCE(SUM(CASE WHEN ${NOT_CANCELLED} THEN o.final_amount END), 0) AS booked,
-              SUM(${NOT_CANCELLED}) AS booked_n
+              SUM(${NOT_CANCELLED}) AS booked_n,
+              COUNT(CASE WHEN LOWER(o.payment_type) = 'cod' THEN 1 END) AS cod_orders
          FROM orders o WHERE o.created_at >= :todayStart AND o.created_at <= :now${b}`, R),
     q(`SELECT COUNT(*) AS orders, COALESCE(SUM(CASE WHEN ${NOT_CANCELLED} THEN o.final_amount END), 0) AS booked
          FROM orders o WHERE o.created_at >= :yStart AND o.created_at <= :yNow${b}`, R),
@@ -153,8 +154,11 @@ async function getToday({ brandId = null } = {}) {
     salesSummary({ start: dayStartTZ(shiftYmd(today, -29)), end: now, brandId }),
   ]);
 
+  const ordersToday = num(t.orders);
+  const codToday = num(t.cod_orders);
   const kpis = {
-    ordersToday: num(t.orders), ordersDelta: pct(num(t.orders), num(y.orders)),
+    ordersToday, ordersDelta: pct(ordersToday, num(y.orders)),
+    paymentMixToday: { cod: codToday, prepaid: ordersToday - codToday },
     bookedToday: Math.round(num(t.booked)), bookedDelta: pct(num(t.booked), num(y.booked)),
     aovToday: num(t.booked_n) > 0 ? Math.round(num(t.booked) / num(t.booked_n)) : 0,
     netSalesMonth: Math.round(month.summary.netSales || 0), refundsMonth: Math.round(month.summary.refunds || 0),
