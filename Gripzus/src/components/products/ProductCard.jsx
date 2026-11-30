@@ -1,3 +1,4 @@
+import { catalogItemAttributes } from '../../utils/ecommerceTracking';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useCart } from '../../context/CartContext';
@@ -59,7 +60,7 @@ export default function ProductCard({ product }) {
   };
 
   return (
-    <article className="group flex h-full flex-col">
+    <article {...catalogItemAttributes(product, price)} className="group flex h-full flex-col">
 
       {/* ── Image — 1px architectural frame on warm paper ─────────── */}
       <div className="relative border border-line overflow-hidden bg-paper-warm">

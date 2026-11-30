@@ -1,3 +1,4 @@
+import { catalogItemAttributes } from '../../utils/ecommerceTracking';
 import { formatRupees } from '../../utils/formatRupees';
 import React, { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/router";
@@ -117,7 +118,7 @@ const ProductCard = ({ product, onProductClick, onAddToCart, index = 0 }) => {
   });
 
   return (
-    <div ref={cardRef} className="product-card" onClick={handleCardClick} style={{ cursor: "pointer" }}>
+    <div ref={cardRef} {...catalogItemAttributes(product, price)} data-ga-card-navigation className="product-card" onClick={handleCardClick} style={{ cursor: "pointer" }}>
       <div className="product-image">
         <div className="product-image__inner">
           <SafeImage

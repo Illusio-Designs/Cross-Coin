@@ -183,7 +183,7 @@ async function restockReturn(ret, order, adminId) {
 async function issueReturnRefund(ret, order, adminId, brandId) {
   const { Op } = require('sequelize');
   const eligible = Number(ret.requested_amount) || Number(order.final_amount) || 0;
-  const { amount: refundAmount } = resolveRefundAmount(ret.refund_amount, eligible);
+  const { amount: refundAmount, paise: refundPaise } = resolveRefundAmount(ret.refund_amount, eligible);
 
   // Gateway payments are stored as 'successful' / 'completed' (no 'paid');
   // 'refund_pending' is a paid payment whose earlier refund failed (retry).
@@ -213,16 +213,29 @@ async function issueReturnRefund(ret, order, adminId, brandId) {
     return { ok: false, code: 'PROOF_REQUIRED', message: 'Upload the payout proof screenshot, then press Issue refund.' };
   }
   const newPayStatus = refundAmount >= eligible ? 'refunded' : 'partial_refund';
-  await order.update({ payment_status: newPayStatus });
-  await OrderStatusHistory.create({
-    order_id: order.id, status: order.status, updated_by: adminId,
-    notes: `Manual refund ₹${refundAmount} for return ${ret.return_number} (proof on file)`,
+  const { sequelize } = require('../config/db.js');
+  const { committedTransaction } = require('../utils/committedTransaction.js');
+  const recorded = await committedTransaction(sequelize, async (t, afterCommit) => {
+    const currentOrder = await Order.findByPk(order.id, { transaction: t, lock: true });
+    const currentReturn = await Return.findByPk(ret.id, { transaction: t, lock: true });
+    if (!currentOrder || currentReturn?.status !== 'received' || !currentReturn.payout_proof) return false;
+    await currentOrder.update({ payment_status: newPayStatus }, { transaction: t });
+    await OrderStatusHistory.create({
+      order_id: currentOrder.id, status: currentOrder.status, updated_by: adminId,
+      notes: `Manual refund ₹${refundAmount} for return ${ret.return_number} (proof on file)`,
+    }, { transaction: t });
+    await currentReturn.update({ status: 'refunded', refunded_at: new Date() }, { transaction: t });
+    afterCommit(`GA4 manual refund ${ret.return_number}`, () => {
+      const { sendGARefund } = require('../integration/googleAnalytics.js');
+      return sendGARefund(currentOrder, refundPaise);
+    });
+    return true;
   });
+  if (!recorded) return { ok: false, message: 'This payout could not be recorded or was already refunded.' };
   try {
     const { auditLog } = require('../services/orderService.js');
     await auditLog(order.id, 'refund', adminId, 'admin', { return_number: ret.return_number, amount: refundAmount, manual: true });
   } catch (e) { logger.warn(`audit skipped: ${e.message}`); }
-  await ret.update({ status: 'refunded', refunded_at: new Date() });
   await closeReturnedOrder(order, adminId, ret);
   require('../services/loyaltyService.js').reversePointsLater(order.id, {
     amount: refundAmount >= eligible ? null : refundAmount, ref: `return-${ret.return_number}`, reason: `returned (${ret.return_number})`,

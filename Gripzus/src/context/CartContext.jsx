@@ -7,7 +7,8 @@ import {
   clearCart as apiClearCart,
 } from '../services/cart';
 import { toastAddedToCart, toastRemovedFromCart, toastCartCleared } from '../utils/toast';
-import { fbTrack } from '../utils/pixel';
+import { trackCartRemoval } from '../utils/ecommerceTracking';
+import { fbTrack, googleEvent } from '../utils/pixel';
 
 /* Gripzus cart — backend-synced (same model as Knitwink).
 
@@ -319,11 +320,13 @@ export function CartProvider({ children }) {
       } catch {
         setItems((prev) => prev.filter((p) => lineKey(p) !== key));
       }
+      if (ok) trackCartRemoval(googleEvent, it);
       toastRemovedFromCart(it.name);
       return;
     }
 
     setItems((prev) => prev.filter((p) => lineKey(p) !== key));
+    trackCartRemoval(googleEvent, it);
     toastRemovedFromCart(it.name);
   }, [items]);
 

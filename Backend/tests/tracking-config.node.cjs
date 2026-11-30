@@ -82,13 +82,45 @@ test('missing or unknown brand does not fall back to Crosscoin', async () => {
   }
 });
 
+const analyticsRoutes = {
+  express: { Router: () => ({ post() {} }) },
+  crypto: {},
+  '../middleware/authMiddleware.js': {},
+};
+
 test('server GA does not send to shared credentials or use brand 1 for an unscoped order', async () => {
   let posts = 0;
   const helper = settings(async () => null, { GA_MEASUREMENT_ID: 'G-GLOBAL', GA_API_SECRET: 'global' });
   const { sendGAEvent } = load('integration/googleAnalytics.js', {
+    ...analyticsRoutes,
     axios: { post: async () => { posts++; } }, '../services/settingsHelper': helper,
   });
   await sendGAEvent('purchase', {});
   await sendGAEvent('purchase', { brand_id: 2 });
   assert.equal(posts, 0);
+});
+
+test('GA4 reports a refund in rupees under the original transaction and its brand', async () => {
+  const requests = [];
+  const { sendGARefund } = load('integration/googleAnalytics.js', {
+    ...analyticsRoutes,
+    axios: { post: async (url, body) => requests.push([url, body]) },
+    '../services/settingsHelper': { getSetting: async (brandId, key) => {
+      assert.equal(brandId, 3);
+      return key === 'GA_MEASUREMENT_ID' ? 'G-BRAND3' : 'test-secret';
+    } },
+    '../services/metaOrderOutcomes.js': {
+      trackingFor: async () => ({ ga_client_id: '123.456', ga_session_id: '123456789' }),
+    },
+  });
+  await sendGARefund({ brand_id: 3, order_number: 'ORDER-3' }, 21935);
+  assert.equal(requests.length, 1);
+  const [[url, body]] = requests;
+  assert.match(url, /measurement_id=G-BRAND3/);
+  assert.equal(body.client_id, '123.456');
+  assert.equal(body.events[0].name, 'refund');
+  assert.equal(body.events[0].params.transaction_id, 'ORDER-3');
+  assert.equal(body.events[0].params.value, 219.35);
+  assert.equal(body.events[0].params.currency, 'INR');
+  assert.equal('items' in body.events[0].params, false);
 });

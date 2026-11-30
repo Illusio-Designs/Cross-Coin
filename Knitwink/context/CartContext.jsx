@@ -9,7 +9,8 @@ import {
   clearCart as apiClearCart,
 } from '@/lib/api/cart';
 import { toastAddedToCart } from '@/lib/toast';
-import { fbTrack } from '@/utils/pixel';
+import { trackCartRemoval } from '@/utils/ecommerceTracking';
+import { fbTrack, googleEvent } from '@/utils/pixel';
 
 const GUEST_CART_KEY = 'knitwink_guest_cart';
 
@@ -245,12 +246,14 @@ export function CartProvider({ children }) {
     if (isAuthenticated()) {
       try {
         await apiRemoveFromCart(item.productId, item.variationId ?? null);
+        trackCartRemoval(googleEvent, item);
         const data = await apiGetCart();
         setCartItems(Array.isArray(data) ? data.map(normalizeApiItem) : []);
         return;
       } catch { /* fall through to local remove */ }
     }
     setCartItems(prev => prev.filter(i => i.id !== itemId));
+    trackCartRemoval(googleEvent, item);
   };
 
   const updateQuantity = async (itemId, newQty) => {

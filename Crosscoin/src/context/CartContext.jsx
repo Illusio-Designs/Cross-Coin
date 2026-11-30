@@ -1,3 +1,5 @@
+import { trackCartRemoval } from '../utils/ecommerceTracking';
+import { gtagTrack } from '../utils/gtagTrack';
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import {
   getCart as apiGetCart,
@@ -269,6 +271,7 @@ function CartProvider({ children }) {
         );
         const backendCart = await apiGetCart();
         setCartItems(backendCart);
+        trackCartRemoval(gtagTrack, itemToRemove);
         showRemoveFromCartSuccessToast(itemToRemove?.name || 'Item');
       } catch (error) {
         showRemoveFromCartErrorToast(error.message || 'Failed to remove item');
@@ -278,6 +281,7 @@ function CartProvider({ children }) {
         const newItems = prevItems.filter(item => item.id !== itemId);
         return newItems;
       });
+      trackCartRemoval(gtagTrack, itemToRemove);
       showRemoveFromCartSuccessToast(itemToRemove?.name || 'Item');
     }
   };

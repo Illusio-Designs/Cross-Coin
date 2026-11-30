@@ -72,6 +72,7 @@ const FILES = [
   { source: 'shared/frontend/ProductVideos.module.css', dest: (base) => `${base}components/product/ProductVideos.module.css`, brands: REEL_STORES },
   { source: 'shared/frontend/productVideos.js', dest: (base) => `${base}lib/productVideos.js`, brands: REEL_STORES },
   { source: 'shared/frontend/buyingFlow.js', dest: (base) => `${base}lib/buyingFlow.js` },
+  { source: 'shared/frontend/ecommerceTracking.js', dest: (base) => `${base}utils/ecommerceTracking.js` },
   { source: 'shared/frontend/purchasePixel.js', dest: (base) => `${base}utils/purchasePixel.js` },
   { source: 'shared/frontend/thankYou.js', dest: (base) => `${base}lib/thankYou.js`, vars: (brand) => ({ __PURCHASE_KEY__: PURCHASE_KEYS[brand] }) },
   {

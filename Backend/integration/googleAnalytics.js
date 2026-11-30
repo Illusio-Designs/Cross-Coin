@@ -55,7 +55,7 @@ async function sendGAEvent(eventName, order, params = {}) {
         transaction_id: order.order_number || '',
         value: parseFloat(order.total_amount || order.final_amount || 0),
         currency: order.currency || 'INR',
-        items,
+        ...(items.length ? { items } : {}),
         ...session,
         ...params,
       },
@@ -118,3 +118,15 @@ router.post('/test', isAuthenticated, isAdmin, async (req, res) => {
 
 module.exports = router;
 module.exports.sendGAEvent = sendGAEvent;
+module.exports.sendGARefund = async (order, amountPaise) => {
+  if (!order?.brand_id || !order.order_number || !Number.isSafeInteger(amountPaise) || amountPaise <= 0) return;
+  const { trackingFor } = require('../services/metaOrderOutcomes.js');
+  const tracking = await trackingFor(order.brand_id, order.order_number);
+  return sendGAEvent('refund', {
+    brand_id: order.brand_id,
+    order_number: order.order_number,
+    ga_client_id: tracking.ga_client_id,
+    ga_session_id: tracking.ga_session_id,
+    currency: 'INR',
+  }, { value: amountPaise / 100 });
+};

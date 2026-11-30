@@ -1,9 +1,9 @@
-jest.mock('../../model/paymentModel.js', () => ({ Payment: { findOne: jest.fn() } }));
-jest.mock('../../model/orderModel.js', () => ({ Order: {} }));
+jest.mock('../../model/paymentModel.js', () => ({ Payment: { findOne: jest.fn(), findByPk: jest.fn() } }));
+jest.mock('../../model/orderModel.js', () => ({ Order: { findOne: jest.fn() } }));
 jest.mock('../../model/userModel.js', () => ({ User: {} }));
 jest.mock('../../model/guestUserModel.js', () => ({ GuestUser: {} }));
 jest.mock('../../model/orderItemModel.js', () => ({ OrderItem: {} }));
-jest.mock('../../config/db.js', () => ({ sequelize: { query: jest.fn() } }));
+jest.mock('../../config/db.js', () => ({ sequelize: { query: jest.fn(), transaction: jest.fn() } }));
 jest.mock('../../services/razorpayService.js', () => ({}));
 jest.mock('../../services/settingsHelper.js', () => ({ getSetting: async () => 'fixture-secret' }));
 jest.mock('../../services/paymentsAdminService.js', () => ({ findMissingRazorpayOrders: jest.fn() }));
@@ -12,11 +12,14 @@ jest.mock('../../services/orderCreationService.js', () => ({}));
 jest.mock('../../services/prepaidOrderRecovery.js', () => ({ handleCapture: jest.fn() }));
 jest.mock('../../config/logging.js', () => ({ logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn() } }));
 jest.mock('../../integration/facebookPixel.js', () => ({}));
-jest.mock('../../integration/googleAnalytics.js', () => ({}));
+jest.mock('../../integration/googleAnalytics.js', () => ({ sendGARefund: jest.fn() }));
 
 const crypto = require('node:crypto');
 const { razorpayWebhook, adminMissingRazorpayOrders } = require('../../controller/paymentController.js');
 const { sequelize } = require('../../config/db.js');
+const { Payment } = require('../../model/paymentModel.js');
+const { Order } = require('../../model/orderModel.js');
+const { sendGARefund } = require('../../integration/googleAnalytics.js');
 const { handleCapture } = require('../../services/prepaidOrderRecovery.js');
 const { findMissingRazorpayOrders } = require('../../services/paymentsAdminService.js');
 
@@ -57,6 +60,28 @@ test('an invalid Razorpay signature cannot queue a payment', async () => {
   await razorpayWebhook(req, res);
   expect(res.status).toHaveBeenCalledWith(400);
   expect(handleCapture).not.toHaveBeenCalled();
+});
+
+test('a processed refund webhook reports the settled amount once for the original brand', async () => {
+  const { req, res } = fixture();
+  req.body = { event: 'refund.processed', payload: { refund: { entity: { id: 'rfnd_fixture', amount: 21935 } } } };
+  req.rawBody = Buffer.from(JSON.stringify(req.body));
+  req.headers['x-razorpay-signature'] = crypto.createHmac('sha256', 'fixture-secret').update(req.rawBody).digest('hex');
+  const row = { id: 9, order_id: 2, brand_id: 3, amount_paid: -21935, status: 'refunded', notes: 'Refund requested' };
+  row.update = jest.fn(async (patch) => Object.assign(row, patch));
+  const order = { id: 2, brand_id: 3, order_number: 'ORDER-2' };
+  Payment.findOne.mockResolvedValue(row);
+  Payment.findByPk.mockResolvedValue(row);
+  Order.findOne.mockResolvedValue(order);
+  sequelize.transaction.mockImplementation((work) => work({}));
+
+  await razorpayWebhook(req, res);
+  await razorpayWebhook(req, res);
+  await new Promise((resolve) => setImmediate(resolve));
+
+  expect(sendGARefund).toHaveBeenCalledTimes(1);
+  expect(sendGARefund).toHaveBeenCalledWith(order, 21935);
+  expect(Order.findOne).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 2, brand_id: 3 } }));
 });
 
 test('the day check uses IST midnight and ends on the selected day', async () => {

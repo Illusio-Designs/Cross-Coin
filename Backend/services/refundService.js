@@ -114,6 +114,15 @@ async function processRefund({ paymentId, amount = null, reason, adminId, brandI
       refundStatus = razorpayRefund.status;
     }
     const gatewayLabel = isCustomCheckout ? 'Custom checkout refund ref' : 'Razorpay refund ID';
+    const normalizedStatus = String(refundStatus || '').toLowerCase();
+    const refundCompleted = isCustomCheckout
+      ? ['processed', 'completed'].includes(normalizedStatus)
+      : normalizedStatus === 'processed';
+    // Share this marker with the Razorpay webhook so an already processed
+    // API response and its later webhook emit only one GA4 refund.
+    const processedNote = refundCompleted && !isCustomCheckout
+      ? ` · processed by Razorpay ${new Date().toISOString().slice(0, 10)}`
+      : '';
 
     // Update payment record
     await payment.update({
@@ -138,7 +147,7 @@ async function processRefund({ paymentId, amount = null, reason, adminId, brandI
       // Store in paise like every other gateway payment row.
       amount_paid: -refundPaise,
       status: 'refunded',
-      notes: `Refund for order ${order.order_number}: ${reason}`,
+      notes: `Refund for order ${order.order_number}: ${reason}${processedNote}`,
       brand_id: brandId,
     }, { transaction: t });
 
@@ -157,6 +166,13 @@ async function processRefund({ paymentId, amount = null, reason, adminId, brandI
       refundId, gateway: isCustomCheckout ? "custom-checkout" : "razorpay",
       reason,
     }, t);
+
+    if (refundCompleted) {
+      afterCommit(`GA4 refund ${refundId}`, () => {
+        const { sendGARefund } = require('../integration/googleAnalytics.js');
+        return sendGARefund(order, refundPaise);
+      });
+    }
 
     // Take back the loyalty points this order earned (prorated for a partial refund).
     afterCommit(`refund loyalty ${order.order_number}`, () => {

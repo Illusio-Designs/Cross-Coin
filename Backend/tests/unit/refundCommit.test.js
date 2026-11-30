@@ -9,6 +9,7 @@ jest.mock('../../services/customCheckoutService.js', () => ({initiateRefund:jest
 jest.mock('../../services/orderService.js', () => ({auditLog:jest.fn()}));
 jest.mock('../../services/whatsappService.js', () => ({sendRefundProcessed:jest.fn()}));
 jest.mock('../../services/loyaltyService.js', () => ({reversePointsLater:jest.fn()}));
+jest.mock('../../integration/googleAnalytics.js', () => ({sendGARefund:jest.fn()}));
 const {sequelize}=require('../../config/db.js');
 const {Payment}=require('../../model/paymentModel.js');
 const {Order}=require('../../model/orderModel.js');
@@ -18,6 +19,7 @@ const gateway=require('../../services/razorpayService.js');
 const custom=require('../../services/customCheckoutService.js');
 const whatsapp=require('../../services/whatsappService.js');
 const loyalty=require('../../services/loyaltyService.js');
+const { sendGARefund } = require('../../integration/googleAnalytics.js');
 const {processRefund}=require('../../services/refundService.js');
 let scheduled,releaseCommit,commitError;
 const options={paymentId:10,amount:null,reason:'Customer cancelled',adminId:5,brandId:3};
@@ -41,14 +43,17 @@ test('refund notifications and loyalty reversal wait for the refund records to c
  const result=processRefund(options);await waitForWork();
  expect(gateway.createRefund).toHaveBeenCalledWith('pay_fixture',expect.objectContaining({amount:799,brandId:3}));
  expect(scheduled).toHaveLength(0);expect(loyalty.reversePointsLater).not.toHaveBeenCalled();expect(whatsapp.sendRefundProcessed).not.toHaveBeenCalled();
+ expect(sendGARefund).not.toHaveBeenCalled();
  releaseCommit();await expect(result).resolves.toMatchObject({success:true});await finish();
  expect(loyalty.reversePointsLater).toHaveBeenCalledWith(1,expect.objectContaining({ref:'rfnd_fixture'}));
  expect(whatsapp.sendRefundProcessed).toHaveBeenCalledWith('9999999999',expect.objectContaining({orderNumber:'ORDER-1',amount:'799.00'}),3);
+ expect(sendGARefund).toHaveBeenCalledWith(expect.objectContaining({ order_number: 'ORDER-1', brand_id: 3 }), 79900);
 });
 test('failed refund commit never sends a success message or reverses loyalty',async()=>{
  const result=processRefund(options);await waitForWork();commitError=new Error('commit failed');releaseCommit();
  await expect(result).rejects.toThrow('commit failed');await finish();
  expect(loyalty.reversePointsLater).not.toHaveBeenCalled();expect(whatsapp.sendRefundProcessed).not.toHaveBeenCalled();
+ expect(sendGARefund).not.toHaveBeenCalled();
 });
 test('failed refund audit never queues a success message or loyalty reversal',async()=>{
  OrderStatusHistory.create.mockRejectedValueOnce(new Error('audit failed'));
@@ -66,6 +71,7 @@ test('custom-checkout refund keeps its provider route, amount and brand',async()
  expect(custom.initiateRefund).toHaveBeenCalledWith(3,{transaction_id:'provider_txn',cart_id:'cart-123',amount:200,refund_type:'PARTIAL'});
  expect(gateway.createRefund).not.toHaveBeenCalled();
  expect(loyalty.reversePointsLater).toHaveBeenCalledWith(1,expect.objectContaining({amount:200,ref:'provider_refund_fixture'}));
+ expect(sendGARefund).not.toHaveBeenCalled();
 });
 test.each([0,'0','',NaN,Infinity,-1,'200oops',true,0.001,799.01])('invalid amount %p never calls a gateway or writes a refund',async(amount)=>{
  releaseCommit();await expect(processRefund({...options,amount})).rejects.toThrow('Refund amount');
@@ -95,6 +101,19 @@ test('simultaneous refund requests serialize on the order and re-read the paymen
 
 test('a custom refund keeps paise precision for a direct Razorpay payment',async()=>{
  releaseCommit();await expect(processRefund({...options,amount:'219.35'})).resolves.toMatchObject({refund:{amount:219.35,is_partial:true}});
+ await finish();
  expect(gateway.createRefund).toHaveBeenCalledWith('pay_fixture',expect.objectContaining({amount:219.35,brandId:3}));
  expect(Payment.create).toHaveBeenCalledWith(expect.objectContaining({amount_paid:-21935}),expect.anything());
+ expect(sendGARefund).toHaveBeenCalledWith(expect.objectContaining({ order_number: 'ORDER-1' }), 21935);
+});
+
+test('a pending Razorpay refund waits for the processed webhook', async () => {
+  gateway.createRefund.mockResolvedValueOnce({ id: 'rfnd_pending', status: 'pending' });
+  releaseCommit();
+  await processRefund(options);
+  await finish();
+  expect(sendGARefund).not.toHaveBeenCalled();
+  expect(Payment.create).toHaveBeenCalledWith(expect.objectContaining({
+    notes: expect.not.stringContaining('processed by Razorpay'),
+  }), expect.anything());
 });

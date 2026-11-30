@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { getConsent } from "@/lib/consent";
 import { fbqTrack, relayFirstPageView } from "@/utils/fbqTrack";
 import { gtagTrack } from "@/utils/gtagTrack";
+import { observeCatalog } from "@/utils/ecommerceTracking";
 
 // The tracking scripts (gtag / fbq / Clarity) are now rendered server-side in
 // _document.jsx, reading the IDs from Brand Settings via
@@ -46,6 +47,13 @@ function useRouteTracking() {
 
 const Analytics = () => {
   useRouteTracking();
+  useEffect(() => {
+    if (window.location.hostname !== "localhost") {
+      return observeCatalog((event, params) => {
+        if (getConsent().analytics) gtagTrack(event, params);
+      });
+    }
+  }, []);
   return null;
 };
 

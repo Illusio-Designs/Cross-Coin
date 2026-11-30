@@ -10,7 +10,8 @@ import {
   toastAddedToCart, toastRemovedFromCart, toastCartCleared,
   toastAddedToWishlist, toastRemovedFromWishlist,
 } from '@/lib/toast';
-import { fbTrack, trackWishlist } from '@/utils/pixel';
+import { trackCartRemoval } from '@/utils/ecommerceTracking';
+import { fbTrack, googleEvent, trackWishlist } from '@/utils/pixel';
 import { packLineId } from '@/lib/packPricing';
 
 /**
@@ -127,12 +128,12 @@ export function StoreProvider({ children }) {
   }, []);
 
   const removeFromCart = useCallback((id, size) => {
-    setCart(prev => {
-      const removed = prev.find(c => c.id === id && c.size === size);
-      if (removed) toastRemovedFromCart(removed.name);
-      return prev.filter(c => !(c.id === id && c.size === size));
-    });
-  }, []);
+    const removed = cart.find(c => c.id === id && c.size === size);
+    if (!removed) return;
+    setCart(prev => prev.filter(c => !(c.id === id && c.size === size)));
+    toastRemovedFromCart(removed.name);
+    trackCartRemoval(googleEvent, removed);
+  }, [cart]);
 
   const updateQuantity = useCallback((id, qty, size) => {
     if (qty <= 0) { removeFromCart(id, size); return; }

@@ -2354,6 +2354,11 @@ export const brandSettingsService = {
     }
   },
 
+  testGoogleAds: async (brandId) => {
+    try { return (await adminApi.post('/api/admin/brand-settings/test/google-ads', { brandId }, { timeout: 25000 })).data; }
+    catch (error) { throw error.response?.data || error.message; }
+  },
+
   // Existing WhatsApp test send (shared number, this brand's name in the text).
   sendWhatsAppTest: async (brandId, phone) => {
     try {

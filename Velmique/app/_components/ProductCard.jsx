@@ -1,5 +1,6 @@
 'use client';
 
+import { catalogItemAttributes } from '@/utils/ecommerceTracking';
 import Link from 'next/link';
 import { useStore } from '@/lib/store';
 import { ik, ikSrcSet } from '@/lib/imagekit';
@@ -60,7 +61,7 @@ export default function ProductCard({ product, priority = false, action, onImage
   };
 
   return (
-    <article className={`m-card${selected ? ' m-card--selected' : ''}`}>
+    <article {...(!packPicker && catalogItemAttributes(product))} className={`m-card${selected ? ' m-card--selected' : ''}`}>
       <div className="m-card__fig">
         {onImageClick ? (
           <button type="button" className="m-card__imglink" disabled={soldOut}

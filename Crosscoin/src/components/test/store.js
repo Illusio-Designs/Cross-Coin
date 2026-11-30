@@ -4,6 +4,8 @@
 // would reset on nav — this persists instead). PREVIEW ONLY — not the real cart.
 import { useSyncExternalStore } from 'react';
 import { fbqTrack } from '@/utils/fbqTrack';
+import { gtagTrack } from '@/utils/gtagTrack';
+import { trackCartRemoval } from '@/utils/ecommerceTracking';
 
 // Meta Pixel + CAPI AddToCart (also GA4 + first-party funnel). Fired from the
 // add helpers so every add path (PDP, quick-add, buy-more-save-more) is covered.
@@ -163,16 +165,30 @@ export function restoreCart(lines) {
   return list.length;
 }
 
-export function removeItem(key) { hydrate(); cart = cart.filter((i) => i.key !== key); emit(); }
+export function removeItem(key) {
+  hydrate();
+  const removed = cart.find((i) => i.key === key);
+  if (!removed) return;
+  cart = cart.filter((i) => i.key !== key);
+  emit();
+  trackCartRemoval(gtagTrack, removed);
+}
 // Remove every line of a pack group at once.
-export function removePack(packId) { hydrate(); cart = cart.filter((i) => i.packId !== packId); emit(); }
+export function removePack(packId) {
+  hydrate();
+  const removed = cart.filter((i) => i.packId === packId);
+  if (!removed.length) return;
+  cart = cart.filter((i) => i.packId !== packId);
+  emit();
+  trackCartRemoval(gtagTrack, ...removed);
+}
 export function changeQty(key, delta) {
   hydrate();
   const i = cart.find((x) => x.key === key);
   if (!i) return;
+  if (i.qty + delta <= 0) { removeItem(key); return; }
   i.qty += delta;
-  if (i.qty <= 0) cart = cart.filter((x) => x.key !== key);
-  else cart = [...cart];
+  cart = [...cart];
   emit();
 }
 export function clearCart() { hydrate(); cart = []; emit(); }

@@ -1,3 +1,4 @@
+import { catalogItemAttributes } from '@/utils/ecommerceTracking';
 import Link from 'next/link';
 import Icon from '@/components/Icon';
 import AddToCart from '@/components/AddToCart';
@@ -15,7 +16,7 @@ export default function ProductCard({ product }) {
   const off = oldPrice ? Math.round((1 - price / oldPrice) * 100) : 0;
 
   return (
-    <article className="vqp">
+    <article {...catalogItemAttributes(product)} className="vqp">
       <div className="vqp-media">
         {image
           ? <ShimmerImg src={image} alt={name} width={600} widths={[400, 600, 900]}

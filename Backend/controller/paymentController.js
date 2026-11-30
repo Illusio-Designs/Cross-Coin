@@ -10,7 +10,8 @@ const settingsHelper = require('../services/settingsHelper');
 const { logger } = require('../config/logging.js');
 const { toSmallestUnit } = require('../utils/amountConverter');
 const { sendFacebookEvent } = require('../integration/facebookPixel.js');
-const { sendGAEvent } = require('../integration/googleAnalytics.js');
+const { sendGAEvent, sendGARefund } = require('../integration/googleAnalytics.js');
+const { committedTransaction } = require('../utils/committedTransaction.js');
 const { OrderItem } = require('../model/orderItemModel.js');
 const { setImmediate } = require('timers');
 
@@ -637,13 +638,17 @@ module.exports.razorpayWebhook = async (req, res) => {
     if (eventType === 'refund.processed' || eventType === 'refund.failed') {
       const refund = event.payload?.refund?.entity;
       if (refund?.id) {
-        const refundRow = await Payment.findOne({ where: { transaction_id: refund.id } });
+        const refundRow = await Payment.findOne({ where: { transaction_id: refund.id, amount_paid: { [Op.lt]: 0 } } });
         if (!refundRow) {
           logger.warn(`Razorpay ${eventType}: no local refund row for ${refund.id}`);
         } else if (eventType === 'refund.processed') {
-          if (!/processed by Razorpay/.test(refundRow.notes || '')) {
-            await refundRow.update({ notes: `${refundRow.notes || ''} · processed by Razorpay ${new Date().toISOString().slice(0, 10)}`.trim() });
-          }
+          await committedTransaction(sequelize, async (t, afterCommit) => {
+            const current = await Payment.findByPk(refundRow.id, { transaction: t, lock: true });
+            if (!current || current.status === 'failed' || /processed by Razorpay/.test(current.notes || '')) return;
+            await current.update({ notes: `${current.notes || ''} · processed by Razorpay ${new Date().toISOString().slice(0, 10)}`.trim() }, { transaction: t });
+            const order = await Order.findOne({ where: { id: current.order_id, brand_id: current.brand_id }, transaction: t });
+            if (order) afterCommit(`GA4 refund ${refund.id}`, () => sendGARefund(order, Number(refund.amount ?? -current.amount_paid)));
+          });
         } else if (refundRow.status !== 'failed') {
           const { OrderStatusHistory } = require('../model/orderStatusHistoryModel.js');
           const reason = refund.notes?.reason || refund.error_description || 'Razorpay reported the refund as failed';

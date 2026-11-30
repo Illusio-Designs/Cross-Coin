@@ -1,5 +1,6 @@
 import Script from 'next/script';
-import { trackPageView, metaPageView } from '../../utils/pixel';
+import { observeCatalog } from '../../utils/ecommerceTracking';
+import { trackPageView, metaPageView, googleEvent } from '../../utils/pixel';
 import GoogleTagManager from '../GoogleTagManager';
 import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
@@ -20,6 +21,10 @@ const BRAND = process.env.NEXT_PUBLIC_BRAND_NAME || 'gripzus';
 export default function Analytics() {
   const router = useRouter();
   const [cfg, setCfg] = useState(null);
+  const gaIdForCatalog = cfg?.gaId;
+  useEffect(() => {
+    if (gaIdForCatalog) return observeCatalog(googleEvent);
+  }, [gaIdForCatalog]);
   const consent = useConsent();
 
   // Fetch the tracking IDs once (skip on localhost).

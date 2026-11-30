@@ -1,7 +1,8 @@
 'use client';
 
 import Script from 'next/script';
-import { trackPageView, metaPageView } from '@/utils/pixel';
+import { observeCatalog } from '@/utils/ecommerceTracking';
+import { trackPageView, metaPageView, googleEvent } from '@/utils/pixel';
 import GoogleTagManager from '../GoogleTagManager';
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
@@ -22,6 +23,10 @@ const BRAND = process.env.NEXT_PUBLIC_BRAND_NAME || 'morbix';
 
 export default function Analytics({ initial = null }) {
   const [cfg, setCfg] = useState(null);
+  const gaIdForCatalog = cfg?.gaId;
+  useEffect(() => {
+    if (gaIdForCatalog) return observeCatalog(googleEvent);
+  }, [gaIdForCatalog]);
   const pathname = usePathname();
   const consent = useConsent();
 

@@ -1,3 +1,4 @@
+import { catalogItemAttributes } from '@/utils/ecommerceTracking';
 import ReviewBadge from '@/components/product/ReviewBadge';
 import PdpLink from '@/components/product/PdpLink';
 import Icon from '@/components/Icon';
@@ -15,7 +16,7 @@ export default function ProductCard({ product, headingLevel = 3 }) {
   const off = oldPrice ? Math.round((1 - price / oldPrice) * 100) : 0;
 
   return (
-    <article className="pcard">
+    <article {...catalogItemAttributes(product)} className="pcard">
       <div className="pcard-media">
         <div className="pcard-badges">
           {badge && <span className={`pcard-badge b-${badgeKey || 'default'}`}>{badge}</span>}

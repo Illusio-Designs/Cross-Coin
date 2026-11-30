@@ -143,7 +143,7 @@ function fpTrack(event, params, tries = 0) {
 // Buffer early interactions until the brand's direct GA4 config is queued.
 const pendingGoogleEvents = [];
 let googleReadyListenerAdded = false;
-function googleEvent(name, params) {
+export function googleEvent(name, params) {
   if (typeof window === 'undefined') return;
   if (!window.gtag || !window.__brandGa4Ready) {
     if (pendingGoogleEvents.length < 100) pendingGoogleEvents.push([name, params]);

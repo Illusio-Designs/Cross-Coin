@@ -8,9 +8,9 @@ import { FreeShippingBar } from '@/components/cart/FreeShippingBar';
 import { CartUpsell } from '@/components/cart/CartUpsell';
 import { formatPrice } from '@/lib/utils';
 import { SHIPPING_THRESHOLD } from '@/lib/constants';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Skeleton, SkeletonRegion } from '@/components/ui/Skeleton';
-import { fbTrack } from '@/utils/pixel';
+import { fbTrack, viewCart } from '@/utils/pixel';
 import { shiprocketEnabled, openShiprocketCheckout } from '@/lib/api/shiprocketCheckout';
 import ShiprocketButton from '@/components/checkout/ShiprocketButton';
 
@@ -65,6 +65,16 @@ export function CartPageClient({ upsellProducts }) {
   const total = subtotal + shipping;
   // false on the server / first hydration pass, true once in the browser.
   const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false);
+  const cartViewed = useRef(false);
+  useEffect(() => {
+    if (!mounted || !items.length || cartViewed.current) return;
+    cartViewed.current = true;
+    viewCart({
+      contents: items.map((item) => ({ id: String(item.productId ?? item.id), quantity: item.quantity || 1 })),
+      value: subtotal,
+      currency: 'INR',
+    });
+  }, [mounted, items, subtotal]);
 
   // Shiprocket Checkout (when switched on for Knitwink): Checkout opens it
   // with every cart line (each needs a variation id). Otherwise — or if it

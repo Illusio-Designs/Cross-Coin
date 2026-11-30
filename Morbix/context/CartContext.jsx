@@ -8,7 +8,8 @@ import {
   removeFromCart as apiRemoveFromCart,
   clearCart as apiClearCart,
 } from '@/lib/api/cart';
-import { fbTrack } from '@/utils/pixel';
+import { trackCartRemoval } from '@/utils/ecommerceTracking';
+import { fbTrack, googleEvent } from '@/utils/pixel';
 
 const CartContext = createContext(null);
 const KEY = 'morbix_cart';
@@ -302,16 +303,19 @@ export function CartProvider({ children }) {
 
   const remove = useCallback(async (key) => {
     const item = items.find((i) => i.key === key);
-    if (item && isAuthed()) {
+    if (!item) return;
+    if (isAuthed()) {
       try {
         await apiRemoveFromCart(item.productId ?? item.id, item.variationId ?? null);
         await refreshServerCart();
+        trackCartRemoval(googleEvent, item);
         return;
       } catch {
         /* fall through */
       }
     }
     setItems((prev) => prev.filter((i) => i.key !== key));
+    trackCartRemoval(googleEvent, item);
   }, [items]);
 
   const setQty = useCallback(async (key, qty) => {

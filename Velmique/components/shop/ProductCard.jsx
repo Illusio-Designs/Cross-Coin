@@ -1,4 +1,5 @@
 'use client';
+import { catalogItemAttributes } from '@/utils/ecommerceTracking';
 import Link from 'next/link';
 import { Heart } from 'lucide-react';
 import { useStore } from '@/lib/store';
@@ -66,6 +67,7 @@ export default function ProductCard({ product, index = 0 }) {
 
   return (
     <motion.article
+      {...catalogItemAttributes(product)}
       className="group border border-[var(--border)] bg-white p-3.5"
       initial={{ opacity: 0, y: 28 }}
       whileInView={{ opacity: 1, y: 0 }}

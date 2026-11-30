@@ -53,6 +53,7 @@ const RULES = {
   ga: (v) => (/^G-[A-Z0-9]{4,}$/i.test(v) ? null : 'Google Analytics IDs look like G-XXXXXXX.'),
   gtm: (v) => (/^GTM-[A-Z0-9]{4,}$/i.test(v) ? null : 'Tag Manager IDs look like GTM-XXXXXX.'),
   aw: (v) => (/^AW-\d{6,}$/i.test(v) ? null : 'Google Ads IDs look like AW-123456789.'),
+  googleAdsCustomer: (v) => (/^(?:\d{10}|\d{3}-\d{3}-\d{4})$/.test(v) ? null : 'Enter the 10-digit Google Ads customer ID.'),
   code: (v) => (/^[A-Z0-9_-]{2,40}$/i.test(v) ? null : 'Letters and numbers only, no spaces.'),
   host: (v) => (/^(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}(\/.*)?$/i.test(v) ? null : 'Enter a website address like mystore.in.'),
   url: (v) => (/^https?:\/\/\S+$/i.test(v) ? null : 'Enter a full link starting with https://'),
@@ -91,6 +92,24 @@ const GuideText = ({ f, open }) => (f.guide && open ? <p id={`bf-${f.key}-guide`
 function FieldInput({ f, value, onChange, secretState, onSecret, error, disabled }) {
   const id = `bf-${f.key}`;
   const [guideOpen, setGuideOpen] = useState(false);
+  const [fileError, setFileError] = useState('');
+  const selectSecretFile = async (event) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    setFileError('');
+    onChange(undefined);
+    if (!file) return;
+    if (file.size > 16 * 1024) {
+      setFileError('Choose a Google Cloud JSON key under 16 KB.');
+      return;
+    }
+    try {
+      const contents = await file.text();
+      if (input.isConnected && input.files?.[0] === file) onChange(contents);
+    } catch {
+      if (input.isConnected && input.files?.[0] === file) setFileError('Could not read the key file. Choose it again.');
+    }
+  };
   const toggleGuide = () => setGuideOpen((v) => !v);
   if (f.type === 'toggle') {
     const on = String(value) === 'true';
@@ -108,14 +127,17 @@ function FieldInput({ f, value, onChange, secretState, onSecret, error, disabled
   if (f.secret && !f.readOnly) {
     control = secretState === 'replace' ? (
       <span className="oss-inline">
-        <input id={id} type="password" autoComplete="new-password" value={value ?? ''} onChange={(e) => onChange(e.target.value)}
-          placeholder="Paste the new value" aria-invalid={!!error} disabled={disabled} />
-        <button type="button" className="oss-btn oss-btn--sm oss-btn--quiet" onClick={() => onSecret(null)}>Cancel</button>
+        {f.type === 'secret-file'
+          ? <input id={id} type="file" accept=".json,application/json" onChange={selectSecretFile} aria-invalid={!!(error || fileError)} disabled={disabled} />
+          : <input id={id} type="password" autoComplete="new-password" value={value ?? ''} onChange={(e) => onChange(e.target.value)}
+              placeholder="Paste the new value" aria-invalid={!!error} disabled={disabled} />}
+        <button type="button" className="oss-btn oss-btn--sm oss-btn--quiet" onClick={() => { setFileError(''); onSecret(null); }}>Cancel</button>
       </span>
     ) : (
       <span className="oss-inline">
         <input id={id} value={secretState === 'remove' ? 'Will be removed on save' : (f.isSet ? f.value : 'Not set')} readOnly className="oss-masked" />
-        <button type="button" className="oss-btn oss-btn--sm" disabled={disabled} onClick={() => onSecret('replace')}>{f.isSet ? 'Replace' : 'Add'}</button>
+        <button type="button" className="oss-btn oss-btn--sm" disabled={disabled}
+          onClick={() => { setFileError(''); onSecret('replace'); }}>{f.isSet ? 'Replace' : 'Add'}</button>
         {f.isSet && f.source === 'brand' && (secretState === 'remove'
           ? <button type="button" className="oss-btn oss-btn--sm oss-btn--quiet" onClick={() => onSecret(null)}>Keep</button>
           : <button type="button" className="oss-btn oss-btn--sm oss-btn--quiet" disabled={disabled} onClick={() => onSecret('remove')}>Remove</button>)}
@@ -146,13 +168,14 @@ function FieldInput({ f, value, onChange, secretState, onSecret, error, disabled
         placeholder={f.source === 'server' ? f.value : f.default ? `Default: ${f.default}` : undefined} />
     );
   }
-  const note = error
+  const invalidFile = secretState === 'replace' ? fileError : '';
+  const note = error || invalidFile
     || (f.source === 'server' && !f.secret ? `Using the shared server value${f.hint ? ` · ${f.hint}` : ''}` : null)
     || (f.secret && f.source === 'server' ? 'Using the shared server value (Cross Coin’s)' : null)
     || (f.readOnly ? 'Managed on WhatsApp → Profile' : null)
     || f.hint;
   return (
-    <div className={`oss-field${error ? ' is-bad' : ''}${f.type === 'textarea' ? ' oss-field--wide' : ''}`}>
+    <div className={`oss-field${error || invalidFile ? ' is-bad' : ''}${f.type === 'textarea' || f.type === 'secret-file' ? ' oss-field--wide' : ''}`}>
       <span className="oss-label-row"><label htmlFor={id}>{f.label}</label><GuideButton f={f} open={guideOpen} onToggle={toggleGuide} /></span>
       <GuideText f={f} open={guideOpen} />
       {control}
@@ -199,6 +222,12 @@ function SectionTest({ tab, brand, form }) {
           const r = await googleAnalyticsService.runTest(brand.slug);
           return { ok: !!r?.ok, message: r?.message || 'Google didn’t answer — try again in a minute.' };
         })}>{busy ? 'Checking…' : 'Check Google Analytics'}</button>
+        {form?.fields?.some((f) => f.key === 'GOOGLE_ADS_CUSTOMER_ID') && (
+          <button type="button" className="oss-btn" disabled={busy}
+            onClick={() => run(() => brandSettingsService.testGoogleAds(brand.id))}>
+            {busy ? 'Checking…' : 'Check Google Ads reporting'}
+          </button>
+        )}
       </span>
     );
   }
@@ -525,7 +554,12 @@ export function BrandManager() {
 
   const fieldValue = (f) => (f.key in draft ? draft[f.key] : (f.source === 'brand' ? f.value : ''));
   const setField = (key, v) => {
-    setDraft((d) => ({ ...d, [key]: v }));
+    setDraft((d) => {
+      const next = { ...d };
+      if (v === undefined) delete next[key];
+      else next[key] = v;
+      return next;
+    });
     setErrors((e) => { if (!e[key]) return e; const n = { ...e }; delete n[key]; return n; });
   };
   const brandValue = (k) => (k in brandDraft ? brandDraft[k] : (brandRecord[k] ?? ''));

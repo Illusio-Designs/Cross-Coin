@@ -1,3 +1,4 @@
+import { catalogItemAttributes } from '@/utils/ecommerceTracking';
 import Link from 'next/link';
 import PdpLink from '@/components/product/PdpLink';
 import Icon from '@/components/Icon';
@@ -22,7 +23,7 @@ export default function ProductCard({ product }) {
   const isGroup = Array.isArray(group) && group.length > 1;
 
   return (
-    <article className="sxp">
+    <article {...catalogItemAttributes(product)} className="sxp">
       <div className="sxp-media">
         {image
           ? <ShimmerImg src={image} alt={name} width={600} widths={[300, 450, 600]} sizes="(max-width: 1000px) 50vw, 300px"

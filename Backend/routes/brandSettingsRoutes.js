@@ -14,6 +14,7 @@ router.use(['/brand-settings', '/shipping'], authenticate, isAdmin);
 // Registered before '/brand-settings/:key' so these names aren't read as keys.
 const brandSettingsAdmin = require('../services/brandSettingsAdminService');
 const settingsAudit = require('../services/settingsAuditService');
+const googleAds = require('../services/googleAdsConnectionService.js');
 const sendErr = (res, err) => res.status(err.status || 500).json({ success: false, message: err.message || 'Something went wrong' });
 
 // Every brand with its warnings (health dot) — no network checks.
@@ -75,6 +76,16 @@ router.post('/brand-settings/test/meta-ads', async (req, res) => {
   } catch (err) { sendErr(res, err); }
 });
 
+router.post('/brand-settings/test/google-ads', async (req, res) => {
+  try {
+    const brandId = Number(req.body?.brandId);
+    if (!Number.isSafeInteger(brandId) || brandId < 1) return res.status(400).json({ success: false, message: 'Brand ID is required' });
+    return res.json({ success: true, ...(await googleAds.checkConnection(brandId)) });
+  } catch {
+    return res.status(500).json({ success: false, message: 'Could not read the saved Google Ads settings.' });
+  }
+});
+
 // Who changed what (newest first).
 router.get('/brand-settings/audit', async (req, res) => {
   try {
@@ -94,11 +105,18 @@ router.get('/brand-settings/category/:category', brandSettingsController.getSett
 // Get a single setting by key
 router.get('/brand-settings/:key', brandSettingsController.getSingleSetting);
 
-// Create a new setting
-router.post('/brand-settings', brandSettingsController.createSetting);
+// Private service account keys must go through the form's validation and
+// encryption checks. Generic settings endpoints let clients choose encryption.
+const requireAdsForm = (req, res, next) => {
+  const key = String(req.params.key || req.body?.key || '').trim().toUpperCase();
+  if (key === googleAds.SERVICE_ACCOUNT || key === googleAds.CUSTOMER_ID) {
+    return res.status(400).json({ success: false, message: 'Use the Google Ads reporting section in Brand Settings.' });
+  }
+  return next();
+};
 
-// Update an existing setting
-router.put('/brand-settings/:key', brandSettingsController.updateSetting);
+router.post('/brand-settings', requireAdsForm, brandSettingsController.createSetting);
+router.put('/brand-settings/:key', requireAdsForm, brandSettingsController.updateSetting);
 
 // Delete a setting
 router.delete('/brand-settings/:key', brandSettingsController.deleteSetting);

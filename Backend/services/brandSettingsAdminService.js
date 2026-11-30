@@ -24,6 +24,7 @@ const { OWN_HOSTS, normalizeHost } = require('../utils/ownHosts.js');
 const { VALID_INDIAN_STATES } = require('./shippingValidationService.js');
 const settingsHelper = require('./settingsHelper.js');
 const audit = require('./settingsAuditService.js');
+const googleAds = require('./googleAdsConnectionService.js');
 
 // ── Sections (tabs) ──────────────────────────────────────────────────────────
 const SECTIONS = [
@@ -93,6 +94,8 @@ const FIELDS = [
   F('GA_MEASUREMENT_ID', 'tracking', 'Google Analytics ID', { brandOnly: true, rule: 'ga', category: 'analytics', group: 'Google' }),
   F('GA_API_SECRET', 'tracking', 'Google Analytics API secret', { brandOnly: true, type: 'secret', category: 'analytics', group: 'Google' }),
   F('GTM_ID', 'tracking', 'Google Tag Manager ID', { brandOnly: true, rule: 'gtm', category: 'analytics', group: 'Google' }),
+  F(googleAds.CUSTOMER_ID, 'tracking', 'Google Ads customer ID', { brandOnly: true, rule: 'googleAdsCustomer', category: 'analytics', group: 'Google Ads reporting' }),
+  F(googleAds.SERVICE_ACCOUNT, 'tracking', 'Google Ads service account JSON', { brandOnly: true, rule: 'googleAdsServiceAccount', type: 'secret-file', category: 'analytics', group: 'Google Ads reporting', hint: 'The JSON file is encrypted on save.' }),
   F('GOOGLE_ADS_ID', 'tracking', 'Google Ads ID', { brandOnly: true, rule: 'aw', category: 'analytics', group: 'Google Ads' }),
   F('GOOGLE_ADS_CONVERSION_LABEL', 'tracking', 'Purchase label (old single label)', { brandOnly: true, category: 'analytics', group: 'Google Ads', hint: 'Used only when the purchase label below is empty.' }),
   ...ADS_EVENTS.map(([ev, what]) => F(`GOOGLE_ADS_LABEL_${ev}`, 'tracking', `Conversion label — ${what}`, { brandOnly: true, category: 'analytics', group: 'Google Ads' })),
@@ -137,13 +140,15 @@ const GUIDES = {
   GA_MEASUREMENT_ID: 'Google Analytics → Admin → Data streams → your website stream → Measurement ID (G-…).',
   GA_API_SECRET: 'Google Analytics → Admin → Data streams → your stream → Measurement Protocol API secrets → Create.',
   GTM_ID: 'tagmanager.google.com → your container: the ID at the top of the page (GTM-…).',
+  [googleAds.CUSTOMER_ID]: 'Open the brand’s advertiser account in Google Ads and copy the 10-digit customer ID next to the account name.',
+  [googleAds.SERVICE_ACCOUNT]: 'Google Cloud Console → IAM & Admin → Service Accounts → select the service account → Keys → Add key → Create new key → JSON. Grant the service account email Read-only access in the brand’s Google Ads account.',
   GOOGLE_ADS_ID: 'Google Ads → Goals → Conversions → open any conversion → Tag setup → “Use Google tag”: the AW-… number.',
   GOOGLE_ADS_CONVERSION_LABEL: GOOGLE_ADS_LABEL_GUIDE,
   CLARITY_ID: 'clarity.microsoft.com → your project → Settings → Overview → Project ID (about 10 letters and numbers).',
 };
 for (const f of FIELDS) f.guide = GUIDES[f.key] || (f.key.startsWith('GOOGLE_ADS_LABEL_') ? GOOGLE_ADS_LABEL_GUIDE : null);
 
-for (const f of FIELDS) if (f.type === 'secret') f.secret = true;
+for (const f of FIELDS) if (f.type === 'secret' || f.type === 'secret-file') f.secret = true;
 
 // "General · all stores": the account credentials every store shares (Meta
 // token, iThink account, Razorpay account). They leave the per-store forms and
@@ -259,6 +264,8 @@ const RULES = {
   ga: (v) => (/^G-[A-Z0-9]{4,}$/i.test(v) ? null : 'Google Analytics IDs look like G-XXXXXXX.'),
   gtm: (v) => (/^GTM-[A-Z0-9]{4,}$/i.test(v) ? null : 'Tag Manager IDs look like GTM-XXXXXX.'),
   aw: (v) => (/^AW-\d{6,}$/i.test(v) ? null : 'Google Ads IDs look like AW-123456789.'),
+  googleAdsCustomer: (v) => (googleAds.isCustomerId(v) ? null : 'Enter the 10-digit Google Ads customer ID.'),
+  googleAdsServiceAccount: (v) => (googleAds.parseServiceAccount(v) ? null : 'Choose a valid Google Cloud service account JSON key.'),
   code: (v) => (/^[A-Z0-9_-]{2,40}$/i.test(v) ? null : 'Letters and numbers only, no spaces.'),
   adAccount: (v) => (/^\d{5,20}$/.test(v) ? null : 'Ad account IDs are numbers, like 805062759008052 (act_ is optional).'),
   host: (v) => (/^(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}(\/.*)?$/i.test(v) ? null : 'Enter a website address like mystore.in.'),
@@ -510,9 +517,14 @@ async function save(brandId, body, userId) {
     if (!field && (OWNED_ELSEWHERE(key, row?.category) || WA_KEY.test(key))) { errors[key] = WA_KEY.test(key) ? 'Set on WhatsApp → Profile (shared by all stores).' : 'This setting is edited on its own page.'; continue; }
     if (!field && !row && !/^[A-Z][A-Z0-9_]{1,99}$/.test(key)) { errors[key] = 'Use capital letters, numbers and _ for a new key.'; continue; }
     if (isSecret(key, row) && /^•+/.test(str(raw))) continue; // unchanged mask echoed back
-    const v = field ? normalise(field, raw) : str(raw).trim();
-    const err = field ? validate(field, v) : null;
+    const input = field ? normalise(field, raw) : str(raw).trim();
+    const err = field ? validate(field, input) : null;
     if (err) { errors[key] = err; continue; }
+    const v = key === googleAds.CUSTOMER_ID ? googleAds.normaliseCustomerId(input) : input;
+    if (key === googleAds.SERVICE_ACCOUNT && v && !canEncrypt()) {
+      errors[key] = 'Server encryption must be configured before storing this key.';
+      continue;
+    }
     if (rowValue(row) === v) continue;
     writes.push({ key, field, row, value: v });
   }

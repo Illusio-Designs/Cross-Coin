@@ -1,7 +1,6 @@
 // What happened to an order after it was placed, sent to Meta (Conversions
 // API) on the store's own pixel: OrderDelivered, OrderCancelled and
-// OrderReturned (RTO) — and, for cancelled / returned orders, a full GA4
-// refund on the store's Google Analytics. Most of our orders are cash on delivery, and a placed
+// OrderReturned (RTO). Most of our orders are cash on delivery, and a placed
 // order isn't a paid one — with these Meta can build audiences and custom
 // conversions on orders that were actually delivered, and leave out the ones
 // that were refused or cancelled.
@@ -111,13 +110,6 @@ async function sendOutcome(order, event) {
   // their Purchase details were kept have none, so those go as system events.
   const r = await sendFacebookEvent(event, payload, { action_source: payload.user_agent ? 'website' : 'system_generated' });
   if (r?.error) logger.warn(`[meta] ${event} ${order.order_number}: ${JSON.stringify(r.error).slice(0, 300)}`);
-  // Google Analytics: a cancelled or returned order is refunded in full, so
-  // GA4 revenue counts only what was actually sold (same transaction id as
-  // the purchase).
-  if (event === 'OrderCancelled' || event === 'OrderReturned') {
-    const { sendGAEvent } = require('../integration/googleAnalytics.js');
-    await sendGAEvent('refund', payload);
-  }
 }
 
 Order.addHook('afterUpdate', 'metaOrderOutcomes', (order, options) => {
@@ -136,4 +128,4 @@ Order.addHook('afterUpdate', 'metaOrderOutcomes', (order, options) => {
   } catch (_) { /* never break an order update */ }
 });
 
-module.exports = { saveTracking, sendOutcome, outcomeOf };
+module.exports = { saveTracking, trackingFor, sendOutcome, outcomeOf };

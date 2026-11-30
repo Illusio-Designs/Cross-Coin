@@ -14,6 +14,7 @@ import { inr } from './data';
 import { R } from './routes';
 import { colorToCss } from './real';
 import { ikTransform, ikSrcSet } from '../../utils/imageUtils';
+import { catalogItemAttributes } from '../../utils/ecommerceTracking';
 
 const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
@@ -334,8 +335,8 @@ export function ProductCard({ p }) {
     window.dispatchEvent(new CustomEvent('cc-test-opencart'));
   };
   return (
-    <article className="cc-card">
-      <div className="cc-card__img" onClick={open} style={{ background: 'var(--paper-2)', cursor: 'pointer', overflow: 'hidden' }}>
+    <article className="cc-card" {...catalogItemAttributes(p, p.now)}>
+      <div className="cc-card__img" data-ga-card-navigation onClick={open} style={{ background: 'var(--paper-2)', cursor: 'pointer', overflow: 'hidden' }}>
         {(p.badge || p.off > 0) && (
           <span className="flags">
             {p.badge ? <span className="flag">{String(p.badge).toUpperCase()}</span> : null}
@@ -349,7 +350,7 @@ export function ProductCard({ p }) {
       </div>
       <div className="cc-card__body">
         <span className="kl">{p.brand}</span>
-        <h3 onClick={open} style={{ cursor: 'pointer' }}>{p.name}</h3>
+        <h3 data-ga-card-navigation onClick={open} style={{ cursor: 'pointer' }}>{p.name}</h3>
         {p.rating && (
           <div className="rc-box" aria-label={`Rated ${p.rating} out of 5${p.revs > 0 ? ` from ${p.revs} reviews` : ''}`}>
             <span className="rc-box__s">{p.rating}★</span>

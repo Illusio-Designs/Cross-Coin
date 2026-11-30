@@ -1,5 +1,6 @@
 'use client';
 
+import { catalogItemAttributes } from '@/utils/ecommerceTracking';
 import { useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -92,6 +93,7 @@ export function ProductCard({ product }) {
 
   return (
     <Link
+      {...catalogItemAttributes(product)}
       href={`/products/${product.handle}`}
       className="group flex flex-col rounded-2xl border border-gray-200 bg-white p-3 transition-transform duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-black focus-visible:ring-offset-2"
       onMouseEnter={() => setHovered(true)}
