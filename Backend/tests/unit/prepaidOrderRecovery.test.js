@@ -1,15 +1,15 @@
 jest.mock('../../services/prepaidRecoveryStore.js', () => ({
   ensureSchema: jest.fn(), query: jest.fn(), rows: jest.fn(), queueCaptures: jest.fn(), readCheckouts: jest.fn(), readRecoveries: jest.fn(),
-  findPendingCapture: jest.fn(), enabledBrands: jest.fn(),
+  findPendingCapture: jest.fn(), enabledBrands: jest.fn(), rememberCheckout: jest.fn(),
   validCheckoutRef: (ref) => typeof ref === 'string' && /^[a-zA-Z0-9_-]+$/.test(ref),
   isCapture: (payment) => payment?.status === 'captured' && !payment.amount_refunded,
 }));
 jest.mock('../../services/razorpayService.js', () => ({ getPayment: jest.fn(), getOrder: jest.fn(), getInstance: jest.fn() }));
 jest.mock('../../services/razorpayOrderMatching.js', () => ({ findRazorpayOrderMatches: jest.fn() }));
 jest.mock('../../services/stockReservationService.js', () => ({ getReservationByRazorpayOrder: jest.fn() }));
-jest.mock('../../controller/customCheckoutController.js', () => ({ fetchProviderOrder: jest.fn(), ingestVerifiedOrder: jest.fn() }));
+jest.mock('../../controller/customCheckoutController.js', () => ({ fetchProviderOrder: jest.fn(), ingestVerifiedOrder: jest.fn(), verifyAndIngest: jest.fn() }));
 jest.mock('../../services/customCheckoutService.js', () => ({
-  parseAttrs: () => ({}), isCodOrder: () => false, verifyRecoveryPrices: jest.fn(),
+  parseAttrs: () => ({}), isCodOrder: jest.fn(), verifyRecoveryPrices: jest.fn(),
   isConfigured: jest.fn(), listCheckoutOrders: jest.fn(),
 }));
 jest.mock('../../services/errorReporter.js', () => ({ notify: jest.fn() }));
@@ -41,6 +41,7 @@ beforeEach(() => {
   current = { payment_id: payment.id, gateway_order_id: payment.order_id, amount_paise: 44910, state: 'pending', attempts: 0 };
   razorpay.getPayment.mockResolvedValue(payment);
   store.readRecoveries.mockResolvedValue(new Map());
+  store.enabledBrands.mockResolvedValue([]);
   razorpay.getOrder.mockResolvedValue({ id: payment.order_id });
   findRazorpayOrderMatches.mockResolvedValue(new Map([[payment.id, {}]]));
   store.readCheckouts.mockResolvedValue([{ brand_id: 8, checkout_ref: details.platform_order_id }]);
@@ -266,4 +267,40 @@ test('recovers references when the provider puts both identifiers on the checkou
   expect(recovery.referencesOf({
     platform_order_id: details.platform_order_id, order_id: payment.order_id, pg_transaction_id: payment.id,
   })).toEqual({ paymentId: payment.id, gatewayOrderId: payment.order_id });
+});
+
+test('the scheduled scan queues recent completed COD orders after a missed callback', async () => {
+  const now = Date.now() + 120000;
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  const created_at = new Date(now - 600000).toISOString();
+  const completed = { payment_type: 'COD', status: 'SUCCESS', created_at };
+  store.enabledBrands.mockResolvedValue([{ id: 8 }]);
+  shiprocket.isConfigured.mockResolvedValue(true);
+  shiprocket.isCodOrder.mockImplementation((order) => order.payment_type === 'COD');
+  shiprocket.listCheckoutOrders.mockResolvedValue({ result: { orders: [
+    { ...completed, platform_order_id: 'unsaved-cod' },
+    { ...completed, platform_order_id: 'saved-cod' },
+    { ...completed, platform_order_id: 'pending-cod', status: 'PENDING' },
+    { ...completed, platform_order_id: 'old-cod', created_at: new Date(now - 7200000).toISOString() },
+    { ...completed, platform_order_id: 'prepaid', payment_type: 'PREPAID' },
+  ] } });
+  const { verifyAndIngest } = require('../../controller/customCheckoutController.js');
+  verifyAndIngest.mockResolvedValue({ created: true, order_number: 'CC-1' });
+  const { scanRazorpayCaptures } = require('../../services/paymentsAdminService.js');
+  scanRazorpayCaptures.mockResolvedValue({ missing: [], nextOffset: null });
+  store.rows.mockImplementation(async (sql) => {
+    if (sql.includes('FROM prepaid_recovery_schedule')) return [{ recent_due: 1 }];
+    if (sql.includes('FROM orders WHERE idempotency_key')) return [{ idempotency_key: 'cco:saved-cod' }];
+    if (sql.includes('FROM prepaid_capture_cursor')) return [{ completed_through: Math.floor(now / 1000), next_offset: 0 }];
+    if (sql.includes('FROM prepaid_checkout_inbox')) return [{ brand_id: 8, checkout_ref: 'unsaved-cod', attempts: 0 }];
+    return [];
+  });
+  try {
+    await expect(recovery.run()).resolves.toMatchObject({ status: 'ok' });
+    expect(store.rememberCheckout.mock.calls).toEqual([[8, 'unsaved-cod'], [8, 'unsaved-cod', {}, true]]);
+    expect(verifyAndIngest).toHaveBeenCalledWith(8, 'unsaved-cod');
+    expect(ingestVerifiedOrder).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+  }
 });

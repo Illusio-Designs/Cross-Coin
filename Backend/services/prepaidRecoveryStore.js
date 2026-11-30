@@ -82,7 +82,7 @@ async function rememberCheckout(brandId, checkoutRef, references = {}, resolved 
   const paymentId = validPaymentId(references.paymentId) ? references.paymentId : null;
   const gatewayOrderId = validGatewayOrder(references.gatewayOrderId) ? references.gatewayOrderId : null;
   await query(`INSERT INTO prepaid_checkout_inbox (brand_id, checkout_ref, payment_id, gateway_order_id, next_at, resolved)
-    VALUES (:brandId, :checkoutRef, :pay, :gateway, UTC_TIMESTAMP() + INTERVAL 2 MINUTE, :resolved)
+    VALUES (:brandId, :checkoutRef, :pay, :gateway, UTC_TIMESTAMP(), :resolved)
     ON DUPLICATE KEY UPDATE payment_id = COALESCE(VALUES(payment_id), prepaid_checkout_inbox.payment_id),
       gateway_order_id = COALESCE(VALUES(gateway_order_id), prepaid_checkout_inbox.gateway_order_id),
       resolved = GREATEST(prepaid_checkout_inbox.resolved, VALUES(resolved))`,

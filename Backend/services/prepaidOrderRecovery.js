@@ -317,6 +317,31 @@ async function refreshInbox() {
   }));
 }
 
+async function queueRecentCodOrders(now) {
+  const { isCodOrder } = require('./customCheckoutService.js');
+  const candidates = new Map();
+  const since = (now - 3600) * 1000;
+  for (const { brandId, order } of await recentShiprocketOrders()) {
+    const ref = String(order.platform_order_id || order.order_id || '').trim();
+    const placed = Date.parse(order.created_at || order.createdAt || order.order_date || '');
+    if (!store.validCheckoutRef(ref) || !Number.isFinite(placed) || placed < since || placed > now * 1000 ||
+        String(order.status || '').trim().toUpperCase() !== 'SUCCESS' || !isCodOrder(order, order.payments?.[0])) continue;
+    candidates.set(`${brandId}:${ref}`, { brandId, ref });
+  }
+  if (!candidates.size) return;
+  const entries = [...candidates.values()];
+  for (let offset = 0; offset < entries.length; offset += 100) {
+    const batch = entries.slice(offset, offset + 100);
+    const saved = await store.rows('SELECT idempotency_key FROM orders WHERE idempotency_key IN (:keys)', {
+      keys: batch.map(({ ref }) => `cco:${ref}`),
+    });
+    const imported = new Set(saved.map(({ idempotency_key }) => idempotency_key));
+    for (const { brandId, ref } of batch) {
+      if (!imported.has(`cco:${ref}`)) await store.rememberCheckout(brandId, ref);
+    }
+  }
+}
+
 async function ensureSchedule() {
   await store.ensureSchema();
   await store.query('INSERT IGNORE INTO prepaid_recovery_schedule (id, next_at) VALUES (1, UTC_TIMESTAMP())');
@@ -358,6 +383,7 @@ async function run() {
     // Keep the window and its next page across outages and high-volume ticks.
     const now = Math.floor(Date.now() / 1000);
     if (Number(scan.recent_due)) {
+      try { await queueRecentCodOrders(now); } catch (error) { errors.push(`Recent Shiprocket COD scan: ${error.message}`); }
       try {
         if (await scanRecentCaptures(now)) {
           await store.query(`UPDATE prepaid_recovery_schedule SET recent_due_at = UTC_TIMESTAMP() + INTERVAL 5 MINUTE

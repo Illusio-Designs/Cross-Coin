@@ -273,10 +273,10 @@ async function verifyAndIngest(brandId, claimedId, expectedPayment, options) {
   }
   let refs;
   let rememberCheckout;
-  if (providerId === claimedId &&
-      !svc.isCodOrder(providerOrder, providerOrder.payments?.[0])) {
+  if (providerId === claimedId) {
     ({ rememberCheckout } = require('../services/prepaidRecoveryStore.js'));
-    refs = require('../services/prepaidOrderRecovery.js').referencesOf(providerOrder);
+    const isCod = svc.isCodOrder(providerOrder, providerOrder.payments?.[0]);
+    if (!isCod) refs = require('../services/prepaidOrderRecovery.js').referencesOf(providerOrder);
     try { await rememberCheckout(brandId, claimedId, refs); } catch (error) {
       logger.warn(`[custom-checkout] Could not save recovery hints for ${claimedId}: ${error.message}`);
     }
@@ -378,8 +378,8 @@ exports.ingestVerifiedOrder = ingestVerifiedOrder;
 
 // POST /api/custom-checkout/order-webhook?brand=<slug>
 // The provider POSTs the full order here after checkout (register this URL,
-// with the brand query, as the seller webhook). Idempotent; non-SUCCESS
-// statuses are acknowledged and skipped.
+// with the brand query, as the seller webhook). Pending orders stay in the
+// checkout inbox so the recovery worker can finish the import.
 exports.orderWebhook = async (req, res) => {
   try {
     const brandId = req.brandId || 1;
@@ -390,13 +390,12 @@ exports.orderWebhook = async (req, res) => {
     // with our signed credentials before ingesting anything.
     const claimedId = String(req.body?.platform_order_id || req.body?.order_id || '').trim();
     if (!claimedId) return res.status(400).json({ ok: false, message: 'platform_order_id is required' });
-    if (!svc.isCodOrder(req.body, req.body.payments?.[0])) {
-      const hints = require('../services/prepaidOrderRecovery.js').referencesOf(req.body);
-      try {
-        await require('../services/prepaidRecoveryStore.js').rememberCheckout(brandId, claimedId, hints);
-      } catch (error) {
-        logger.warn(`[custom-checkout] Could not queue recovery for ${claimedId}: ${error.message}`);
-      }
+    const hints = svc.isCodOrder(req.body, req.body.payments?.[0])
+      ? undefined : require('../services/prepaidOrderRecovery.js').referencesOf(req.body);
+    try {
+      await require('../services/prepaidRecoveryStore.js').rememberCheckout(brandId, claimedId, hints);
+    } catch (error) {
+      logger.warn(`[custom-checkout] Could not queue recovery for ${claimedId}: ${error.message}`);
     }
     const result = await confirmCheckout(brandId, claimedId);
     res.json({ ok: true, ...result });

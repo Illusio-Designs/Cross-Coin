@@ -627,6 +627,21 @@ const startServer = async () => {
             logger.info('✓ Database schema up-to-date, skipping setup');
         }
 
+        // Order imports require this column even on databases that already
+        // recorded the general startup migration version.
+        const [stockColumns] = await sequelize.query(
+            "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'order_items' AND COLUMN_NAME = 'stock_deducted_quantity'"
+        );
+        if (!stockColumns.length) {
+            try {
+                await sequelize.query('ALTER TABLE order_items ADD COLUMN stock_deducted_quantity INT NULL');
+                logger.info('✓ order_items.stock_deducted_quantity added');
+            } catch (err) {
+                // The storefront and admin workers can start concurrently.
+                if (err.original?.code !== 'ER_DUP_FIELDNAME') throw err;
+            }
+        }
+
         // ── Startup-migration gate (perf) ──────────────────────────────────
         // The idempotent schema migrations + backfills below run dozens of
         // sequential information_schema checks on every boot. Because
@@ -971,17 +986,6 @@ const startServer = async () => {
             }
         } catch (err) {
             logger.error('orders.scheduled_pickup_date migration failed: ' + err.message);
-        }
-
-        try {
-            const [columns] = await sequelize.query(
-                "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'order_items' AND COLUMN_NAME = 'stock_deducted_quantity'"
-            );
-            if (!columns.length) {
-                await sequelize.query('ALTER TABLE order_items ADD COLUMN stock_deducted_quantity INT NULL');
-            }
-        } catch (err) {
-            if (err.original?.code !== 'ER_DUP_FIELDNAME') logger.error('order_items.stock_deducted_quantity migration failed: ' + err.message);
         }
 
         // ── Idempotent migration: orders.pickup_hold_until ─────────────────

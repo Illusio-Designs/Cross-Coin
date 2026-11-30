@@ -133,3 +133,29 @@ test('a slow provider returns pending promptly and an overlapping retry shares t
     jest.useRealTimers();
   }
 });
+
+test('a COD callback stays queued when Shiprocket details are temporarily unavailable', async () => {
+  const { rememberCheckout } = require('../../services/prepaidRecoveryStore.js');
+  svc.fetchCheckoutOrder.mockRejectedValueOnce(new Error('temporarily unavailable'));
+  const response = res();
+  await orderWebhook({ brandId: 1, body: { platform_order_id: 'cod-unavailable', payment_method: 'COD' } }, response);
+  expect(rememberCheckout).toHaveBeenCalledWith(1, 'cod-unavailable', undefined);
+  expect(rememberCheckout.mock.invocationCallOrder[0]).toBeLessThan(svc.fetchCheckoutOrder.mock.invocationCallOrder[0]);
+  expect(svc.ingestCheckoutOrder).not.toHaveBeenCalled();
+});
+
+test('verified pending COD is recoverable and does not invoke Razorpay', async () => {
+  const { rememberCheckout } = require('../../services/prepaidRecoveryStore.js');
+  const { resumeCaptureForCheckout } = require('../../services/prepaidOrderRecovery.js');
+  svc.fetchCheckoutOrder.mockResolvedValue({ result: {
+    platform_order_id: 'pending-cod', status: 'PENDING', payment_method: 'COD',
+    cart_data: { items: [{ variant_id: 12, quantity: 1 }] },
+  } });
+  svc.ingestCheckoutOrder.mockResolvedValue({ skipped: 'status_PENDING' });
+  const response = res();
+  await confirmReturn(req('pending-cod'), response);
+  expect(response.status).toHaveBeenCalledWith(202);
+  expect(rememberCheckout).toHaveBeenCalledTimes(1);
+  expect(rememberCheckout).toHaveBeenCalledWith(1, 'pending-cod', undefined);
+  expect(resumeCaptureForCheckout).not.toHaveBeenCalled();
+});

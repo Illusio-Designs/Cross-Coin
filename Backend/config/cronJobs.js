@@ -755,7 +755,7 @@ const JOBS = [
     cron: '0 3 * * *', tz: IST, mode: 'inline', run: paymentReconciliation },
   { key: 'shiprocket-refunds', name: 'Shiprocket refund confirmation', schedule: 'Every 5 min',
     cron: '*/5 * * * *', tz: IST, mode: 'inline', run: () => require('../services/refundService.js').reconcileShiprocketRefunds() },
-  { key: 'prepaid-recovery', name: 'Missing prepaid order recovery', schedule: 'Every minute', messagesCustomers: true,
+  { key: 'prepaid-recovery', name: 'Missing Shiprocket order recovery', schedule: 'Every minute', messagesCustomers: true,
     requirements: 'Verified Razorpay capture and matching Shiprocket checkout',
     cron: '* * * * *', tz: IST, mode: 'inline', lockMinutes: 10, run: () => require('../services/prepaidOrderRecovery.js').run() },
   { key: 'stale-cleanup', name: 'Unpaid online order cleanup', schedule: 'Every 30 min (:10 and :40)',
