@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { watchCheckoutConfirmation } from '../../lib/buyingFlow';
 import Link from 'next/link';
 import { CheckCircle, Clock, Truck, XCircle } from 'lucide-react';
 import { useCartContext } from '@/context/CartContext';
@@ -47,35 +48,36 @@ export default function OrderConfirmationClient({ order, oid, ost }) {
     if (!oid || ost !== 'SUCCESS') return;
 
     const fromCart = readSession(SR_SOURCE_KEY) === 'cart';
-    // Shiprocket may need a moment to have the order ready: try 3 times.
-    const confirm = (tries) => confirmShiprocketOrder(oid)
-      .then((o) => {
+    let confirmed = false;
+    const stopConfirmation = watchCheckoutConfirmation(() => confirmShiprocketOrder(oid), {
+      onPending: () => setState({ phase: 'pending' }),
+      onConfirmed: (o) => {
+        confirmed = true;
         try {
-        clearPending.current = fromCart;
-        setState({ phase: 'done', orderNumber: o.order_number });
-        dropSession(SR_SOURCE_KEY);
-        const contents = o.items || [];
-        // The buyer's hashed email / phone (from our server): the browser
-        // Purchase then matches as well as the server's, and so do their
-        // later visits.
-        if (o.am) rememberBuyer(o.am);
-        fbPurchase(o.order_number, {
-          content_ids: contents.map((i) => i.id),
-          content_type: 'product',
-          contents,
-          num_items: contents.reduce((s, i) => s + (i.quantity || 1), 0),
-          value: Number(o.value || 0),
-          currency: 'INR',
-          order_id: o.order_number,
-        });
-
+          clearPending.current = fromCart;
+          setState({ phase: 'done', orderNumber: o.order_number });
+          dropSession(SR_SOURCE_KEY);
+          const contents = o.items || [];
+          // The buyer's hashed email / phone (from our server): the browser
+          // Purchase then matches as well as the server's, and so do their
+          // later visits.
+          if (o.am) rememberBuyer(o.am);
+          fbPurchase(o.order_number, {
+            content_ids: contents.map((i) => i.id),
+            content_type: 'product',
+            contents,
+            num_items: contents.reduce((s, i) => s + (i.quantity || 1), 0),
+            value: Number(o.value || 0),
+            currency: 'INR',
+            order_id: o.order_number,
+          });
         } catch (_) { /* A saved order stays confirmed if optional browser effects fail. */ }
-      })
-      .catch(() => {
-        if (tries > 1) setTimeout(() => confirm(tries - 1), tries === 3 ? 500 : 1500);
-        else setState({ phase: 'pending' });
-      });
-    confirm(3);
+      },
+    });
+    return () => {
+      stopConfirmation();
+      if (!confirmed) done.current = false;
+    };
   }, [order, oid, ost]);
 
   const { phase } = state;

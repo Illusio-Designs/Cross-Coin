@@ -1,6 +1,7 @@
 import Head from 'next/head';
 import { R } from '@/components/test/routes';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { watchCheckoutConfirmation } from '../../lib/buyingFlow';
 import { useRouter } from 'next/router';
 import TestLayout from '../../components/test/TestLayout';
 import { I } from '../../components/test/ui';
@@ -56,36 +57,35 @@ export default function TestThankYou() {
     if (!oid || ost !== 'SUCCESS') return;
 
     const fromCart = readSession(SR_SOURCE_KEY) === 'cart';
-    // Shiprocket may need a moment to have the order ready: try 3 times.
-    const confirm = (tries) => confirmShiprocketOrder(oid)
-      .then((o) => {
+    let confirmed = false;
+    const stopConfirmation = watchCheckoutConfirmation(() => confirmShiprocketOrder(oid), {
+      onPending: () => setSr({ key, phase: 'pending' }),
+      onConfirmed: (o) => {
+        confirmed = true;
         try {
-        if (handled.current !== key) return;
-        setSr({ key, phase: 'done', orderNumber: o.order_number });
-        dropSession(SR_SOURCE_KEY);
-        if (fromCart) clearCart();
-        const contents = o.items || [];
-        // The buyer's hashed email / phone (from our server): the browser
-        // Purchase then matches as well as the server's, and so do their
-        // later visits.
-        if (o.am) rememberBuyer(o.am);
-        try {
-          fbPurchase(o.order_number, {
-            content_ids: contents.map((i) => String(i.id)), content_type: 'product',
-            contents,
-            num_items: contents.reduce((s, i) => s + (i.quantity || 1), 0),
-            value: Number(o.value || 0), currency: 'INR',
-          });
-        } catch (_) { /* analytics never blocks the page */ }
-
+          setSr({ key, phase: 'done', orderNumber: o.order_number });
+          dropSession(SR_SOURCE_KEY);
+          if (fromCart) clearCart();
+          const contents = o.items || [];
+          // The buyer's hashed email / phone (from our server): the browser
+          // Purchase then matches as well as the server's, and so do their
+          // later visits.
+          if (o.am) rememberBuyer(o.am);
+          try {
+            fbPurchase(o.order_number, {
+              content_ids: contents.map((i) => String(i.id)), content_type: 'product',
+              contents,
+              num_items: contents.reduce((s, i) => s + (i.quantity || 1), 0),
+              value: Number(o.value || 0), currency: 'INR',
+            });
+          } catch (_) { /* analytics never blocks the page */ }
         } catch (_) { /* A saved order stays confirmed if optional browser effects fail. */ }
-      })
-      .catch(() => {
-        if (handled.current !== key) return;
-        if (tries > 1) setTimeout(() => confirm(tries - 1), tries === 3 ? 500 : 1500);
-        else setSr({ key, phase: 'pending' });
-      });
-    confirm(3);
+      },
+    });
+    return () => {
+      stopConfirmation();
+      if (!confirmed && handled.current === key) handled.current = '';
+    };
   }, [router.isReady, key, order, oid, ost]);
 
   // done (our own order, or no order in the URL) | failed | loading | pending.

@@ -10,14 +10,16 @@ jest.mock('../../integration/facebookPixel.js', () => ({ buyerMatchKeys: jest.fn
 const svc = require('../../services/customCheckoutService');
 const { confirmReturn, verifyAndIngest, orderWebhook } = require('../../controller/customCheckoutController');
 let immediate;
+let browserCheckout = 0;
 beforeEach(() => {
+  browserCheckout++;
   jest.clearAllMocks(); immediate = jest.spyOn(global, 'setImmediate').mockImplementation(() => {});
   svc.fetchCheckoutOrder.mockResolvedValue({ result: { status:'SUCCESS', cart_data: { items:[{variant_id:12,quantity:1}] } } });
   svc.ingestCheckoutOrder.mockResolvedValue({order_number:'ORDER-1'});
   svc.purchasePayload.mockResolvedValue({ final_amount:799,items:[{product_id:4,quantity:1}],brand_id:1 });
 });
 afterEach(()=>immediate.mockRestore());
-const req=()=>({brandId:1,body:{oid:'provider-1'},headers:{}});
+const req=(oid = `browser-fixture-${browserCheckout}`)=>({brandId:1,body:{oid},headers:{}});
 const res=()=>{const r={json:jest.fn(),status:jest.fn()};r.status.mockReturnValue(r);return r;};
 test('valid confirmation returns saved internal order and contents',async()=>{
  const r=res();await confirmReturn(req(),r);expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ok:true,order_number:'ORDER-1',value:799,items:[{id:'4',quantity:1}]}));
@@ -66,7 +68,7 @@ test('a checkout callback supplies original details to an earlier Razorpay captu
   resumeCaptureForCheckout.mockResolvedValueOnce({ state: 'recovered', order: { order_number: 'ORDER-1', brand_id: 1 } });
   const response = res();
   svc.ingestCheckoutOrder.mockResolvedValue({ skipped: 'awaiting_payment' });
-  await confirmReturn(req(), response);
+  await confirmReturn(req('provider-1'), response);
   expect(resumeCaptureForCheckout).toHaveBeenCalledWith(1, 'provider-1', details,
     { paymentId: null, gatewayOrderId: 'order_fixture123' });
   expect(response.json).toHaveBeenCalledWith(expect.objectContaining({ ok: true, order_number: 'ORDER-1' }));
@@ -88,15 +90,46 @@ test('a signed successful checkout imports directly even if the recovery worker 
 });
 
 test('the Shiprocket webhook saves a paid order without any storefront confirmation request', async () => {
-  const details = { platform_order_id: 'provider-1', status: 'SUCCESS', payment_status: 'success',
+  const details = { platform_order_id: 'provider-webhook', status: 'SUCCESS', payment_status: 'success',
     cart_data: { items: [{ variant_id: 12, quantity: 1 }] } };
   svc.fetchCheckoutOrder.mockResolvedValue({ result: details });
   svc.ingestCheckoutOrder.mockResolvedValue({ created: true, order_number: 'ORDER-1' });
   const response = res();
 
-  await orderWebhook({ brandId: 1, body: { platform_order_id: 'provider-1' } }, response);
+  await orderWebhook({ brandId: 1, body: { platform_order_id: 'provider-webhook' } }, response);
 
   expect(svc.ingestCheckoutOrder).toHaveBeenCalledWith(1, details, undefined, { recovery: false });
   expect(response.json).toHaveBeenCalledWith({ ok: true, created: true, order_number: 'ORDER-1' });
   expect(svc.purchasePayload).not.toHaveBeenCalled();
+
+  const browser = res();
+  await confirmReturn(req('provider-webhook'), browser);
+  expect(browser.json).toHaveBeenCalledWith(expect.objectContaining({ ok: true, order_number: 'ORDER-1' }));
+  expect(svc.fetchCheckoutOrder).toHaveBeenCalledTimes(1);
+});
+
+test('a slow provider returns pending promptly and an overlapping retry shares the original check', async () => {
+  jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+  try {
+    let finishProvider;
+    svc.fetchCheckoutOrder.mockImplementationOnce(() => new Promise((resolve) => { finishProvider = resolve; }));
+    const request = req();
+    const firstResponse = res();
+    const slow = confirmReturn(request, firstResponse);
+    await jest.advanceTimersByTimeAsync(2500);
+    await slow;
+    expect(firstResponse.status).toHaveBeenCalledWith(202);
+    expect(firstResponse.json).toHaveBeenCalledWith(expect.objectContaining({ ok: false, code: 'CHECKOUT_CONFIRMATION_PENDING' }));
+    expect(svc.ingestCheckoutOrder).not.toHaveBeenCalled();
+
+    const retry = res();
+    const waiting = confirmReturn(request, retry);
+    finishProvider({ result: { status: 'SUCCESS', cart_data: { items: [{ variant_id: 12, quantity: 1 }] } } });
+    await waiting;
+    expect(svc.fetchCheckoutOrder).toHaveBeenCalledTimes(1);
+    expect(svc.ingestCheckoutOrder).toHaveBeenCalledTimes(1);
+    expect(retry.json).toHaveBeenCalledWith(expect.objectContaining({ ok: true, order_number: 'ORDER-1' }));
+  } finally {
+    jest.useRealTimers();
+  }
 });

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { watchCheckoutConfirmation } from '../../lib/buyingFlow';
 import Link from 'next/link';
 import Icon from '@/components/Icon';
 import { useCart } from '@/context/CartContext';
@@ -42,31 +43,32 @@ export default function OrderConfirmationClient({ order, id, oid, ost }) {
     if (!oid || ost !== 'SUCCESS') return;
 
     const fromCart = readSession(SR_SOURCE_KEY) === 'cart';
-    // Shiprocket may need a moment to have the order ready: try 3 times.
-    const confirm = (tries) => confirmShiprocketOrder(oid)
-      .then((o) => {
+    let confirmed = false;
+    const stopConfirmation = watchCheckoutConfirmation(() => confirmShiprocketOrder(oid), {
+      onPending: () => setState({ phase: 'pending' }),
+      onConfirmed: (o) => {
+        confirmed = true;
         try {
-        setState({ phase: 'done', orderNumber: o.order_number });
-        dropSession(SR_SOURCE_KEY);
-        if (fromCart) clear();
-        const contents = o.items || [];
-        fbPurchase(o.order_number, {
-          content_ids: contents.map((i) => i.id),
-          content_type: 'product',
-          contents,
-          num_items: contents.reduce((s, i) => s + (i.quantity || 1), 0),
-          value: Number(o.value || 0),
-          currency: 'INR',
-          order_id: o.order_number,
-        });
-
+          setState({ phase: 'done', orderNumber: o.order_number });
+          dropSession(SR_SOURCE_KEY);
+          if (fromCart) clear();
+          const contents = o.items || [];
+          fbPurchase(o.order_number, {
+            content_ids: contents.map((i) => i.id),
+            content_type: 'product',
+            contents,
+            num_items: contents.reduce((s, i) => s + (i.quantity || 1), 0),
+            value: Number(o.value || 0),
+            currency: 'INR',
+            order_id: o.order_number,
+          });
         } catch (_) { /* A saved order stays confirmed if optional browser effects fail. */ }
-      })
-      .catch(() => {
-        if (tries > 1) setTimeout(() => confirm(tries - 1), tries === 3 ? 500 : 1500);
-        else setState({ phase: 'pending' });
-      });
-    confirm(3);
+      },
+    });
+    return () => {
+      stopConfirmation();
+      if (!confirmed) done.current = false;
+    };
   }, [order, oid, ost, clear]);
 
   const { phase } = state;

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { watchCheckoutConfirmation } from '../lib/buyingFlow';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
@@ -59,31 +60,32 @@ function ThankYou({ order, oid, ost, waiting = false }) {
     if (!oid || ost !== 'SUCCESS') return;
 
     const fromCart = readSession(SR_SOURCE_KEY) === 'cart';
-    // Shiprocket may need a moment to have the order ready: try 3 times.
-    const confirm = (tries) => confirmShiprocketOrder(oid)
-      .then((o) => {
+    let confirmed = false;
+    const stopConfirmation = watchCheckoutConfirmation(() => confirmShiprocketOrder(oid), {
+      onPending: () => setState({ phase: 'pending' }),
+      onConfirmed: (o) => {
+        confirmed = true;
         try {
-        dropSession(SR_SOURCE_KEY);
-        clearPending.current = fromCart;
-        setState({ phase: 'done', orderNumber: o.order_number });
-        const contents = o.items || [];
-        fbPurchase(o.order_number, {
-          content_ids: contents.map((i) => i.id),
-          content_type: 'product',
-          contents,
-          num_items: contents.reduce((s, i) => s + (i.quantity || 1), 0),
-          value: Number(o.value || 0),
-          currency: 'INR',
-          order_id: o.order_number,
-        });
-
+          dropSession(SR_SOURCE_KEY);
+          clearPending.current = fromCart;
+          setState({ phase: 'done', orderNumber: o.order_number });
+          const contents = o.items || [];
+          fbPurchase(o.order_number, {
+            content_ids: contents.map((i) => i.id),
+            content_type: 'product',
+            contents,
+            num_items: contents.reduce((s, i) => s + (i.quantity || 1), 0),
+            value: Number(o.value || 0),
+            currency: 'INR',
+            order_id: o.order_number,
+          });
         } catch (_) { /* A saved order stays confirmed if optional browser effects fail. */ }
-      })
-      .catch(() => {
-        if (tries > 1) setTimeout(() => confirm(tries - 1), tries === 3 ? 500 : 1500);
-        else setState({ phase: 'pending' });
-      });
-    confirm(3);
+      },
+    });
+    return () => {
+      stopConfirmation();
+      if (!confirmed) done.current = false;
+    };
   }, [waiting, order, oid, ost]);
 
   // Empty the cart only once it has loaded, so the load can't put it back.

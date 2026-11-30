@@ -348,6 +348,30 @@ async function ingestVerifiedOrder(brandId, claimedId, providerOrder, expectedPa
   return svc.ingestCheckoutOrder(brandId, { ...providerOrder, platform_order_id: claimedId }, expectedPayment, { recovery });
 }
 
+const confirmationInFlight = new Map();
+const recentConfirmations = new Map();
+const CONFIRMATION_WAIT_MS = 2500;
+const CONFIRMATION_CACHE_MS = 30000;
+
+// Reuse a verified result from the webhook or an overlapping browser retry.
+// Only retain the saved order reference, scoped to the exact store and checkout.
+function confirmCheckout(brandId, checkoutId) {
+  const key = `${brandId}:${checkoutId}`;
+  const cached = recentConfirmations.get(key);
+  if (cached && cached.expires > Date.now()) return Promise.resolve({ ...cached.result, created: false });
+  if (cached) recentConfirmations.delete(key);
+  if (confirmationInFlight.has(key)) return confirmationInFlight.get(key);
+  const task = verifyAndIngest(brandId, checkoutId).then((result) => {
+    if (result?.order_number) {
+      if (recentConfirmations.size >= 512) recentConfirmations.delete(recentConfirmations.keys().next().value);
+      recentConfirmations.set(key, { result: { order_number: result.order_number }, expires: Date.now() + CONFIRMATION_CACHE_MS });
+    }
+    return result;
+  }).finally(() => confirmationInFlight.delete(key));
+  confirmationInFlight.set(key, task);
+  return task;
+}
+
 exports.verifyAndIngest = verifyAndIngest;
 exports.fetchProviderOrder = fetchProviderOrder;
 exports.ingestVerifiedOrder = ingestVerifiedOrder;
@@ -374,7 +398,7 @@ exports.orderWebhook = async (req, res) => {
         logger.warn(`[custom-checkout] Could not queue recovery for ${claimedId}: ${error.message}`);
       }
     }
-    const result = await verifyAndIngest(brandId, claimedId);
+    const result = await confirmCheckout(brandId, claimedId);
     res.json({ ok: true, ...result });
   } catch (err) {
     logger.error('[custom-checkout] order webhook failed: ' + err.message);
@@ -565,13 +589,21 @@ exports.refundReports = async (req, res) => {
 // browser ids, under the same event id as the browser Purchase the page fires.
 // Returns our order number + contents for that browser Purchase.
 exports.confirmReturn = async (req, res) => {
+  let timer;
   try {
     const brandId = req.brandId || 1;
     const oid = String(req.body?.oid || '').trim();
     if (!oid) return res.status(400).json({ ok: false, message: 'oid is required' });
-    const result = await verifyAndIngest(brandId, oid);
-    if (!result?.order_number) return res.json({ ok: false, ...result });
-    const track = await svc.purchasePayload(brandId, result.order_number);
+    const timedOut = Symbol('confirmation timeout');
+    const pending = new Promise((resolve) => { timer = setTimeout(() => resolve(timedOut), CONFIRMATION_WAIT_MS); });
+    const sendPending = (result) => res.status(202).json({
+      ...result, ok: false, code: 'CHECKOUT_CONFIRMATION_PENDING', message: 'We are still confirming your order.',
+    });
+    const result = await Promise.race([confirmCheckout(brandId, oid), pending]);
+    if (result === timedOut) return sendPending();
+    if (!result?.order_number) return sendPending(result);
+    const track = await Promise.race([svc.purchasePayload(brandId, result.order_number), pending]);
+    if (track === timedOut) return sendPending();
     if (!track || !Array.isArray(track.items) || !track.items.length) {
       return res.status(409).json({ ok: false, code: 'CHECKOUT_CONFIRMATION_PENDING', message: 'Order confirmation is still pending for this store' });
     }
@@ -601,5 +633,7 @@ exports.confirmReturn = async (req, res) => {
   } catch (err) {
     logger.error('[custom-checkout] confirm failed: ' + err.message);
     res.status(err.status || 500).json({ ok: false, message: err.message });
+  } finally {
+    clearTimeout(timer);
   }
 };

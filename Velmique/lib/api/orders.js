@@ -282,7 +282,7 @@ export function confirmCheckoutReturn(oid) {
       body: JSON.stringify(withTracking({ oid })),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) throw new Error(data.message || 'Could not confirm the order');
+    if (!res.ok || !data.ok) throw Object.assign(new Error(data.message || 'Could not confirm the order'), { code: data.code });
     return data;
 
 });

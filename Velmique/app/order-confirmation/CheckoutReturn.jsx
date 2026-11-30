@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { watchCheckoutConfirmation } from '../../lib/buyingFlow';
 import Link from 'next/link';
 import { useStore } from '@/lib/store';
 import { confirmCheckoutReturn } from '@/lib/api/orders';
@@ -38,41 +39,48 @@ export default function CheckoutReturn({ mode, orderId, orderNumber, children })
 
   useEffect(() => {
     if (mode !== 'success' || done.current || !orderId) return undefined;
+    let stopConfirmation;
+    let confirmed = false;
     // Wait a tick for the saved bag to hydrate from localStorage.
     const t = setTimeout(() => {
       if (done.current) return;
       done.current = true;
       const fromBag = readSession(SR_SOURCE_KEY) === 'cart';
 
-      // The provider may need a moment to have the order ready: try 3 times.
-      const confirm = (tries) => confirmCheckoutReturn(orderId)
-        .then((o) => {
-        try {
-          if (!o?.order_number) { setState({ phase: 'pending' }); return; }
-          clearPending.current = fromBag;
-          dropSession(SR_SOURCE_KEY);
-          setState({ phase: 'done', orderNumber: o.order_number });
-          const contents = o.items || [];
-          // The buyer's hashed email / phone (from our server): the browser
-          // Purchase then matches as well as the server's, and so do their
-          // later visits.
-          if (o.am) rememberBuyer(o.am);
-          fbPurchase(o.order_number, {
-            content_ids: contents.map((i) => i.id),
-            content_type: 'product',
-            contents,
-            num_items: contents.reduce((s, i) => s + (i.quantity || 1), 0),
-            value: Number(o.value || 0),
-            currency: 'INR',
-            order_id: o.order_number,
-          });
-
-        } catch (_) { /* A saved order stays confirmed if optional browser effects fail. */ }
-      })
-        .catch(() => { if (tries > 1) setTimeout(() => confirm(tries - 1), tries === 3 ? 500 : 1500); else setState({ phase: 'pending' }); });
-      confirm(3);
+      stopConfirmation = watchCheckoutConfirmation(() => confirmCheckoutReturn(orderId), {
+        onPending: () => setState({ phase: 'pending' }),
+        onConfirmed: (o) => {
+          confirmed = true;
+          try {
+            if (!o?.order_number) { setState({ phase: 'pending' }); return; }
+            clearPending.current = fromBag;
+            dropSession(SR_SOURCE_KEY);
+            setState({ phase: 'done', orderNumber: o.order_number });
+            const contents = o.items || [];
+            // The buyer's hashed email / phone (from our server): the browser
+            // Purchase then matches as well as the server's, and so do their
+            // later visits.
+            if (o.am) rememberBuyer(o.am);
+            fbPurchase(o.order_number, {
+              content_ids: contents.map((i) => i.id),
+              content_type: 'product',
+              contents,
+              num_items: contents.reduce((s, i) => s + (i.quantity || 1), 0),
+              value: Number(o.value || 0),
+              currency: 'INR',
+              order_id: o.order_number,
+            });
+          } catch (_) { /* A saved order stays confirmed if optional browser effects fail. */ }
+        },
+      });
     }, 0);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      if (stopConfirmation) {
+        stopConfirmation();
+        if (!confirmed) done.current = false;
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, orderId]);
 

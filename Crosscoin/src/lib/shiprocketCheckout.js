@@ -123,7 +123,7 @@ export function confirmShiprocketOrder(oid) {
       body: JSON.stringify({ ...trackingIds(), oid }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) throw new Error(data.message || 'Could not confirm the order');
+    if (!res.ok || !data.ok) throw Object.assign(new Error(data.message || 'Could not confirm the order'), { code: data.code });
     return data;
 
 });

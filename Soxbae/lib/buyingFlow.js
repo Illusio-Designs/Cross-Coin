@@ -33,6 +33,34 @@ export function confirmVerifiedOrder(brand, providerId, request) {
   return task;
 }
 
+export function watchCheckoutConfirmation(check, { onConfirmed, onPending }) {
+  const delays = [500, 1500, 5000, 10000, 20000];
+  let stopped = false;
+  let showingPending = false;
+  let timer;
+  async function confirm(attempt) {
+    if (stopped) return;
+    let order;
+    try {
+      order = await check();
+    } catch (error) {
+      if (stopped) return;
+      if (!showingPending && (attempt >= 2 || error?.code === 'CHECKOUT_CONFIRMATION_PENDING')) {
+        showingPending = true;
+        onPending();
+      }
+      if (attempt < delays.length) timer = setTimeout(() => confirm(attempt + 1), delays[attempt]);
+      return;
+    }
+    if (!stopped) onConfirmed(order);
+  }
+  confirm(0);
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}
+
 export function normalizeCheckoutLines(lines) {
   if (!Array.isArray(lines) || !lines.length) throw new Error('Choose an available product option');
   const quantities = new Map();
