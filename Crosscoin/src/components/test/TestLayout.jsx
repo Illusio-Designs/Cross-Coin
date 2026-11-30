@@ -349,6 +349,13 @@ const MOBILE_CSS = `
 .cc-test-root .pdpabout .eyebrow{ display:block; margin-bottom:6px; }
 .cc-test-root .pdpabout > h2{ font-size:clamp(24px,3.2vw,34px); margin-bottom:12px; }
 .cc-test-root .pdpabout .legal{ font-size:14.5px; }
+.cc-test-root .pdpabout > section > [data-lenis-prevent-horizontal]{
+  grid-auto-columns: min(100%, clamp(200px, 62%, 264px));
+  scrollbar-width: auto !important;
+  scrollbar-color: var(--ink-soft) var(--paper-2);
+}
+.cc-test-root .pdpabout > section > [data-lenis-prevent-horizontal]::-webkit-scrollbar{ display:block !important; }
+.cc-test-root .pdpabout > section > [data-lenis-prevent-horizontal]:focus-visible{ outline:2px solid var(--ink); outline-offset:2px; }
 .cc-test-root .pdpspecs{ border:2px solid var(--line-ink); border-radius:4px; background:var(--surface); box-shadow:var(--stamp); padding:6px 16px; }
 .cc-test-root .pdpspecs h3{ font-size:16px; padding:12px 0 4px; }
 .cc-test-root .pdpspecs dl{ margin:0; }
