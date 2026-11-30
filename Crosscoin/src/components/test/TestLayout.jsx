@@ -906,10 +906,14 @@ export default function TestLayout({ children }) {
       {/* eslint-disable-next-line react/no-danger */}
       <style dangerouslySetInnerHTML={{ __html: MOBILE_CSS }} />
 
-      <div className="ticker" aria-hidden="true">
+      <div className="ticker">
         <div className="ticker__track">
-          {[...TICKER, ...TICKER].map(([ico, label], i) => (
-            <span key={i} className="ticker__item"><span className="ticker__ic">{ico(13)}</span>{label}</span>
+          {[0, 1].map((copy) => (
+            <div key={copy} className="ticker__group" aria-hidden={copy === 1 ? true : undefined}>
+              {TICKER.map(([ico, label]) => (
+                <span key={label} className="ticker__item"><span className="ticker__ic" aria-hidden="true">{ico(13)}</span>{label}</span>
+              ))}
+            </div>
           ))}
         </div>
       </div>

@@ -82,13 +82,18 @@ export const MINT_CSS = `.cc-test-root{
 .cc-test-root .coin::after{ content: ""; position: absolute; inset: 7%; border-radius: 50%; border: 1px dashed rgba(255,255,255,.4); }
 .cc-test-root .ticker{ background: var(--indigo); --crimson-text: var(--crimson); color: #efe9ff; border-bottom: 2px solid var(--line-ink); overflow: hidden; }
 .cc-test-root[data-theme="dark"] .ticker, .cc-test-root:not([data-theme="light"]) .ticker{ background: #0b0718; }
-.cc-test-root .ticker__track{ display: flex; gap: 40px; width: max-content; white-space: nowrap; padding: 8px 0; animation: tick 30s linear infinite; font-family: var(--ff-mono, "Space Mono"), monospace; font-size: 12px; letter-spacing: .04em; }
-.cc-test-root .ticker:hover .ticker__track{ animation-play-state: paused; }
-/* Moving strips stay still until the shopper first touches, clicks, types
-   or uses the wheel (_document adds .mx-go to <html>): a strip in motion from
-   the first frame keeps the screen "changing" for page-speed checks (Speed
-   Index), though nobody is looking at it yet. */
-html:not(.mx-go) .cc-test-root .ticker__track, html:not(.mx-go) .cc-test-root .coupstrip__track,
+.cc-test-root .ticker__track{ display: flex; width: max-content; white-space: nowrap; padding: 8px 0; animation: cc-ticker-scroll 30s linear infinite; font-family: var(--ff-mono, "Space Mono"), monospace; font-size: 12px; letter-spacing: .04em; }
+/* Each copy fills the viewport and includes its trailing gap, so half the
+   track is exactly one repeat and the reset stays invisible. */
+.cc-test-root .ticker__group{ display: flex; flex: none; box-sizing: border-box; min-width: 100vw; align-items: center; justify-content: space-around; gap: 40px; padding-inline: 20px; }
+@media (hover: hover){ .cc-test-root .ticker:hover .ticker__track{ animation-play-state: paused; } }
+@media (prefers-reduced-motion: reduce){
+  .cc-test-root .ticker__track{ width: 100%; animation: none; }
+  .cc-test-root .ticker__group{ flex: 1; min-width: 0; flex-wrap: wrap; justify-content: center; gap: 6px 16px; padding-inline: 12px; }
+  .cc-test-root .ticker__group[aria-hidden="true"]{ display: none; }
+}
+/* The coupon strip and hero coin start after the shopper's first interaction. */
+html:not(.mx-go) .cc-test-root .coupstrip__track,
 html:not(.mx-go) .cc-test-root .hero__coin, html:not(.mx-go) .cc-test-root .hero__coin span{ animation-play-state: paused; }
 /* Product page sections below the first screen (Ideal for, Care, Who makes
    it): the browser skips laying them out until they are near the screen. */
@@ -100,7 +105,7 @@ html:not(.mx-go) .cc-test-root .hero__coin, html:not(.mx-go) .cc-test-root .hero
 .cc-test-root .ticker__ic svg{ display: block; }
 .cc-test-root .up{ color: #74e39a; }
 .cc-test-root .down{ color: #ff8da0; }
-@keyframes tick{ to { transform: translateX(-50%); } }
+@keyframes cc-ticker-scroll{ to { transform: translateX(-50%); } }
 .cc-test-root header.site{ position: sticky; top: env(safe-area-inset-top,0px); z-index: 50; background: color-mix(in srgb, var(--surface) 86%, transparent);
     backdrop-filter: blur(12px) saturate(140%); -webkit-backdrop-filter: blur(12px) saturate(140%); border-bottom: 2px solid var(--line-ink); }
 .cc-test-root .nav{ display: flex; align-items: center; gap: 26px; height: 66px; }
@@ -281,12 +286,14 @@ html:not(.mx-go) .cc-test-root .hero__coin, html:not(.mx-go) .cc-test-root .hero
 .cc-test-root .pd{ display: grid; grid-template-columns: 1.05fr .95fr; gap: 42px; padding-block: 36px; align-items: start; }
 .cc-test-root .gallery{ position: sticky; top: 90px; }
 /* Narrow the pinned gallery on short screens to keep the thumbnail row visible. */
-@media (min-width: 861px){ .cc-test-root .gallery{ max-width: calc(100vh - 200px); } }
-.cc-test-root .gmain{ border: 2px solid var(--line-ink); border-radius: var(--r); box-shadow: var(--stamp); position: relative; overflow: hidden; }
-/* Reserve a 3:2 image area without relying on percentage-height media to size the frame in Safari. */
-.cc-test-root .gmain::before{ content: ""; display: block; padding-top: calc(100% * 2 / 3); }
+.cc-test-root .gallery{ --gallery-ratio: calc(561 / 701); }
+@media (min-width: 861px){ .cc-test-root .gallery{ max-width: max(320px, calc((100vh - 200px) * var(--gallery-ratio))); } }
+@media (min-width: 861px) and (max-height: 600px){ .cc-test-root .gallery{ position: static; } }
+.cc-test-root .gmain{ border: 2px solid var(--line-ink); border-radius: var(--r); box-shadow: var(--stamp); position: relative; overflow: hidden; background: var(--paper-2); }
+/* Reserve the reference image's portrait proportions before media loads. */
+.cc-test-root .gmain::before{ content: ""; display: block; padding-top: calc(100% / var(--gallery-ratio)); }
 .cc-test-root .gmain picture{ position: absolute; inset: 0; }
-.cc-test-root .gmain img{ position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cc-test-root .gmain img{ position: absolute; inset: 0; width: 100%; height: 100%; }
 .cc-test-root .gmain > span:not(.gzoom){ position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 .cc-test-root .gmain .mint{ width: 62%; aspect-ratio: 1; border-radius: 50%; box-shadow: inset 0 0 0 3px rgba(255,255,255,.3), inset 0 0 0 14px rgba(0,0,0,.08); }
 .cc-test-root .gthumbs{ display: flex; gap: 10px; margin-top: 12px; }

@@ -330,6 +330,7 @@ export default function TestProduct({ preview = true, initialProduct = null, ini
           <div className="gallery">
             <div className="gmain" style={{ overflow: 'hidden', cursor: thumbs.length ? 'zoom-in' : 'default' }} onClick={() => { const i = thumbs.indexOf(mainImg); setLightbox(i >= 0 ? i : 0); }}>
               <Thumb src={mainImg} alt={p.name} color={cur.colors?.[0]} w={1200}
+                style={{ objectFit: 'contain' }}
                 widths={MAIN_WIDTHS} sizes={MAIN_SIZES} onReady={markGalleryReady}
                 mobileSource={{ media: MAIN_MOBILE_MEDIA, srcSet: ikSrcSet(mainImg, MAIN_MOBILE_WIDTHS) }} priority />
               {thumbs.length > 0 && <span className="gzoom" aria-hidden="true">{I.search(16)}</span>}

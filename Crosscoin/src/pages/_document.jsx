@@ -63,7 +63,7 @@ export default function Document({ tracking }) {
   return (
     <Html lang="en" suppressHydrationWarning>
       <Head>
-        {/* Moving strips (ticker, coupon strip, hero coin) start on the
+        {/* The coupon strip and hero coin start on the
             shopper's first touch, click, key or wheel (mintCss.js:
             html:not(.mx-go)). Motion from the first frame keeps the screen
             "changing" while the page loads, which page-speed tests count
