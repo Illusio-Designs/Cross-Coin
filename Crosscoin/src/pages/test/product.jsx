@@ -4,6 +4,7 @@ import Head from 'next/head';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import TestLayout from '../../components/test/TestLayout';
+import ReviewPhotoPicker from '../../components/common/ReviewPhotoPicker';
 import { ProductCard, I, Thumb, toast, Sk, SkBusy, SkeletonCards, ReviewCardSkeletons, ProductPageSkeleton } from '../../components/test/ui';
 import { inr } from '../../components/test/data';
 import { R } from '../../components/test/routes';
@@ -110,6 +111,7 @@ export default function TestProduct({ preview = true, initialProduct = null, ini
   const [sizeChart, setSizeChart] = useState(false);
   const [sticky, setSticky] = useState(false); // sticky buy bar visibility
   const [rv, setRv] = useState({ name: '', email: '', rating: 5, comment: '', busy: false, done: false, err: '' });
+  const [reviewPhotos, setReviewPhotos] = useState([]);
   // Shiprocket Checkout (when switched on for CrossCoin): Buy now opens it
   // straight away with just this selection.
   const [srBusy, setSrBusy] = useState(false);
@@ -466,7 +468,7 @@ export default function TestProduct({ preview = true, initialProduct = null, ini
         <section className="block">
           <div className="sechead">
             <div><span className="eyebrow">Reviews{prodReviews.count ? ` · ${prodReviews.count}` : ''}</span><h2>What buyers say{prodReviews.avg ? ` · ${prodReviews.avg.toFixed(1)}★` : ''}</h2></div>
-            {!rv.done && <button className="btn" onClick={() => setRv((s) => ({ ...s, open: !s.open }))}>{rv.open ? 'Close' : 'Write a review'}</button>}
+            {!rv.done && <button className="btn" disabled={rv.busy} onClick={() => setRv((s) => ({ ...s, open: !s.open }))}>{rv.open ? 'Close' : 'Write a review'}</button>}
           </div>
 
           {/* Write a review — posts to the real store (goes to moderation). */}
@@ -476,9 +478,19 @@ export default function TestProduct({ preview = true, initialProduct = null, ini
               if (rv.busy) return;
               if (!rv.name.trim() || !rv.email.trim() || !rv.comment.trim()) { setRv((s) => ({ ...s, err: 'Please fill in your name, email and review.' })); return; }
               setRv((s) => ({ ...s, busy: true, err: '' }));
-              const res = await submitProductReview({ productId: p.id, rating: rv.rating, comment: rv.comment.trim(), name: rv.name.trim(), email: rv.email.trim() });
-              if (res.ok) { setRv((s) => ({ ...s, busy: false, done: true, open: false })); toast(res.message); }
-              else setRv((s) => ({ ...s, busy: false, err: res.message }));
+              const res = await submitProductReview({
+                productId: p.id,
+                rating: rv.rating,
+                comment: rv.comment.trim(),
+                name: rv.name.trim(),
+                email: rv.email.trim(),
+                files: reviewPhotos,
+              });
+              if (res.ok) {
+                setReviewPhotos([]);
+                setRv((s) => ({ ...s, busy: false, done: true, open: false }));
+                toast(res.message);
+              } else setRv((s) => ({ ...s, busy: false, err: res.message }));
             }}>
               <div className="rvform__stars" role="radiogroup" aria-label="Rating">
                 {[1, 2, 3, 4, 5].map((n) => (
@@ -490,6 +502,7 @@ export default function TestProduct({ preview = true, initialProduct = null, ini
                 <input type="email" placeholder="Email" value={rv.email} onChange={(e) => setRv((s) => ({ ...s, email: e.target.value }))} />
               </div>
               <textarea placeholder="Share what you liked (fit, comfort, quality)…" value={rv.comment} onChange={(e) => setRv((s) => ({ ...s, comment: e.target.value }))} rows={3} />
+              <ReviewPhotoPicker photos={reviewPhotos} onChange={setReviewPhotos} disabled={rv.busy} />
               {rv.err && <div className="mono" style={{ color: 'var(--crimson-text)', fontSize: 12 }}>{rv.err}</div>}
               <button className="btn btn--crimson" type="submit" disabled={rv.busy}>{rv.busy ? 'Submitting…' : 'Submit review'}</button>
             </form>
@@ -514,6 +527,13 @@ export default function TestProduct({ preview = true, initialProduct = null, ini
                         </div>
                         <div className="stars" aria-label={`${r.rating} out of 5 stars`}>{'★'.repeat(Math.max(1, Math.min(5, Math.round(r.rating))))}</div>
                         <p>&ldquo;{r.text}&rdquo;</p>
+                        {r.images.length > 0 && (
+                          <ul className="rev__photos" aria-label="Customer photos">
+                            {r.images.map((url, index) => (
+                              <li key={index}><img src={url} alt={`Photo ${index + 1} shared by ${r.name}`} width={54} height={54} loading="lazy" /></li>
+                            ))}
+                          </ul>
+                        )}
                       </div>
                     ))}
                   </div>

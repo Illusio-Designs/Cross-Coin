@@ -208,7 +208,7 @@ export async function fetchCoupons() {
 
 // Submit a product review to the real store (goes to moderation, like the live
 // site's review form). Returns { ok, message }.
-export async function submitProductReview({ productId, rating, comment, name, email }) {
+export async function submitProductReview({ productId, rating, comment, name, email, files = [] }) {
   try {
     const fd = new FormData();
     fd.append('productId', productId);
@@ -216,6 +216,7 @@ export async function submitProductReview({ productId, rating, comment, name, em
     fd.append('comment', comment);
     fd.append('name', name);
     fd.append('email', email);
+    for (const file of files) fd.append('files', file);
     const res = await createPublicReview(fd);
     return { ok: res?.success !== false, message: res?.message || 'Thanks! Your review is in for moderation.' };
   } catch (e) {
@@ -313,7 +314,7 @@ export async function fetchProductReviews(productId, limit = 8) {
       rating: Number(v.rating) || 5,
       text: v.comment || v.review || v.message || v.body || '',
       date: v.createdAt || v.created_at || '',
-      image: (v.ReviewImages || []).find((image) => image.url && image.fileType !== 'video')?.url || '',
+      images: (v.ReviewImages || []).filter((image) => image.url && image.fileType !== 'video').map((image) => image.url),
       verified: v.verified_purchase === true || v.verified_purchase === 1,
     })).filter((v) => v.text).slice(0, limit);
     const count = r?.pagination?.total ?? r?.total ?? r?.count ?? r?.data?.total ?? items.length;

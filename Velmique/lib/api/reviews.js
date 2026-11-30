@@ -57,11 +57,16 @@ export async function getAllReviews({ page = 1, limit = 24 } = {}) {
 }
 
 /* Submit a guest review. Returns the API response (success or error message). */
-export async function submitReview({ productId, rating, comment, name, email }) {
+export async function submitReview({ productId, rating, comment, name, email, files = [] }) {
+  const body = new FormData();
+  for (const [key, value] of Object.entries({ productId, rating, comment, name, email })) {
+    body.append(key, String(value ?? ''));
+  }
+  for (const file of files) body.append('files', file);
   const res = await fetch(`${API_URL}/api/reviews/submit`, {
     method: 'POST',
-    headers: baseHeaders,
-    body: JSON.stringify({ productId, rating, comment, name, email }),
+    headers: { 'X-Brand-Name': BRAND_NAME },
+    body,
   });
   let data = null;
   try { data = await res.json(); } catch { /* ignore */ }

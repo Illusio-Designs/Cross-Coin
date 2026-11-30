@@ -481,6 +481,15 @@ html:not(.mx-go) .cc-test-root .hero__coin, html:not(.mx-go) .cc-test-root .hero
 .cc-test-root .rvform__grid{ display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .cc-test-root .rvform input, .cc-test-root .rvform textarea{ border: 2px solid var(--line-ink); border-radius: var(--r); background: var(--bg); color: var(--ink); padding: 11px 12px; font: inherit; font-size: 13.5px; width: 100%; }
 .cc-test-root .rvform textarea{ resize: vertical; }
+.cc-test-root .review-photos{ display: grid; gap: 8px; min-width: 0; }
+.cc-test-root .review-photos label{ font-size: 13px; font-weight: 600; }
+.cc-test-root .review-photos p{ margin: 0; color: var(--ink-soft); font-size: 12px; }
+.cc-test-root .review-photos .review-photos__error{ color: var(--crimson-text); }
+.cc-test-root .review-photos ul, .cc-test-root .rev__photos{ display: flex; flex-wrap: wrap; gap: 10px; list-style: none; padding: 0; margin: 0; }
+.cc-test-root .review-photos li{ position: relative; }
+.cc-test-root .review-photos img, .cc-test-root .rev__photos img{ display: block; object-fit: cover; border: 1px solid var(--line-ink); border-radius: var(--r); }
+.cc-test-root .review-photos li button{ position: absolute; top: -4px; right: -4px; width: 26px; height: 26px; border: 1px solid var(--line-ink); border-radius: 50%; background: var(--surface); color: var(--ink); cursor: pointer; line-height: 1; }
+.cc-test-root .rev__photos{ margin-top: 10px; gap: 6px; }
 @media (max-width: 520px){ .cc-test-root .rvform__grid{ grid-template-columns: 1fr; } }
 
 /* --- Marketing modals: exit-intent + phone lead popup --- */

@@ -443,7 +443,7 @@ async function PdpReviews({ product, request }) {
   const { reviews, reviewCount, rating } = summarizeReviews(product, await request);
   const renderReview = (v, i) => {
     const name = v.reviewerName || v.guestName || v.name || 'Customer';
-    const photos = (v.ReviewImages || []).filter((photo) => photo.fileType === 'image' && /^https?:\/\//i.test(photo.url || '')).slice(0, 4);
+    const photos = (v.ReviewImages || []).filter((photo) => photo.fileType === 'image' && /^https?:\/\//i.test(photo.url || '')).slice(0, 5);
     return (
       <div className="m-rev" key={v.id || i}>
         <div className="m-stars">{stars(v.rating)}</div>

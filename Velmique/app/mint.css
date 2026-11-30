@@ -790,6 +790,15 @@ html:not(.mx-go) .m-anno__track,html:not(.mx-go) .m-herocard,html:not(.mx-go) .m
 .m-label{display:block;font-size:10px;letter-spacing:.3em;text-transform:uppercase;color:var(--m-ink-faint);margin-bottom:7px}
 .m-input,.m-textarea{width:100%;background:var(--m-surface);border:1.5px solid var(--m-line);border-radius:var(--m-radius);padding:13px 15px;font:inherit;font-size:14px;color:var(--m-ink)}
 .m-input:focus,.m-textarea:focus{outline:none;border-color:var(--m-accent-soft)}
+.m-modal .review-photos{display:grid;gap:8px;min-width:0;margin-bottom:16px}
+.m-modal .review-photos label{font-size:13px;font-weight:600}
+.m-modal .review-photos input{width:100%;padding:10px;border:1px solid var(--m-line);border-radius:var(--m-radius);background:var(--m-surface);font:inherit;font-size:13px;color:var(--m-ink)}
+.m-modal .review-photos p{margin:0;color:var(--m-ink-soft);font-size:12px}
+.m-modal .review-photos .review-photos__error{color:var(--m-danger,#a32020)}
+.m-modal .review-photos ul{display:flex;flex-wrap:wrap;gap:10px;list-style:none;padding:0;margin:0}
+.m-modal .review-photos li{position:relative}
+.m-modal .review-photos img{display:block;object-fit:cover;border:1px solid var(--m-line);border-radius:var(--m-radius)}
+.m-modal .review-photos li button{position:absolute;top:-4px;right:-4px;width:26px;height:26px;border:1px solid var(--m-line);border-radius:50%;background:var(--m-surface);color:var(--m-ink);cursor:pointer;line-height:1}
 .m-textarea{resize:vertical;min-height:130px}
 .m-grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .m-contact{display:grid;grid-template-columns:.9fr 1.1fr;gap:clamp(28px,4vw,56px);align-items:start}

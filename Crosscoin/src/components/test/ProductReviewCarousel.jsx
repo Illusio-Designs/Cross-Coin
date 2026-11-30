@@ -27,7 +27,7 @@ export default function ProductReviewCarousel({ reviews }) {
       <div className="pdpreviews__rail" ref={rail}>
         {items.map((review, i) => (
           <article className="pdpreviews__card" key={i} aria-label={`Review ${i + 1} of ${items.length}`}>
-            {review.image ? <img className="pdpreviews__photo" src={review.image} alt={`Photo shared by ${review.name}`} loading="lazy" /> : <div className="pdpreviews__avatar" aria-hidden="true">{review.name.trim().slice(0, 1).toUpperCase()}</div>}
+            {review.images[0] ? <img className="pdpreviews__photo" src={review.images[0]} alt={`Photo shared by ${review.name}`} loading="lazy" /> : <div className="pdpreviews__avatar" aria-hidden="true">{review.name.trim().slice(0, 1).toUpperCase()}</div>}
             <div className="pdpreviews__body">
               <div className="pdpreviews__heading"><span className="pdpreviews__stars" aria-label={`${review.rating} out of 5 stars`}>{'★'.repeat(Math.max(1, Math.min(5, Math.round(review.rating))))}</span><span className="pdpreviews__name"><b>{review.name}</b>{review.verified && <span className="pdpreviews__verified" aria-label="Verified purchase">✓</span>}</span></div>
               <p>{review.text}</p>
