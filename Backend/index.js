@@ -369,7 +369,18 @@ app.use('/api/uploads', uploadsTrailingSlash);
 
 // ── robots.txt — tell crawlers this is an API, not a website ─────────────────
 app.get('/robots.txt', (req, res) => {
-    res.type('text/plain').send('User-agent: *\nDisallow: /\n');
+    // The public product images in the Merchant Center feed use this host.
+    res.type('text/plain').send([
+        'User-agent: Googlebot',
+        'User-agent: Googlebot-Image',
+        'Allow: /api/uploads/products/',
+        'Allow: /uploads/products/',
+        'Disallow: /',
+        '',
+        'User-agent: *',
+        'Disallow: /',
+        '',
+    ].join('\n'));
 });
 
 // ── Health check endpoints ────────────────────────────────────────────────────
