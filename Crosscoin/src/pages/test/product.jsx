@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import TestLayout from '../../components/test/TestLayout';
 import ReviewPhotoPicker from '../../components/common/ReviewPhotoPicker';
+import ReviewDate from '../../components/common/ReviewDate';
 import { ProductCard, I, Thumb, toast, Sk, SkBusy, SkeletonCards, ReviewCardSkeletons, ProductPageSkeleton } from '../../components/test/ui';
 import { inr } from '../../components/test/data';
 import { R } from '../../components/test/routes';
@@ -28,12 +29,6 @@ const SocksComparison = dynamic(() => import('../../components/test/SocksCompari
 const ProductReviewCarousel = dynamic(() => import('../../components/test/ProductReviewCarousel'), { ssr: false });
 const AVBG = ['#ce1e36', '#180d3e', '#0f766e', '#c9a25a', '#6d28d9'];
 const initials = (n) => (n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
-// Format a review's timestamp as "Mon YYYY" (e.g. "Oct 2026"); blank if unparseable.
-const fmtReviewDate = (d) => {
-  if (!d) return '';
-  const t = new Date(d);
-  return isNaN(t.getTime()) ? '' : t.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
-};
 
 const plainText = (html) => String(html || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -522,11 +517,11 @@ export default function TestProduct({ preview = true, initialProduct = null, ini
                       <div className="rev" key={i} aria-hidden={row > 0 || i >= rotated.length ? true : undefined}>
                         <div className="rev__top">
                           <div className="av" style={{ background: AVBG[(row + i) % AVBG.length] }}>{initials(r.name)}</div>
-                          <div className="who"><b>{r.name}</b>{r.date ? <span>{fmtReviewDate(r.date)}</span> : null}</div>
+                          <div className="who"><b>{r.name}</b><ReviewDate value={r.date} /></div>
                           {r.verified && <span className="vbadge">VERIFIED</span>}
                         </div>
                         <div className="stars" aria-label={`${r.rating} out of 5 stars`}>{'★'.repeat(Math.max(1, Math.min(5, Math.round(r.rating))))}</div>
-                        <p>&ldquo;{r.text}&rdquo;</p>
+                        {r.text && <p>&ldquo;{r.text}&rdquo;</p>}
                         {r.images.length > 0 && (
                           <ul className="rev__photos" aria-label="Customer photos">
                             {r.images.map((url, index) => (

@@ -234,7 +234,7 @@ html:not(.mx-go) .cc-test-root .hero__coin, html:not(.mx-go) .cc-test-root .hero
 .cc-test-root .rev .who{ display: flex; flex-direction: column; min-width: 0; }
 .cc-test-root .rev .av{ width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-family: var(--ff-display, "Fraunces"); border: 2px solid var(--line-ink); flex: 0 0 auto; }
 .cc-test-root .rev .who b{ font-size: 13.5px; }
-.cc-test-root .rev .who span{ font-size: 11px; color: var(--ink-faint); font-family: var(--ff-mono, "Space Mono"); }
+.cc-test-root .rev .who time{ font-size: 11px; color: var(--ink-faint); font-family: var(--ff-mono, "Space Mono"); }
 .cc-test-root .rev .vbadge{ margin-left: auto; align-self: flex-start; font-family: var(--ff-mono, "Space Mono"); font-size: 9.5px; font-weight: 700; letter-spacing: .04em; color: #fff; background: var(--teal); padding: 3px 8px; border-radius: 999px; flex: 0 0 auto; }
 .cc-test-root .jgrid{ display: grid; grid-template-columns: repeat(3,1fr); gap: 16px; }
 .cc-test-root .post{ border: 2px solid var(--line-ink); border-radius: var(--r); overflow: hidden; background: var(--surface); box-shadow: var(--stamp-sm); transition: transform .18s var(--ease), box-shadow .18s var(--ease); cursor: pointer; }
@@ -280,10 +280,14 @@ html:not(.mx-go) .cc-test-root .hero__coin, html:not(.mx-go) .cc-test-root .hero
 .cc-test-root .sortsel{ margin-left: auto; font-family:var(--ff-mono, "Space Mono"); font-size: 12px; padding: 9px 12px; border: 2px solid var(--line-ink); border-radius: var(--r); background: var(--surface); color: var(--ink); box-shadow: var(--stamp-sm); }
 .cc-test-root .pd{ display: grid; grid-template-columns: 1.05fr .95fr; gap: 42px; padding-block: 36px; align-items: start; }
 .cc-test-root .gallery{ position: sticky; top: 90px; }
-/* Pinned gallery must fit the screen: on short laptop screens narrow the column
-   (the square main image sizes from its width) so the thumbnail row stays visible. */
+/* Narrow the pinned gallery on short screens to keep the thumbnail row visible. */
 @media (min-width: 861px){ .cc-test-root .gallery{ max-width: calc(100vh - 200px); } }
-.cc-test-root .gmain{ aspect-ratio: 1/1; border: 2px solid var(--line-ink); border-radius: var(--r); box-shadow: var(--stamp); position: relative; display: grid; place-items: center; overflow: hidden; }
+.cc-test-root .gmain{ border: 2px solid var(--line-ink); border-radius: var(--r); box-shadow: var(--stamp); position: relative; overflow: hidden; }
+/* Reserve a 3:2 image area without relying on percentage-height media to size the frame in Safari. */
+.cc-test-root .gmain::before{ content: ""; display: block; padding-top: calc(100% * 2 / 3); }
+.cc-test-root .gmain picture{ position: absolute; inset: 0; }
+.cc-test-root .gmain img{ position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cc-test-root .gmain > span:not(.gzoom){ position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 .cc-test-root .gmain .mint{ width: 62%; aspect-ratio: 1; border-radius: 50%; box-shadow: inset 0 0 0 3px rgba(255,255,255,.3), inset 0 0 0 14px rgba(0,0,0,.08); }
 .cc-test-root .gthumbs{ display: flex; gap: 10px; margin-top: 12px; }
 .cc-test-root .gthumb{ width: 70px; height: 70px; flex: 0 0 auto; border: 2px solid var(--line-ink); border-radius: var(--r); cursor: pointer; display: grid; place-items: center; transition: transform .15s, border-color .15s; box-shadow: var(--stamp-sm); }
@@ -440,7 +444,6 @@ html:not(.mx-go) .cc-test-root .hero__coin, html:not(.mx-go) .cc-test-root .hero
 @media (max-width: 380px){.cc-test-root .pgrid, .cc-test-root .techgrid{ grid-template-columns: 1fr; }}
 
 /* --- PDP: gallery zoom, lightbox, sticky buy bar, size-chart modal, review form --- */
-.cc-test-root .gmain{ position: relative; }
 .cc-test-root .gmain > .gzoom{ position: absolute; left: auto; top: auto; right: 12px; bottom: 12px; transform: none; width: 34px; height: 34px; display: grid; place-items: center; background: var(--surface); border: 2px solid var(--line-ink); border-radius: 50%; color: var(--ink); box-shadow: var(--stamp-sm); pointer-events: none; }
 
 .cc-test-root .pdpsticky{ position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; transform: translateY(120%); transition: transform .28s var(--ease); background: var(--surface); border-top: 2px solid var(--line-ink); box-shadow: 0 -6px 20px rgba(24,13,62,.16); padding-bottom: env(safe-area-inset-bottom,0px); }

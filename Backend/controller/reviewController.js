@@ -240,8 +240,9 @@ module.exports.getPublicProductReviews = async (req, res) => {
         const allowedSorts = ['recent', 'highest', 'lowest'];
         const validSort = allowedSorts.includes(sort) ? sort : 'recent';
 
-        // Check cache first
-        const cacheKey = `reviews:${pId}:${page}:${limit}:${validSort}`;
+        // Keep brand and unscoped responses separate. Invalidation covers every
+        // scope via the existing reviews:<productId>:* pattern.
+        const cacheKey = `reviews:${pId}:brand:${req.brandId ?? 'all'}:${page}:${limit}:${validSort}`;
         const cached = await cacheManager.get(cacheKey);
         if (cached) {
             return res.json(cached);
@@ -278,14 +279,8 @@ module.exports.getPublicProductReviews = async (req, res) => {
             distinct: true
         });
         
-        // Review statistics are now part of the Product model (avg_rating, review_count)
-        // We can fetch the product itself to get these pre-calculated stats.
-        const productWithStats = await Product.findByPk(pId, {
-            attributes: ['avg_rating', 'review_count']
-        });
-
         const ratingDistribution = await Review.findAll({
-            where: { productId: pId, status: 'approved' },
+            where: filter,
             attributes: [
                 'rating',
                 [sequelize.fn('COUNT', sequelize.col('id')), 'count']
@@ -294,8 +289,13 @@ module.exports.getPublicProductReviews = async (req, res) => {
         });
 
         const formattedRatingStats = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+        let ratingTotal = 0;
+        let ratingSum = 0;
         ratingDistribution.forEach(stat => {
-            formattedRatingStats[stat.rating] = parseInt(stat.getDataValue('count'));
+            const count = Number(stat.getDataValue('count'));
+            formattedRatingStats[stat.rating] = count;
+            ratingTotal += count;
+            ratingSum += count * stat.rating;
         });
         
         const responseData = {
@@ -317,8 +317,8 @@ module.exports.getPublicProductReviews = async (req, res) => {
             },
             stats: {
                 ratings: formattedRatingStats,
-                total: productWithStats ? productWithStats.review_count : 0,
-                average: productWithStats ? parseFloat(productWithStats.avg_rating) : 0
+                total: ratingTotal,
+                average: ratingTotal ? ratingSum / ratingTotal : 0
             }
         };
 

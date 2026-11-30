@@ -146,7 +146,7 @@ const MOBILE_CSS = `
 @media (prefers-reduced-motion: reduce){ .cc-test-root .revscroll__track{ animation:none; } }
 @media (max-width:520px){ .cc-test-root .revscroll .rev{ width:78vw; } }
 /* iOS Safari collapses aspect-ratio boxes that contain percentage-height media,
-   which made product/journal/gallery image boxes shrink to ~0 and the cards
+   which made product and journal image boxes shrink to ~0 and the cards
    float over the next section. Use a robust padding-top ratio box with
    absolutely-filled media instead (applies at all widths). */
 .cc-test-root .cc-card__img{ aspect-ratio:auto !important; display:block !important; height:0; padding-top:100%; position:relative; overflow:hidden; }
@@ -417,9 +417,6 @@ const MOBILE_CSS = `
 @media (max-width:720px){ .cc-test-root .contactgrid{ grid-template-columns:1fr; } }
 .cc-test-root .post__img{ aspect-ratio:auto !important; height:0 !important; padding-top:60% !important; position:relative !important; overflow:hidden !important; display:block !important; }
 .cc-test-root .post__img img{ position:absolute !important; inset:0 !important; width:100% !important; height:100% !important; object-fit:cover !important; }
-.cc-test-root .gmain{ aspect-ratio:auto !important; display:block !important; height:0; padding-top:100%; position:relative; overflow:hidden; }
-.cc-test-root .gmain img{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
-.cc-test-root .gmain > span:not(.gzoom){ position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); }
 /* Buy More, Save More pair stepper in the cart drawer. */
 .cc-test-root .ccps{ padding:14px 16px; background:color-mix(in srgb,var(--crimson) 7%,var(--surface)); border:2px solid var(--line-ink); border-radius:4px; margin-bottom:16px; box-shadow:var(--stamp-sm); }
 .cc-test-root .ccps__msg{ display:flex; align-items:center; gap:7px; font-size:12.5px; line-height:1.35; }

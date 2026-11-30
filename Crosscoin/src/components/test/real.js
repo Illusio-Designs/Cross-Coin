@@ -313,12 +313,12 @@ export async function fetchProductReviews(productId, limit = 8) {
       name: v.reviewerName || v.guestName || v.User?.username || v.name || v.customerName || v.customer_name || v.user?.name || 'Verified buyer',
       rating: Number(v.rating) || 5,
       text: v.comment || v.review || v.message || v.body || '',
-      date: v.createdAt || v.created_at || '',
+      date: v.createdAt || v.created_at || v.date || '',
       images: (v.ReviewImages || []).filter((image) => image.url && image.fileType !== 'video').map((image) => image.url),
       verified: v.verified_purchase === true || v.verified_purchase === 1,
-    })).filter((v) => v.text).slice(0, limit);
+    })).filter((v) => v.text || v.images.length > 0).slice(0, limit);
     const count = r?.pagination?.total ?? r?.total ?? r?.count ?? r?.data?.total ?? items.length;
-    const avg = items.length ? items.reduce((s, x) => s + x.rating, 0) / items.length : null;
+    const avg = count > 0 ? r?.stats?.average ?? (items.length ? items.reduce((s, x) => s + x.rating, 0) / items.length : null) : null;
     return { items, avg, count };
   } catch (_) { return { items: [], avg: null, count: 0 }; }
 }

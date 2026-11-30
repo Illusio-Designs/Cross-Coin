@@ -278,8 +278,9 @@ async function PdpMixPurchase({ product, defVar, tiersRequest, catalogRequest })
 
 function summarizeReviews(product, reviewsRes) {
   const reviews = reviewsRes?.reviews || [];
-  const reviewCount = reviewsRes?.pagination?.total || product.reviews || reviews.length;
-  const rating = product.rating || reviewsRes?.stats?.average || 0;
+  const stats = reviewsRes?.stats;
+  const reviewCount = stats ? reviewsRes.pagination?.total ?? reviews.length : product.reviews || reviews.length;
+  const rating = stats?.average ?? product.rating ?? 0;
   return { reviews, reviewCount, rating };
 }
 
@@ -439,15 +440,22 @@ async function PdpScentStory({ product, defVar, scentRequest }) {
   );
 }
 
+const reviewDateFormat = new Intl.DateTimeFormat('en-IN', {
+  day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata',
+});
+
 async function PdpReviews({ product, request }) {
   const { reviews, reviewCount, rating } = summarizeReviews(product, await request);
   const renderReview = (v, i) => {
     const name = v.reviewerName || v.guestName || v.name || 'Customer';
+    const timestamp = v.createdAt || v.created_at || v.date;
+    const date = timestamp ? new Date(timestamp) : null;
+    const text = v.review || v.comment;
     const photos = (v.ReviewImages || []).filter((photo) => photo.fileType === 'image' && /^https?:\/\//i.test(photo.url || '')).slice(0, 5);
     return (
       <div className="m-rev" key={v.id || i}>
         <div className="m-stars">{stars(v.rating)}</div>
-        <q>{v.review || v.comment}</q>
+        {text && <q>{text}</q>}
         {photos.length > 0 && <ul className="v-review-photos" aria-label="Customer photos">
           {photos.map((photo, index) => <li key={photo.id || index}>
             <NotePhoto image={photo.url} width={240} alt={`${product.name} in ${name}’s review, photo ${index + 1}`} natural={false} />
@@ -455,7 +463,11 @@ async function PdpReviews({ product, request }) {
         </ul>}
         <div className="m-rev__by">
           <span className="m-rev__av" style={{ background: AV[(typeof i === 'number' ? i : 0) % AV.length] }}>{name[0]}</span>
-          <span><b>{name}</b>{v.verified_purchase ? <small><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>Verified Buyer</small> : null}</span>
+          <span>
+            <b>{name}</b>
+            {date && !Number.isNaN(date.getTime()) && <time dateTime={date.toISOString()}>{reviewDateFormat.format(date)}</time>}
+            {v.verified_purchase ? <small><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>Verified Buyer</small> : null}
+          </span>
         </div>
       </div>
     );
