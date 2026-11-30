@@ -391,7 +391,6 @@ export default function TestProduct({ preview = true, initialProduct = null, ini
             </div>
 
             <ShiprocketButton label="BUY NOW" onClick={onBuyNow} busy={srBusy} />
-            <ProductVideos videos={productVideos} />
             {prodReviews.items.length > 0 && <div style={{ marginTop: 18 }}><ProductReviewCarousel key={p.id} reviews={prodReviews.items} /></div>}
           </div>
         </div>
@@ -407,6 +406,7 @@ export default function TestProduct({ preview = true, initialProduct = null, ini
                   ? <ProductDescription className="legal cc-product-description" html={sanitizeRich(descHtml)} />
                   : <div className="legal">{plainText(descHtml)}</div>)
                 : <p className="muted" style={{ color: 'var(--ink-soft)', lineHeight: 1.7 }}>Everyday essentials minted to a standard — comfortable, durable and honestly priced.</p>}
+              <ProductVideos videos={productVideos} />
             </div>
             <aside className="pdpspecs">
               <h3>Specifications</h3>

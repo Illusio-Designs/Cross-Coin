@@ -345,8 +345,9 @@ const MOBILE_CSS = `
 .cc-test-root .pdpdeliv__row .btn:hover{ transform:none; box-shadow:none; filter:brightness(1.08); }
 .cc-test-root .pdpdeliv__msg{ font-size:12.5px; margin-top:8px; font-weight:600; }
 .cc-test-root .pdpdetails{ display:grid; grid-template-columns:1.6fr 1fr; gap:28px; align-items:start; }
+.cc-test-root .pdpabout{ min-width:0; }
 .cc-test-root .pdpabout .eyebrow{ display:block; margin-bottom:6px; }
-.cc-test-root .pdpabout h2{ font-size:clamp(24px,3.2vw,34px); margin-bottom:12px; }
+.cc-test-root .pdpabout > h2{ font-size:clamp(24px,3.2vw,34px); margin-bottom:12px; }
 .cc-test-root .pdpabout .legal{ font-size:14.5px; }
 .cc-test-root .pdpspecs{ border:2px solid var(--line-ink); border-radius:4px; background:var(--surface); box-shadow:var(--stamp); padding:6px 16px; }
 .cc-test-root .pdpspecs h3{ font-size:16px; padding:12px 0 4px; }
