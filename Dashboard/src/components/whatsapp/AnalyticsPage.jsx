@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { RefreshIcon } from '@hugeicons/core-free-icons';
 import { adminApi } from '../../services';
@@ -63,26 +63,28 @@ export default function AnalyticsPage({ brandId = '', brands = [], isAdmin = fal
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const request = useRef(0);
 
   // Follow the studio's brand picker; the chips below are a local override.
   useEffect(() => { setBrand(brandId ? String(brandId) : ''); }, [brandId]);
 
   const load = useCallback(async () => {
+    const id = ++request.current;
     setLoading(true);
     setError('');
     try {
       const params = { days };
       if (brand) params.brandId = brand;
       const { data: res } = await adminApi.get(API, { params });
-      setData(res || {});
+      if (id === request.current) setData(res || {});
     } catch (e) {
-      setError(errText(e, 'Could not load WhatsApp analytics.'));
+      if (id === request.current) setError(errText(e, 'Could not load WhatsApp analytics.'));
     } finally {
-      setLoading(false);
+      if (id === request.current) setLoading(false);
     }
   }, [days, brand]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); return () => { request.current++; }; }, [load]);
 
   const k = data?.kpis || {};
   const f = data?.funnel || {};

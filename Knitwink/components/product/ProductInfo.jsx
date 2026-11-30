@@ -12,7 +12,8 @@ import { Minus, Plus, ShoppingBag, Zap, Star, Heart, Truck, AlertTriangle, Check
 import { SIZE_GUIDE } from '@/lib/sizeGuide'
 import SizeChartModal from './SizeChartModal'
 import { fbTrack } from '@/utils/pixel'
-import { shiprocketEnabled, openShiprocketCheckout } from '@/lib/api/shiprocketCheckout'
+import { openShiprocketCheckout } from '@/lib/api/shiprocketCheckout'
+import { toastOrderError } from '@/lib/toast'
 import ShiprocketButton from '@/components/checkout/ShiprocketButton'
 
 export function ProductInfo({ product, onColorChange }) {
@@ -200,10 +201,8 @@ export function ProductInfo({ product, onColorChange }) {
      straight away with just this selection — each pack/combo is its own
      variation, so Shiprocket prices it from the catalog. A product without a
      variation id keeps the old Buy now. */
-  const [srOn, setSrOn] = useState(false)
   const [srBusy, setSrBusy] = useState(false)
-  useEffect(() => { let live = true; shiprocketEnabled().then((on) => { if (live) setSrOn(on) }); return () => { live = false } }, [])
-  const useShiprocket = srOn && activeVariant?.id != null
+  const useShiprocket = activeVariant?.id != null
 
   // Otherwise Buy now adds the selection and opens the cart drawer (our checkout).
   const handleBuyNow = async (e) => {
@@ -221,10 +220,8 @@ export function ProductInfo({ product, onColorChange }) {
     setSrBusy(true)
     try {
       await openShiprocketCheckout(e, [{ variationId: activeVariant.id, quantity: qty }], 'buy-now')
-    } catch {
-      // Shiprocket couldn't start: fall back to our own checkout.
-      handleAddToCart()
-      openDrawer()
+    } catch (error) {
+      toastOrderError(error.message || 'Checkout could not be started. Please try again.')
     } finally {
       setSrBusy(false)
     }

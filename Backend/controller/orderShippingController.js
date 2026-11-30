@@ -1,3 +1,4 @@
+const { hasInventoryHold } = require('../utils/orderInventory.js');
 const { Order } = require("../model/orderModel.js");
 const { OrderItem } = require("../model/orderItemModel.js");
 const { OrderStatusHistory } = require("../model/orderStatusHistoryModel.js");
@@ -243,14 +244,16 @@ async function restoreRtoStockOnce(order, transaction, source, reason) {
   const items = await OrderItem.findAll({ where: { order_id: order.id }, transaction });
   let units = 0;
   for (const item of items) {
+    const deducted = Number(item.stock_deducted_quantity ?? item.quantity);
+    if (!item.variation_id || deducted <= 0) continue;
     let before = 0, after = 0;
     if (item.variation_id) {
       const v = await ProductVariation.findByPk(item.variation_id, { transaction, lock: transaction ? transaction.LOCK.UPDATE : undefined });
       if (v) {
         before = Number(v.stock) || 0;
-        after = before + Number(item.quantity || 0);
+        after = before + deducted;
         await v.update({ stock: after }, { transaction });
-        units += Number(item.quantity || 0);
+        units += deducted;
       }
     }
     await sequelize.query(
@@ -258,7 +261,7 @@ async function restoreRtoStockOnce(order, transaction, source, reason) {
          (order_id, order_number, product_id, variation_id, quantity_restored, stock_before, stock_after, restored_by, notes)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       { replacements: [order.id, order.order_number, item.product_id, item.variation_id || null,
-          item.quantity, before, after, source, `Auto-restored via ${source}. Reason: ${reason || 'RTO'}`], transaction }
+          deducted, before, after, source, `Auto-restored via ${source}. Reason: ${reason || 'RTO'}`], transaction }
     );
   }
   deferTransactionEffect(transaction, `RTO loyalty ${order.order_number}`, () => {
@@ -971,6 +974,9 @@ module.exports.enhancedSyncSingleOrder = async (order, transaction = null, provi
 // Validate order data before Shipping sync — returns array of issues
 module.exports.validateOrderForShipping = (order) => {
   const issues = [];
+  if (hasInventoryHold(order)) {
+    issues.push('Inventory shortage. Replenish stock and confirm the order before shipping.');
+  }
   const addr = order.ShippingAddress;
 
   if (!addr) {

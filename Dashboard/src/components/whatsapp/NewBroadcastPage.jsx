@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { ArrowLeft01Icon, Search01Icon, Alert02Icon } from '@hugeicons/core-free-icons';
+import { ArrowLeft01Icon, Search01Icon } from '@hugeicons/core-free-icons';
 import { adminApi } from '../../services';
 import { showError, showSuccess } from '../../utils/toastNotification';
 
@@ -46,26 +46,36 @@ const normTemplate = (t) => {
   const comp = (type) => comps.find((c) => String(c.type).toUpperCase() === type) || null;
   const rawButtons = Array.isArray(t.buttons) ? t.buttons : (comp('BUTTONS')?.buttons || []);
   const header = t.header ?? comp('HEADER');
+  const body = t.body ?? comp('BODY')?.text ?? '';
+  const labels = Array.isArray(t.vars) ? t.vars : [];
+  const language = t.language || '';
   return {
+    key: JSON.stringify([t.name, language]),
     name: t.name,
+    language,
     title: t.title || humanize(t.name),
     category: String(t.category || '').toLowerCase(),
     status: normStatus(t.status),
-    body: t.body ?? comp('BODY')?.text ?? '',
+    body,
+    fields: t.broadcast_fields || Array.from({ length: countVars(body) }, (_, i) => ({
+      label: labels[i] || `Value ${i + 1}`,
+      auto: ['Customer name', 'Store name'].includes(labels[i]),
+    })),
     header: typeof header === 'string' ? header : (header?.format && header.format !== 'TEXT' ? `[${String(header.format).toLowerCase()}]` : (header?.text || '')),
     footer: t.footer ?? comp('FOOTER')?.text ?? '',
     buttons: rawButtons.map((b) => (typeof b === 'string' ? b : b?.text)).filter(Boolean),
   };
 };
-const countVars = (text) => new Set((String(text || '').match(/\{\{\s*\d+\s*\}\}/g) || []).map((m) => m.replace(/\s/g, ''))).size;
+const countVars = (text) => Math.max(0, ...Array.from(String(text || '').matchAll(/\{\{\s*(\d+)\s*\}\}/g), (m) => Number(m[1])));
 
 // "{{1}}" → a highlighted token so staff see what fills in.
-function Filled({ text }) {
+function Filled({ text, fields = [], values = [] }) {
   const parts = String(text || '').split(/(\{\{\s*\d+\s*\}\})/g);
   return parts.map((p, i) => {
     const m = p.match(/^\{\{\s*(\d+)\s*\}\}$/);
     if (!m) return <React.Fragment key={i}>{p}</React.Fragment>;
-    return <span key={i} className="wpa-var">{m[1] === '1' ? 'customer name' : `blank ${m[1]}`}</span>;
+    const index = Number(m[1]) - 1;
+    return <span key={i} className="wpa-var">{values[index] || fields[index]?.label || `Value ${m[1]}`}</span>;
   });
 }
 
@@ -80,7 +90,7 @@ const IST_PARTS = (d) => {
 };
 const istInputValue = (d) => { const p = IST_PARTS(d); return `${p.y}-${p.m}-${p.d}T${p.h}:${p.min}`; };
 const fromIstInput = (v) => { if (!v) return null; const d = new Date(`${v}:00+05:30`); return Number.isNaN(d.getTime()) ? null : d; };
-const inWindow = (d) => { const p = IST_PARTS(d); const mins = Number(p.h) * 60 + Number(p.min); return mins >= 600 && mins <= 1200; };
+const inWindow = (d) => { const p = IST_PARTS(d); const mins = Number(p.h) * 60 + Number(p.min); return mins >= 600 && mins < 1200; };
 const fmtIst = (d) => d.toLocaleString('en-IN', {
   timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true,
 });
@@ -98,7 +108,8 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
   const [tplLoading, setTplLoading] = useState(true);
   const [tplError, setTplError] = useState('');
   const [tplQuery, setTplQuery] = useState('');
-  const [tplName, setTplName] = useState('');
+  const [templateKey, setTemplateKey] = useState('');
+  const [values, setValues] = useState([]);
   const [name, setName] = useState('');
   const [nameTouched, setNameTouched] = useState(false);
   const [mode, setMode] = useState('now');
@@ -107,6 +118,8 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
   const [sending, setSending] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const countReq = useRef(0);
+  const templateReq = useRef(0);
+  useEffect(() => { setBrand(brandId ? String(brandId) : 'all'); }, [brandId]);
 
   // ── Audience counts (all five, refreshed when the brand changes) ──
   const loadCounts = useCallback(async () => {
@@ -121,10 +134,10 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
         if (id !== countReq.current) return;
         const body = res.data || {};
         if (body.success === false) throw new Error(body.message || 'Could not count');
-        setCounts((prev) => ({ ...prev, [a.type]: { loading: false, count: toNum(body.count) ?? 0, opted_out: toNum(body.opted_out) ?? 0 } }));
+        setCounts((prev) => ({ ...prev, [a.type]: { brand, loading: false, count: toNum(body.count) ?? 0, opted_out: toNum(body.opted_out) ?? 0 } }));
       } catch (e) {
         if (id !== countReq.current) return;
-        setCounts((prev) => ({ ...prev, [a.type]: { loading: false, error: errMsg(e, 'Could not count') } }));
+        setCounts((prev) => ({ ...prev, [a.type]: { brand, loading: false, error: errMsg(e, 'Could not count') } }));
       }
     }));
   }, [brand]);
@@ -132,26 +145,27 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
 
   // ── Approved templates ──
   const loadTemplates = useCallback(async () => {
+    const id = ++templateReq.current;
     setTplLoading(true); setTplError('');
     try {
       const params = {};
-      if (brandId) params.brandId = brandId;
+      if (brand !== 'all') params.brandId = brand;
       const res = await adminApi.get(`${API}/templates`, { params });
       const body = res.data || {};
       if (body.success === false) throw new Error(body.message || 'Could not load templates');
       const list = (Array.isArray(body.templates) ? body.templates : []).map(normTemplate).filter((t) => t.status === 'approved' && t.name);
       // Marketing templates first — they are what broadcasts are meant for.
       list.sort((a, b) => (a.category === 'marketing' ? 0 : 1) - (b.category === 'marketing' ? 0 : 1) || a.title.localeCompare(b.title));
-      setTemplates(list);
+      if (id === templateReq.current) setTemplates(list);
     } catch (e) {
-      setTplError(errMsg(e, 'Could not load templates'));
+      if (id === templateReq.current) setTplError(errMsg(e, 'Could not load templates'));
     } finally {
-      setTplLoading(false);
+      if (id === templateReq.current) setTplLoading(false);
     }
-  }, [brandId]);
+  }, [brand]);
   useEffect(() => { loadTemplates(); }, [loadTemplates]);
 
-  const tpl = useMemo(() => (templates || []).find((t) => t.name === tplName) || null, [templates, tplName]);
+  const tpl = useMemo(() => (templates || []).find((t) => t.key === templateKey) || null, [templates, templateKey]);
   const shownTemplates = useMemo(() => {
     const q = tplQuery.trim().toLowerCase();
     if (!q) return templates || [];
@@ -166,11 +180,10 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
   }, [tpl, nameTouched]);
 
   // Anything that changes what will be sent drops the confirm step.
-  useEffect(() => { setConfirming(false); setSubmitError(''); }, [brand, audience, tplName, mode, schedAt]);
+  useEffect(() => { setConfirming(false); setSubmitError(''); }, [brand, audience, templateKey, values, mode, schedAt]);
 
-  const picked = counts[audience] || {};
+  const picked = counts[audience]?.brand === brand ? counts[audience] : { loading: true };
   const recipients = picked.count;
-  const vars = tpl ? countVars(tpl.body) : 0;
   const brandLabel = brand === 'all' ? 'All brands' : (brands.find((b) => String(b.id) === brand)?.name || `Brand ${brand}`);
   const audienceTitle = AUDIENCES.find((a) => a.type === audience)?.title || '';
 
@@ -183,7 +196,8 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
   }
   const nowOutside = mode === 'now' && !inWindow(new Date());
 
-  const blocker = !tpl ? 'Pick a message first.'
+  const blocker = tplLoading || !tpl ? 'Pick a message first.'
+    : tpl.fields.some((field, index) => !field.auto && (!values[index]?.trim() || (field.mediaType && !/^https:\/\//i.test(values[index].trim())))) ? 'Fill in the required template fields with valid values.'
     : picked.loading ? 'Counting customers…'
       : picked.error ? "Couldn't count customers for this audience."
         : !recipients ? 'Nobody in this audience can get messages right now.'
@@ -199,6 +213,8 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
     const payload = {
       name: name.trim(),
       template_name: tpl.name,
+      language: tpl.language || undefined,
+      params: tpl.fields.map((field, index) => field.auto ? '' : values[index]?.trim() || ''),
       audience: audienceObj,
       scheduled_at: scheduledIso,
       // Same values under the names the current controller reads.
@@ -210,8 +226,9 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
     try {
       const res = await adminApi.post(`${API}/broadcasts`, payload);
       if (res.data && res.data.success === false) throw new Error(res.data.message || 'Could not create the broadcast');
-      showSuccess('saved', mode === 'schedule'
-        ? `Scheduled for ${fmtIst(schedDate)}.`
+      const startsAt = res.data?.starts_at ? new Date(res.data.starts_at) : schedDate;
+      showSuccess('saved', startsAt && (mode === 'schedule' || res.data?.waits_for_sending_hours)
+        ? `Scheduled for ${fmtIst(startsAt)}.`
         : `Broadcast created for ${num(recipients)} customers.`);
       if (typeof goTo === 'function') goTo('broadcasts');
     } catch (e) {
@@ -314,24 +331,27 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
               <div className="wpa-tpick" role="group" aria-label="Approved templates">
                 {shownTemplates.length === 0 && <span className="wpa-note">No template matches “{tplQuery}”.</span>}
                 {shownTemplates.map((t) => (
-                  <button key={t.name} type="button" className="wpa-tchip" aria-pressed={tplName === t.name ? 'true' : 'false'}
-                    onClick={() => setTplName(t.name)}>
+                  <button key={t.key} type="button" className="wpa-tchip" aria-pressed={templateKey === t.key ? 'true' : 'false'}
+                    onClick={() => { if (templateKey !== t.key) { setTemplateKey(t.key); setValues([]); } }}>
                     {t.title}
-                    <small>{t.name}</small>
+                    <small>{t.name}{t.language ? ` · ${t.language}` : ''}</small>
                   </button>
                 ))}
               </div>
             )}
             <p className="wpa-note">
-              Only templates WhatsApp has approved can be broadcast. The customer’s name fills in automatically.
+              Customer and store names fill in automatically where the template supports them.
             </p>
-            {tpl && vars > 1 && (
-              <p className="wpa-note wpa-note--warn">
-                <HugeiconsIcon icon={Alert02Icon} size={14} strokeWidth={2} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-                This template has {vars} blanks, but only the customer’s name fills in by itself. WhatsApp may refuse it —
-                a template with just the name blank works best for broadcasts.
-              </p>
-            )}
+            {tpl?.fields.map((field, index) => field.auto ? null : (
+              <div key={index} className="wpa-field">
+                <label htmlFor={`wpa-nb-param-${index}`}>{field.label}</label>
+                <input id={`wpa-nb-param-${index}`} className="wpa-input" type={field.mediaType ? 'url' : 'text'} value={values[index] || ''}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setValues((current) => Object.assign([...current], { [index]: value }));
+                  }} />
+              </div>
+            ))}
             <div className="wpa-field">
               <label htmlFor="wpa-nb-name">Broadcast name <span className="wpa-faint">(only your team sees this)</span></label>
               <input id="wpa-nb-name" className="wpa-input" value={name} maxLength={120}
@@ -374,8 +394,10 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
               {tpl ? (
                 <>
                   <div className="wpa-bubble">
-                    {tpl.header && <div className="wpa-bubble-head"><Filled text={tpl.header} /></div>}
-                    <Filled text={tpl.body || '(no text)'} />
+                    {tpl.header && <div className="wpa-bubble-head"><Filled text={tpl.header}
+                      fields={tpl.fields.filter((field) => field.component === 'header')}
+                      values={tpl.fields.flatMap((field, index) => field.component === 'header' ? [values[index]] : [])} /></div>}
+                    <Filled text={tpl.body || '(no text)'} fields={tpl.fields} values={values} />
                     {tpl.footer && <div className="wpa-bubble-foot">{tpl.footer}</div>}
                   </div>
                   {tpl.buttons.map((b, i) => <span key={i} className="wpa-bubble-btn">{b}</span>)}
@@ -401,7 +423,7 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
                 <span>
                   {mode === 'now' ? 'Send' : 'Schedule'} <b>“{tpl?.title}”</b> to <b>{num(recipients)} customers</b>
                   {mode === 'schedule' && schedDate ? <> for <b>{fmtIst(schedDate)}</b></> : null}?
-                  {mode === 'now' ? ' Once it starts it can’t be stopped.' : ' You can cancel it until it starts.'}
+                  {' You can cancel remaining sends from Broadcasts.'}
                 </span>
                 <div className="wpa-confirm-actions">
                   <button type="button" className="wpa-btn wpa-btn--sm" onClick={() => setConfirming(false)} disabled={sending}>Go back</button>

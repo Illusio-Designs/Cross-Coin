@@ -17,7 +17,8 @@ import { getPublicCoupons } from '../../services/publicindex';
 import { useCart } from '../../context/CartContext';
 import { useWishlist } from '../../context/WishlistContext';
 import { fbTrack } from '../../utils/pixel';
-import { shiprocketEnabled, openShiprocketCheckout } from '../../services/shiprocketCheckout';
+import { openShiprocketCheckout } from '../../services/shiprocketCheckout';
+import { toastOrderError } from "../../utils/toast";
 import { PDP_COLOR_COOKIE, pdpColorFor, cleanColorParam, readPdpColor } from '../../lib/pdpColor';
 import ShiprocketButton from '../../components/checkout/ShiprocketButton';
 
@@ -308,9 +309,7 @@ export default function ProductDetail({ slug: slugProp, initialProduct = null, i
   }, [product]);
 
   // Shiprocket Checkout switch (Brand settings → Payments) — see handleBuyNow.
-  const [srOn, setSrOn] = useState(false);
   const [srBusy, setSrBusy] = useState(false);
-  useEffect(() => { let live = true; shiprocketEnabled().then((on) => { if (live) setSrOn(on); }); return () => { live = false; }; }, []);
 
   /* ── Loading / not-found ─────────────────────────────────── */
   if (loading) {
@@ -444,7 +443,7 @@ export default function ProductDetail({ slug: slugProp, initialProduct = null, i
   };
 
   // Open the current selection with the store’s configured checkout.
-  const useShiprocket = srOn && product.inStock !== false;
+  const useShiprocket = product.inStock !== false;
 
   // The selection as Shiprocket lines [{ variationId, quantity }]; per-pair
   // colours of the same variation are merged into one line.
@@ -482,9 +481,8 @@ export default function ProductDetail({ slug: slugProp, initialProduct = null, i
     setSrBusy(true);
     try {
       await openShiprocketCheckout(e, lines, 'buy-now');
-    } catch {
-      // Shiprocket couldn't start: fall back to our own checkout.
-      buyNowInCart();
+    } catch (error) {
+      toastOrderError(error.message || 'Checkout could not be started. Please try again.')
     } finally {
       setSrBusy(false);
     }

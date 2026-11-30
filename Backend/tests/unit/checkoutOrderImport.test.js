@@ -16,6 +16,7 @@ jest.mock('../../services/settingsHelper.js', () => ({ getSetting: async () => '
 jest.mock('../../config/logging.js', () => ({ logger: { info: jest.fn(), warn: jest.fn() } }));
 jest.mock('../../services/orderCreationService.js', () => ({ generateUniqueOrderNumber: jest.fn().mockResolvedValue('CC-TEST-1') }));
 jest.mock('../../services/orderEvents.js', () => ({ emit: jest.fn() }));
+jest.mock('../../services/cacheManager.js', () => ({ invalidate: jest.fn() }));
 jest.mock('../../integration/facebookPixel.js', () => ({ sendFacebookEvent: jest.fn() }));
 jest.mock('../../integration/googleAnalytics.js', () => ({ sendGAEvent: jest.fn() }));
 const models = require('../../model/associations');
@@ -32,7 +33,7 @@ beforeEach(() => {
   models.Order.findOne.mockResolvedValue(null);
   models.GuestUser.findOne.mockResolvedValue({ id: 9 });
   models.ShippingAddress.create.mockResolvedValue({ id: 10 });
-  models.ProductVariation.findByPk.mockResolvedValue({ id: 12, productId: 4, price: '899' });
+  models.ProductVariation.findByPk.mockResolvedValue({ id: 12, productId: 4, price: '899', stock: 10, update: jest.fn() });
   ProductBrand.findOne.mockResolvedValue({ price_override: '799' });
   models.Order.create.mockImplementation(async (data) => ({ id: 1, ...data }));
 });
@@ -173,6 +174,29 @@ test('COD saves an unpaid order awaiting address confirmation, with linked payme
   await ingestCheckoutOrder(1, provider({payment_type:'COD',payment_status:'pending'}));
   expect(models.Order.create).toHaveBeenCalledWith(expect.objectContaining({payment_type:'cod',payment_status:'pending',status:'awaiting_confirmation',cod_address_confirmed:false}),expect.anything());
   expect(models.Payment.create).toHaveBeenCalledWith(expect.objectContaining({guest_user_id:9,payment_type:'cod',status:'pending'}),expect.anything());
+});
+
+test('a paid order with insufficient stock reaches the admin without negative inventory', async () => {
+  const variation = { id: 12, productId: 4, price: '899', stock: 1, update: jest.fn() };
+  models.ProductVariation.findByPk.mockResolvedValue(variation);
+  const checkout = provider({ total_amount_payable: 1598 });
+  checkout.cart_data.items[0].quantity = 2;
+  await ingestCheckoutOrder(1, checkout);
+  expect(variation.update).toHaveBeenCalledWith({ stock: 0 }, expect.anything());
+  expect(models.Order.create).toHaveBeenCalledWith(expect.objectContaining({ status: 'exception', payment_status: 'paid' }), expect.anything());
+  expect(models.OrderItem.bulkCreate).toHaveBeenCalledWith(
+    [expect.objectContaining({ quantity: 2, stock_deducted_quantity: 1 })], expect.anything(),
+  );
+});
+
+test('a standard checkout keeps the signed start price when the price changes before import', async () => {
+  const checkout = provider();
+  checkout.cart_data.custom_attributes.cc_checkout_quote = signPackQuote(
+    [{ variant_id: '12', quantity: 1, catalog_data: { price: 799 } }], 1, 'fixture-secret',
+  );
+  ProductBrand.findOne.mockResolvedValue({ price_override: '999' });
+  await ingestCheckoutOrder(1, checkout);
+  expect(models.Order.create).toHaveBeenCalledWith(expect.objectContaining({ final_amount: 799, payment_status: 'paid' }), expect.anything());
 });
 
 test('a different checkout reference for the same captured payment returns the existing order without side effects', async () => {

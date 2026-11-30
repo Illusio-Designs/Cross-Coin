@@ -29,7 +29,7 @@ test.each([true, 'unchanged', 'background'])('valid catalog state %s creates bra
   service.ensureProductsPushed.mockResolvedValue([{ productId: 1, pushed }]);
   service.createCheckoutToken.mockResolvedValue({ token: 'fixture-token' });
   const res = response(); await createToken(request(), res);
-  expect(service.createCheckoutToken).toHaveBeenCalledWith(2, expect.objectContaining({ items: [{ variant_id: '12', quantity: 2 }] }), 'https://soxbaesocks.com/order-confirmation');
+  expect(service.createCheckoutToken).toHaveBeenCalledWith(2, expect.objectContaining({ items: [{ variant_id: '12', quantity: 2 }] }), 'https://soxbaesocks.com/order-confirmation', { quoteLines: [] });
   expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true, token: 'fixture-token' }));
 });
 test('provider business rejection is reported distinctly and no checkout token is issued', async () => {
@@ -42,7 +42,16 @@ test.each([0,-1,1.5,'bad'])('invalid quantity %s is rejected before catalog sync
  const req=request();req.body.items[0].quantity=quantity;const res=response();await createToken(req,res);expect(res.status).toHaveBeenCalledWith(400);expect(service.ensureProductsPushed).not.toHaveBeenCalled();expect(service.createCheckoutToken).not.toHaveBeenCalled();
 });
 test('duplicate variant lines are combined before provider token creation',async()=>{
- const req=request();req.body.items.push({variant_id:12,quantity:1});service.ensureProductsPushed.mockResolvedValue([{productId:1,pushed:'unchanged'}]);service.createCheckoutToken.mockResolvedValue({token:'fixture-token'});await createToken(req,response());expect(service.createCheckoutToken).toHaveBeenCalledWith(2,expect.objectContaining({items:[{variant_id:'12',quantity:3}]}),expect.anything());
+ const req=request();req.body.items.push({variant_id:12,quantity:1});service.ensureProductsPushed.mockResolvedValue([{productId:1,pushed:'unchanged'}]);service.createCheckoutToken.mockResolvedValue({token:'fixture-token'});await createToken(req,response());expect(service.createCheckoutToken).toHaveBeenCalledWith(2,expect.objectContaining({items:[{variant_id:'12',quantity:3}]}),expect.anything(),{quoteLines:[]});
+});
+
+test('a stock rejection reaches checkout as a 409 without requesting a provider token', async () => {
+  service.ensureProductsPushed.mockRejectedValue(Object.assign(new Error('Out of stock'), { status: 409, code: 'CHECKOUT_OUT_OF_STOCK' }));
+  const res = response();
+  await createToken(request(), res);
+  expect(res.status).toHaveBeenCalledWith(409);
+  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'CHECKOUT_OUT_OF_STOCK' }));
+  expect(service.createCheckoutToken).not.toHaveBeenCalled();
 });
 
 test('pack endpoint replaces browser pricing with the brand bundle price before signing', async () => {

@@ -81,42 +81,36 @@ async function reserveStock(userId, items, sessionData = {}) {
 
   const reservationId = generateReservationId();
 
-  // Validate stock availability for all items BEFORE reserving any
-  for (const item of items) {
-    const variation = await ProductVariation.findByPk(item.variation_id, {
+  const requested = new Map();
+  for (const { variation_id, quantity } of items) {
+    const id = String(variation_id);
+    requested.set(id, (requested.get(id) || 0) + Number(quantity));
+  }
+  const stock = [];
+  for (const [id, quantity] of requested) {
+    const variation = await ProductVariation.findByPk(id, {
       attributes: ['id', 'stock'],
     });
-    if (!variation) {
-      throw new Error(`Variation ${item.variation_id} not found`);
-    }
-
-    const reserved = await getReservedQty(item.variation_id);
-    const available = variation.stock - reserved;
-
-    if (available < item.quantity) {
-      throw new Error(
-        `Insufficient stock for variation ${item.variation_id}. Available: ${available}, requested: ${item.quantity}`
-      );
-    }
+    if (!variation) throw new Error(`Variation ${id} not found`);
+    stock.push({ id, quantity, stock: Number(variation.stock) || 0 });
   }
 
   // All stock checks passed — now atomically reserve using a Lua script
   // This prevents race conditions between check and increment
   const luaScript = `
     local items = cjson.decode(ARGV[1])
-    for i, item in ipairs(items) do
-      local key = "stock:reserved:" .. item.variation_id
+    for _, item in ipairs(items) do
+      local key = "stock:reserved:" .. item.id
+      local reserved = tonumber(redis.call("GET", key) or "0")
+      if item.stock - reserved < item.quantity then return 0 end
+    end
+    for _, item in ipairs(items) do
+      local key = "stock:reserved:" .. item.id
       redis.call("INCRBY", key, item.quantity)
     end
+    redis.call("SET", KEYS[1], ARGV[2], "EX", ARGV[3])
     return 1
   `;
-
-  const itemsForLua = items.map(i => ({
-    variation_id: String(i.variation_id),
-    quantity: i.quantity,
-  }));
-
-  await client.eval(luaScript, 0, JSON.stringify(itemsForLua));
 
   // Store full checkout session
   const session = {
@@ -134,12 +128,13 @@ async function reserveStock(userId, items, sessionData = {}) {
     created_at: new Date().toISOString(),
   };
 
-  await client.set(
+  const reserved = await client.eval(luaScript, 1,
     KEY_RESERVATION(reservationId),
+    JSON.stringify(stock),
     JSON.stringify(session),
-    'EX',
     RESERVATION_TTL
   );
+  if (Number(reserved) !== 1) throw new Error('Insufficient stock for one or more items.');
 
   logger.info(`[StockReservation] Reserved stock for user ${userId}, reservation: ${reservationId}`);
 

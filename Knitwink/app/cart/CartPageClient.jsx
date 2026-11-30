@@ -11,7 +11,8 @@ import { SHIPPING_THRESHOLD } from '@/lib/constants';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Skeleton, SkeletonRegion } from '@/components/ui/Skeleton';
 import { fbTrack, viewCart } from '@/utils/pixel';
-import { shiprocketEnabled, openShiprocketCheckout } from '@/lib/api/shiprocketCheckout';
+import { openShiprocketCheckout } from '@/lib/api/shiprocketCheckout';
+import { toastOrderError } from '@/lib/toast';
 import ShiprocketButton from '@/components/checkout/ShiprocketButton';
 
 // Cart lines + summary while the saved cart is read from this browser (the
@@ -79,13 +80,15 @@ export function CartPageClient({ upsellProducts }) {
   // Shiprocket Checkout (when switched on for Knitwink): Checkout opens it
   // with every cart line (each needs a variation id). Otherwise — or if it
   // can't start — Checkout opens the cart drawer, our own checkout.
-  const [srOn, setSrOn] = useState(false);
   const [srBusy, setSrBusy] = useState(false);
-  useEffect(() => { let live = true; shiprocketEnabled().then((on) => { if (live) setSrOn(on); }); return () => { live = false; }; }, []);
-  const useShiprocket = srOn && items.length > 0 && items.every((i) => i.variationId != null && i.variationId !== '');
+  const useShiprocket = items.length > 0;
 
   const onShiprocketCheckout = async (e) => {
     if (srBusy) return;
+    if (items.some((item) => !/^[1-9]\d*$/.test(String(item.variationId)))) {
+      toastOrderError('Choose an available option for each item before checking out.');
+      return;
+    }
     fbTrack('InitiateCheckout', {
       content_ids: items.map((i) => String(i.productId)),
       content_type: 'product',
@@ -97,8 +100,8 @@ export function CartPageClient({ upsellProducts }) {
     setSrBusy(true);
     try {
       await openShiprocketCheckout(e, items.map((i) => ({ variationId: i.variationId, quantity: i.quantity || 1, packId: i.packId })), 'cart');
-    } catch {
-      openDrawer();
+    } catch (error) {
+      toastOrderError(error.message || 'Checkout could not be started. Please try again.')
     } finally {
       setSrBusy(false);
     }

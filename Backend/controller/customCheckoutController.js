@@ -97,7 +97,8 @@ exports.getPoints = async (req, res) => {
 // Called by the storefront; the HMAC secret stays server-side.
 // GET /api/custom-checkout/status — lets the storefront decide whether its
 // checkout button opens the provider's checkout (API key + secret saved).
-async function isCheckoutEnabled(brandId) {
+async function isCheckoutEnabled(brandId, slug) {
+  if (require('../middleware/shiprocketCheckoutOnly.js').usesShiprocket(slug)) return svc.isConfigured(brandId);
   const enabled = await settingsHelper.getSetting(brandId, 'SHIPROCKET_CHECKOUT_ENABLED', 'false');
   return String(enabled).toLowerCase() === 'true' && await svc.isConfigured(brandId);
 }
@@ -136,7 +137,7 @@ async function buildPackItems(brandId, rawItems, legacyPercent) {
 exports.status = async (req, res) => {
   try {
     const brandId = req.brandId || 1;
-    const enabled = await isCheckoutEnabled(brandId);
+    const enabled = await isCheckoutEnabled(brandId, req.brand?.slug);
     const response = { success: true, enabled, shiprocketCalls: svc.providerCallsFor(brandId) };
     if (req.query.pack === '1') response.packEnabled = enabled && !!(await BundleTier.findOne({ where: { brand_id: brandId, is_active: true }, attributes: ['id'] }));
     res.json(response);
@@ -166,7 +167,7 @@ async function createToken(req, res, pack = false) {
     let items = [...quantities].map(([variant_id, quantity]) => ({ variant_id, quantity }));
     if (!items.length) return res.status(400).json({ success: false, message: 'items are required' });
     if (pack) {
-      if (!(await isCheckoutEnabled(brandId))) throw pricingError('Shiprocket Checkout is unavailable for this store.');
+      if (!(await isCheckoutEnabled(brandId, req.brand?.slug))) throw pricingError('Shiprocket Checkout is unavailable for this store.');
       items = await buildPackItems(brandId, rawItems, req.body.discount_percent);
     }
     // The shopper's own IP + browser, captured here (the request comes from
@@ -176,6 +177,7 @@ async function createToken(req, res, pack = false) {
     const custom = (req.body.custom_attributes && typeof req.body.custom_attributes === 'object') ? { ...req.body.custom_attributes } : {};
     delete custom[PACK_PREVIEW_ATTRIBUTE];
     delete custom[PACK_QUOTE_ATTRIBUTE];
+    delete custom.cc_checkout_quote;
     if (req.ip) custom.client_ip = String(req.ip).slice(0, 64);
     if (req.headers['user-agent']) custom.user_agent = String(req.headers['user-agent']).slice(0, 400);
     // The store, stamped by us (not the browser): the order is saved under it
@@ -189,11 +191,11 @@ async function createToken(req, res, pack = false) {
     const redirectUrl = String(req.body.redirect_url || '');
     if (!redirectUrl) return res.status(400).json({ success: false, message: 'redirect_url is required' });
     // Shiprocket must know these products before its checkout can show them.
-    const catalogPush = await ensureCheckoutCatalog(() => svc.ensureProductsPushed(brandId, items.map((i) => i.variant_id)));
+    const catalogPush = await ensureCheckoutCatalog(() => svc.ensureProductsPushed(brandId, items));
     const data = pack
       ? await svc.createCheckoutToken(brandId, cartData, redirectUrl, { pack: true })
-      : await svc.createCheckoutToken(brandId, cartData, redirectUrl);
-    res.json({ success: true, ...data, catalogPush });
+      : await svc.createCheckoutToken(brandId, cartData, redirectUrl, { quoteLines: catalogPush.flatMap((row) => row.quoteLines || []) });
+    res.json({ success: true, ...data, catalogPush: catalogPush.map(({ quoteLines, ...row }) => row) });
   } catch (err) {
     logger.error('[custom-checkout] createToken failed: ' + (err?.response?.status || '') + ' ' + err.message);
     res.status(err.status || 502).json({ success: false, message: err.message, code: String(err.code || '').startsWith('CHECKOUT_') ? err.code : 'CHECKOUT_TOKEN_FAILED', provider: err?.response?.data });
@@ -265,25 +267,43 @@ async function fetchProviderOrder(brandId, claimedId) {
 
 async function verifyAndIngest(brandId, claimedId, expectedPayment, options) {
   const providerOrder = await fetchProviderOrder(brandId, claimedId);
-  if (String(providerOrder.platform_order_id || providerOrder.order_id || '').trim() === claimedId &&
+  const providerId = String(providerOrder.platform_order_id || providerOrder.order_id || '').trim();
+  if (providerId && providerId !== claimedId) {
+    throw Object.assign(new Error('Shiprocket returned a different order reference.'), { status: 409 });
+  }
+  let refs;
+  let rememberCheckout;
+  if (providerId === claimedId &&
       !svc.isCodOrder(providerOrder, providerOrder.payments?.[0])) {
-    const { rememberCheckout } = require('../services/prepaidRecoveryStore.js');
-    const { referencesOf, resumeCaptureForCheckout } = require('../services/prepaidOrderRecovery.js');
-    const refs = referencesOf(providerOrder);
-    const linked = !!(refs.paymentId || refs.gatewayOrderId);
-    await rememberCheckout(brandId, claimedId, refs, linked);
-    if (linked && !expectedPayment && !options?.prepaidOnly) {
-      const importable = require('../utils/shiprocketPaymentRecovery.js').canImportCapturedCheckout(providerOrder);
-      if (importable) {
-        const resumed = await resumeCaptureForCheckout(brandId, claimedId, providerOrder, refs);
-        if (resumed?.order && Number(resumed.order.brand_id) === Number(brandId)) {
-          return { created: resumed.state === 'recovered', order_number: resumed.order.order_number };
-        }
-        if (resumed) return { skipped: 'awaiting_payment' };
-      }
+    ({ rememberCheckout } = require('../services/prepaidRecoveryStore.js'));
+    refs = require('../services/prepaidOrderRecovery.js').referencesOf(providerOrder);
+    try { await rememberCheckout(brandId, claimedId, refs); } catch (error) {
+      logger.warn(`[custom-checkout] Could not save recovery hints for ${claimedId}: ${error.message}`);
     }
   }
-  return ingestVerifiedOrder(brandId, claimedId, providerOrder, expectedPayment, options);
+  let result;
+  let importError;
+  try {
+    result = await ingestVerifiedOrder(brandId, claimedId, providerOrder, expectedPayment, options);
+  } catch (error) {
+    if (!refs || error.status !== 422 || expectedPayment || options?.prepaidOnly) throw error;
+    importError = error;
+  }
+  if (!result?.order_number && (refs?.paymentId || refs?.gatewayOrderId) && !expectedPayment && !options?.prepaidOnly &&
+      require('../utils/shiprocketPaymentRecovery.js').canImportCapturedCheckout(providerOrder)) {
+    const { resumeCaptureForCheckout } = require('../services/prepaidOrderRecovery.js');
+    const resumed = await resumeCaptureForCheckout(brandId, claimedId, providerOrder, refs);
+    if (resumed?.order && Number(resumed.order.brand_id) === Number(brandId)) {
+      result = { created: resumed.state === 'recovered', order_number: resumed.order.order_number };
+    }
+  }
+  if (result?.order_number && rememberCheckout) {
+    try { await rememberCheckout(brandId, claimedId, refs, true); } catch (error) {
+      logger.warn(`[custom-checkout] Could not close recovery for ${claimedId}: ${error.message}`);
+    }
+  }
+  if (importError && !result?.order_number) throw importError;
+  return result;
 }
 
 async function ingestVerifiedOrder(brandId, claimedId, providerOrder, expectedPayment, { prepaidOnly = false, since, recovery = false } = {}) {
@@ -348,7 +368,11 @@ exports.orderWebhook = async (req, res) => {
     if (!claimedId) return res.status(400).json({ ok: false, message: 'platform_order_id is required' });
     if (!svc.isCodOrder(req.body, req.body.payments?.[0])) {
       const hints = require('../services/prepaidOrderRecovery.js').referencesOf(req.body);
-      await require('../services/prepaidRecoveryStore.js').rememberCheckout(brandId, claimedId, hints);
+      try {
+        await require('../services/prepaidRecoveryStore.js').rememberCheckout(brandId, claimedId, hints);
+      } catch (error) {
+        logger.warn(`[custom-checkout] Could not queue recovery for ${claimedId}: ${error.message}`);
+      }
     }
     const result = await verifyAndIngest(brandId, claimedId);
     res.json({ ok: true, ...result });

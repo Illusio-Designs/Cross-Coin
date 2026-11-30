@@ -60,13 +60,43 @@ test('an authenticated callback saves the checkout reference before a provider o
 
 test('a checkout callback supplies original details to an earlier Razorpay capture', async () => {
   const { resumeCaptureForCheckout } = require('../../services/prepaidOrderRecovery.js');
-  const details = { platform_order_id: 'provider-1', payment_status: 'pending', status: 'PENDING', pg_order_id: 'order_fixture123' };
+  const details = { platform_order_id: 'provider-1', payment_status: 'pending', status: 'PENDING',
+    pg_order_id: 'order_fixture123', cart_data: { items: [{ variant_id: 12, quantity: 1 }] } };
   svc.fetchCheckoutOrder.mockResolvedValue({ result: details });
   resumeCaptureForCheckout.mockResolvedValueOnce({ state: 'recovered', order: { order_number: 'ORDER-1', brand_id: 1 } });
   const response = res();
+  svc.ingestCheckoutOrder.mockResolvedValue({ skipped: 'awaiting_payment' });
   await confirmReturn(req(), response);
   expect(resumeCaptureForCheckout).toHaveBeenCalledWith(1, 'provider-1', details,
     { paymentId: null, gatewayOrderId: 'order_fixture123' });
   expect(response.json).toHaveBeenCalledWith(expect.objectContaining({ ok: true, order_number: 'ORDER-1' }));
-  expect(svc.ingestCheckoutOrder).not.toHaveBeenCalled();
+  expect(svc.ingestCheckoutOrder).toHaveBeenCalledTimes(1);
+});
+
+test('a signed successful checkout imports directly even if the recovery worker holds the capture', async () => {
+  const { resumeCaptureForCheckout } = require('../../services/prepaidOrderRecovery.js');
+  const { rememberCheckout } = require('../../services/prepaidRecoveryStore.js');
+  svc.fetchCheckoutOrder.mockResolvedValue({ result: {
+    platform_order_id: 'provider-1', status: 'SUCCESS', payment_status: 'success',
+    pg_transaction_id: 'pay_fixture123', cart_data: { items: [{ variant_id: 12, quantity: 1 }] },
+  } });
+  await expect(verifyAndIngest(1, 'provider-1')).resolves.toEqual({ order_number: 'ORDER-1' });
+  expect(resumeCaptureForCheckout).not.toHaveBeenCalled();
+  expect(rememberCheckout).toHaveBeenLastCalledWith(1, 'provider-1', {
+    paymentId: 'pay_fixture123', gatewayOrderId: null,
+  }, true);
+});
+
+test('the Shiprocket webhook saves a paid order without any storefront confirmation request', async () => {
+  const details = { platform_order_id: 'provider-1', status: 'SUCCESS', payment_status: 'success',
+    cart_data: { items: [{ variant_id: 12, quantity: 1 }] } };
+  svc.fetchCheckoutOrder.mockResolvedValue({ result: details });
+  svc.ingestCheckoutOrder.mockResolvedValue({ created: true, order_number: 'ORDER-1' });
+  const response = res();
+
+  await orderWebhook({ brandId: 1, body: { platform_order_id: 'provider-1' } }, response);
+
+  expect(svc.ingestCheckoutOrder).toHaveBeenCalledWith(1, details, undefined, { recovery: false });
+  expect(response.json).toHaveBeenCalledWith({ ok: true, created: true, order_number: 'ORDER-1' });
+  expect(svc.purchasePayload).not.toHaveBeenCalled();
 });

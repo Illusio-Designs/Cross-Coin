@@ -27,7 +27,7 @@ import {
 } from '../../utils/toast';
 import { fbTrack, viewCart, cartPageView, addShippingInfo, addPaymentInfo } from '../../utils/pixel';
 import { readCartRecovery, clearCartRecoveryParams, fetchRecoveredCart, toRecoveryItems } from '../../utils/cartRecovery';
-import { shiprocketEnabled, openShiprocketCheckout } from '../../services/shiprocketCheckout';
+import { openShiprocketCheckout } from '../../services/shiprocketCheckout';
 import { savePurchaseForThankYou } from '../../lib/thankYou';
 import ShiprocketButton from '../checkout/ShiprocketButton';
 import GzImage from '../common/GzImage';
@@ -285,11 +285,9 @@ export default function CartDrawer() {
   // checkout step (and its coupon box — Shiprocket applies its own coupons).
   // Carts with a pack stay on our own checkout: Shiprocket prices each pair
   // from the catalog and can't apply pack prices.
-  const [srOn, setSrOn] = useState(false);
   const [srBusy, setSrBusy] = useState(false);
-  useEffect(() => { let live = true; shiprocketEnabled().then((on) => { if (live) setSrOn(on); }); return () => { live = false; }; }, []);
 
-  const useShiprocket = srOn && items.length > 0 && items.every((i) => i.variationId != null);
+  const useShiprocket = true;
   // Shiprocket Checkout applies its own coupons, so ours isn't counted then.
   const effectiveCouponDiscount = useShiprocket ? 0 : couponDiscount;
 
@@ -354,19 +352,18 @@ export default function CartDrawer() {
       value: items.reduce((s, i) => s + getPrice(i) * i.qty, 0),
       currency: 'INR',
     });
-    if (useShiprocket) {
-      setSrBusy(true);
-      try {
-        await openShiprocketCheckout(e, items.map((i) => ({ variationId: i.variationId, quantity: i.qty || 1, packId: i.packId })), 'cart');
-        return;
-      } catch {
-        // Shiprocket couldn't start: carry on with our own checkout.
-      } finally {
-        setSrBusy(false);
-      }
+    if (items.some((item) => !/^[1-9]\d*$/.test(String(item.variationId)))) {
+      toastOrderError('Choose an available option for each item before checking out.');
+      return;
     }
-    setCoStep(2);
-    requestAnimationFrame(() => { const b = document.querySelector('.cd-body'); if (b) b.scrollTop = 0; });
+    setSrBusy(true);
+    try {
+      await openShiprocketCheckout(e, items.map((i) => ({ variationId: i.variationId, quantity: i.qty || 1, packId: i.packId })), 'cart');
+    } catch (error) {
+      toastOrderError(error.message || 'Checkout could not be started. Please try again.');
+    } finally {
+      setSrBusy(false);
+    }
   };
 
   /* Abandoned-cart capture: once the shopper is on the checkout step (coStep 2)

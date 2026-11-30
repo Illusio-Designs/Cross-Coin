@@ -78,6 +78,16 @@ function metaError(err) {
   return err?.message || 'Unknown error';
 }
 
+function sendFailureReason(err) {
+  const code = err?.response?.data?.error?.code || err?.code;
+  const reason = metaError(err)
+    .replace(/https?:\/\/\S+/gi, '[link]')
+    .replace(/\+?\d{10,}\b/g, '[number]')
+    .replace(/\s+/g, ' ')
+    .slice(0, 240);
+  return code ? `${code}: ${reason}` : reason;
+}
+
 // ─── Load credentials from brand settings ────────────────────────────────────
 const _credentialsCache = new Map();
 const CREDENTIALS_TTL = 5 * 60 * 1000; // 5 minutes
@@ -336,7 +346,7 @@ async function listTemplates(brandId = 1, { force = false } = {}) {
 
   const { token, businessAccountId } = await getCredentials(brandId);
   const res = await WA_HTTP.get(
-    `${GRAPH_API_URL}/${businessAccountId}/message_templates?limit=100&fields=name,status,category,language,components,rejected_reason,quality_score`,
+    `${GRAPH_API_URL}/${businessAccountId}/message_templates?limit=100&fields=id,name,status,category,language,components,rejected_reason,quality_score`,
     { headers: authHeader(token) }
   );
   _templateCache.set(key, { data: res.data, expires: now + TEMPLATE_CACHE_TTL_MS });
@@ -359,11 +369,11 @@ const WA_INVOICE_BASE = `${WA_API_BASE}/api/invoice`; // + /{{orderNumber}}?t=<h
 // is still the old shape and the extra params are simply not attached; the moment
 // the new shape is approved, the sender starts attaching them. Reads the cached
 // template list (60s TTL) so it costs nothing on the hot path.
-async function _templateShape(name, brandId = 1) {
+async function _templateShape(name, brandId = 1, language = null) {
   try {
     const data = await listTemplates(brandId);
     const list = data?.data || [];
-    const tpl = list.find(t => t.name === name && String(t.status).toUpperCase() === 'APPROVED');
+    const tpl = list.find(t => t.name === name && (!language || t.language === language) && String(t.status).toUpperCase() === 'APPROVED');
     if (!tpl) return { headerFormat: null, urlButtonIndex: -1, language: null, category: null, bodyVars: null };
     const comps = tpl.components || [];
     const header = comps.find(c => c.type === 'HEADER');
@@ -402,11 +412,11 @@ async function createTemplate(tplData, brandId = 1) {
   return res.data;
 }
 
-async function deleteTemplate(name, brandId = 1) {
+async function deleteTemplate(name, brandId = 1, templateId = null) {
   const { token, businessAccountId } = await getCredentials(brandId);
   const res = await WA_HTTP.delete(
-    `${GRAPH_API_URL}/${businessAccountId}/message_templates?name=${encodeURIComponent(name)}`,
-    { headers: authHeader(token) }
+    `${GRAPH_API_URL}/${businessAccountId}/message_templates`,
+    { headers: authHeader(token), params: { name, ...(templateId ? { hsm_id: templateId } : {}) } }
   );
   invalidateTemplateCache(brandId);
   return res.data;
@@ -1128,7 +1138,7 @@ async function sendTemplate(phone, templateName, bodyParams, brandId = 1, opts =
   const to = formatE164(phone);
   if (!to) throw new Error('Invalid phone number: ' + phone);
 
-  const shape = await _templateShape(templateName, brandId);
+  const shape = await _templateShape(templateName, brandId, opts.language);
 
   // Hourly cap only for marketing templates sent automatically.
   if (!opts.staff && shape.category !== 'UTILITY' && shape.category !== 'AUTHENTICATION' && await checkRateLimit(to)) {
@@ -1146,7 +1156,9 @@ async function sendTemplate(phone, templateName, bodyParams, brandId = 1, opts =
   const components = [];
 
   // Header image — only when the live template declares an IMAGE header.
-  if (shape.headerFormat === 'IMAGE') {
+  if (opts.headerParameters?.length) {
+    components.push({ type: 'header', parameters: opts.headerParameters });
+  } else if (shape.headerFormat === 'IMAGE') {
     let img = opts.headerImage;
     if (!img) { try { img = await _brandLogo(brandId); } catch (_) {} }
     if (img) components.push({ type: 'header', parameters: [{ type: 'image', image: { link: img } }] });
@@ -1157,7 +1169,12 @@ async function sendTemplate(phone, templateName, bodyParams, brandId = 1, opts =
   }
 
   // Dynamic URL button — attach the variable only when the live template has one.
-  if (shape.urlButtonIndex >= 0) {
+  if (opts.urlParameters) {
+    for (const { index, value } of opts.urlParameters) {
+      components.push({ type: 'button', sub_type: 'url', index: String(index),
+        parameters: [{ type: 'text', text: cleanParam(value) }] });
+    }
+  } else if (shape.urlButtonIndex >= 0) {
     const btnParam = opts.urlParam != null ? opts.urlParam
                    : opts.trackOrder != null ? opts.trackOrder
                    : opts.cartRecover != null ? opts.cartRecover
@@ -1460,20 +1477,13 @@ async function sendRefundProcessed(phone, data, brandId = 1) {
 async function _resolveAbandonedTemplate(brandId = 1) {
   const current = tName('cart_abandoned');              // e.g. cart_abandoned_v3 (has the button)
   const previous = `cart_abandoned${TEMPLATE_VERSION}`; // e.g. cart_abandoned_v2 (no button yet)
-  try {
-    const data = await listTemplates(brandId);
-    const list = data?.data || [];
-    const approved = (n) => list.some(t => t.name === n && String(t.status).toUpperCase() === 'APPROVED');
-    // Best: the per-brand template whose button shows the brand's own domain
-    // and whose short body avoids WhatsApp's "Read more" collapse.
-    try {
-      const domainName = cartDomainTemplateName(await _brandDomain(brandId));
-      if (approved(domainName)) return domainName;
-    } catch (_) { /* no domain — fall through */ }
-    if (approved(current)) return current;
-    if (current !== previous && approved(previous)) return previous;
-  } catch (_) { /* fall through to newest */ }
-  return current;
+  const list = (await listTemplates(brandId))?.data || [];
+  const domainName = cartDomainTemplateName(await _brandDomain(brandId));
+  const name = [domainName, current, previous].find((candidate) =>
+    list.some(t => t.name === candidate && String(t.status).toUpperCase() === 'APPROVED')
+  );
+  if (!name) throw new Error('No approved abandoned-cart template is available in WhatsApp');
+  return name;
 }
 
 async function sendAbandonedCart(phone, data, brandId = 1) {
@@ -1513,7 +1523,12 @@ async function sendReviewRequest(phone, data, brandId = 1) {
   // dead /review path.
   const reviewUrl = data.reviewUrl
     || (data.productSlug ? await _productUrl(brandId, data.productSlug, '?review=open') : await _brandUrl(brandId));
-  return sendTemplate(phone, tName('review_request'), [
+  const list = (await listTemplates(brandId))?.data || [];
+  const name = [tName('review_request'), 'review_request'].find((candidate) =>
+    list.some(t => t.name === candidate && String(t.status).toUpperCase() === 'APPROVED')
+  );
+  if (!name) throw new Error('No approved review-request template is available in WhatsApp');
+  return sendTemplate(phone, name, [
     data.name || data.customerName || 'there',
     await _brandName(brandId),
     reviewUrl,
@@ -1585,7 +1600,7 @@ async function sendPopupCoupon(phone, data, brandId = 1) {
 // live template list: it accepts the name as given (covers custom templates an
 // operator created directly on Meta), else the versioned form, and returns the
 // one that exists and is APPROVED — or null if neither is approved.
-async function resolveApprovedTemplateName(name, brandId = 1) {
+async function resolveApprovedTemplateName(name, brandId = 1, language = null) {
   if (!name) return null;
   let list = [];
   try {
@@ -1593,7 +1608,7 @@ async function resolveApprovedTemplateName(name, brandId = 1) {
     list = data?.data || [];
   } catch (_) { return null; }
   const approved = new Set(
-    list.filter(t => String(t.status).toUpperCase() === 'APPROVED').map(t => t.name)
+    list.filter(t => (!language || t.language === language) && String(t.status).toUpperCase() === 'APPROVED').map(t => t.name)
   );
   if (approved.has(name)) return name;
   const versioned = tName(name);
@@ -1890,10 +1905,10 @@ function templateBase(name) {
   return n.replace(/_v\d+$/, '');
 }
 
-async function _templateBodyText(name, brandId = SHARED_WA_BRAND_ID) {
+async function _templateBodyText(name, brandId = SHARED_WA_BRAND_ID, language = null) {
   try {
     const list = (await listTemplates(brandId))?.data || [];
-    const t = list.find((x) => x.name === name);
+    const t = list.find((x) => x.name === name && (!language || x.language === language) && String(x.status).toUpperCase() === 'APPROVED');
     const body = t?.components?.find((c) => c.type === 'BODY')?.text;
     if (body) return body;
   } catch (_) { /* fall back to our own definition */ }
@@ -1901,8 +1916,8 @@ async function _templateBodyText(name, brandId = SHARED_WA_BRAND_ID) {
   return def?.components?.find((c) => c.type === 'BODY')?.text || null;
 }
 
-async function _renderTemplateBody(name, params, brandId) {
-  const text = await _templateBodyText(name, brandId);
+async function _renderTemplateBody(name, params, brandId, language) {
+  const text = await _templateBodyText(name, brandId, language);
   const p = Array.isArray(params) ? params : [];
   if (!text) return p.length ? `[${name}] ${p.join(' · ')}` : `[${name}]`;
   return text.replace(/\{\{(\d+)\}\}/g, (m, i) => (p[i - 1] != null ? String(p[i - 1]) : m));
@@ -1944,7 +1959,7 @@ async function _recordAutomatic({ to, brandId, type = 'template', templateName =
   if (!ctx || !ctx.automationKey) return null;
   if (failed && ctx.noFailureRecord) return null;
   try {
-    const text = body != null ? String(body) : await _renderTemplateBody(templateName, params, brandId);
+    const text = body != null ? String(body) : await _renderTemplateBody(templateName, params, brandId, ctx.language);
     return await recordOutbound({
       to, brandId: brandId || ctx.brandId || 1, type, body: text, templateName, waId,
       status: failed ? 'failed' : 'sent', errorReason: failed || null,
@@ -2390,6 +2405,7 @@ async function listTemplatesEnriched(brandId = null, { force = false } = {}) {
       footer: comps.find((c) => c.type === 'FOOTER')?.text || '',
       buttons: (comps.find((c) => c.type === 'BUTTONS')?.buttons || []).map((b) => b.text),
       vars: keys.map((k, i) => PARAM_LABELS[k] || `Value ${i + 1}`),
+      broadcast_fields: broadcastFields(keys, comps),
       is_default: defs.some((d) => d.name === t.name),
     };
   };
@@ -2623,9 +2639,33 @@ async function runBroadcastJob(id, { delayMs = 200 } = {}) {
     } });
   if (!claimed) return { started: false, reason: 'not_due_or_taken' };
   _runningBroadcasts.add(Number(id));
-  const b = await WhatsappBroadcast.findByPk(id);
-  const key = `broadcast:${id}`;
+  let sent = 0, failed = 0, skipped = 0, sentNow = 0, failedNow = 0;
+  let loaded = false;
+  const failureReasons = new Map();
+  const outcome = (extra = {}) => ({
+    started: true, sent, failed, sentNow, failedNow, ...extra,
+    failureReasons: [...failureReasons].slice(0, 5).map(([reason, count]) => `${count} × ${reason}`),
+  });
+  const progress = () => ({ sent_count: sent, failed_count: failed, skipped_count: skipped });
+  const saveProgress = async () => {
+    if (loaded) await WhatsappBroadcast.update(progress(), { where: { id, status: ['running', 'cancelled'] } });
+  };
+  const finish = async (status, extra = {}) => {
+    const [updated] = await WhatsappBroadcast.update(
+      { status, ...(loaded ? progress() : {}), ...extra },
+      { where: { id, status: 'running' } },
+    );
+    if (!updated) await saveProgress();
+    return updated;
+  };
   try {
+    const b = await WhatsappBroadcast.findByPk(id);
+    if (!b) return outcome({ stopped: 'missing' });
+    sent = Number(b.sent_count) || 0;
+    failed = Number(b.failed_count) || 0;
+    skipped = Number(b.skipped_count) || 0;
+    loaded = true;
+    const key = `broadcast:${id}`;
     let filter = {};
     try { filter = JSON.parse(b.audience_filter || '{}') || {}; } catch (_) { filter = {}; }
     const { people, optedOut } = await buildAudience(filter.type || 'all', filter.brandId || null);
@@ -2638,77 +2678,126 @@ async function runBroadcastJob(id, { delayMs = 200 } = {}) {
     let members = [...people.values()].filter((m) => !done.has(m.key));
     members = await resolveAudiencePhones(members);
     if (!b.total_recipients) {
-      await b.update({ total_recipients: done.size + members.length, skipped_count: optedOut });
+      skipped = optedOut;
+      await WhatsappBroadcast.update({ total_recipients: done.size + members.length, skipped_count: skipped },
+        { where: { id, status: 'running' } });
     }
-    const body = (await _templateBodyText(b.template_name)) || '';
-    const keys = templateParamKeys(b.template_name, body);
+    const fields = await getBroadcastFields(b.template_name, filter.language);
     const extra = Array.isArray(filter.params) ? filter.params : [];
-    let sent = Number(b.sent_count) || 0;
-    let failed = Number(b.failed_count) || 0;
+    const missing = missingBroadcastFields(fields, extra);
+    if (missing.length) throw new Error(`Broadcast template needs: ${missing.join(', ')}`);
     const brandNames = new Map();
     for (let i = 0; i < members.length; i++) {
-      if (i % 20 === 0) {
-        if (i > 0) await b.update({ sent_count: sent, failed_count: failed });
-        const fresh = await WhatsappBroadcast.findByPk(id, { attributes: ['status'] });
-        if (!fresh || fresh.status === 'cancelled') {
-          logger.info(`[Broadcast ${id}] cancelled — stopped after ${sent} sent`);
-          return { started: true, stopped: 'cancelled', sent, failed };
-        }
-        if (!isSendingHours()) {
-          await b.update({ status: 'paused', sent_count: sent, failed_count: failed });
-          logger.info(`[Broadcast ${id}] paused at 20:00 IST — resumes 10:00 (${sent} sent so far)`);
-          return { started: true, stopped: 'paused', sent, failed };
-        }
-      }
+      if (i > 0 && i % 20 === 0) await saveProgress();
       const m = members[i];
       const brand = Number(m.brandId) || Number(filter.brandId) || SHARED_WA_BRAND_ID;
       if (!brandNames.has(brand)) brandNames.set(brand, await _brandName(brand));
       const vals = { name: m.name || 'there', brand: brandNames.get(brand) };
-      const params = keys.map((k, idx) => {
+      const params = fields.map((field, idx) => {
         const given = extra[idx];
         if (given != null && String(given) !== '') {
           return String(given).replace(/\{name\}/g, vals.name).replace(/\{brand\}/g, vals.brand);
         }
-        return vals[k] != null ? vals[k] : '';
+        return field.key === 'shop' ? String(brand) : vals[field.key] || '';
       });
+      const bodyParams = [], headerParameters = [], urlParameters = [];
+      fields.forEach((field, index) => {
+        const value = params[index];
+        if (field.component === 'url') urlParameters.push({ index: field.buttonIndex, value });
+        else if (field.component === 'header') {
+          const type = field.mediaType || 'text';
+          headerParameters.push(type === 'text' ? { type, text: cleanParam(value) } : { type, [type]: { link: value } });
+        } else bodyParams.push(value);
+      });
+      const phone = `91${m.p10}`;
+      const optedOutNow = await isPhoneOptedOut(phone);
+      const fresh = await WhatsappBroadcast.findByPk(id, { attributes: ['status'] });
+      if (fresh?.status !== 'running') {
+        await saveProgress();
+        return outcome({ stopped: fresh?.status || 'missing' });
+      }
+      if (!isSendingHours()) {
+        const paused = await finish('paused');
+        return outcome({ stopped: paused ? 'paused' : 'cancelled' });
+      }
+      if (optedOutNow) { skipped++; continue; }
       try {
-        await _autoCtx.run({ automationKey: key, customerName: m.name, brandId: brand },
-          () => sendTemplate(`91${m.p10}`, b.template_name, params, brand, { shopBrandId: brand }));
-        sent++;
+        const result = await _autoCtx.run({ automationKey: key, customerName: m.name, brandId: brand, language: filter.language },
+          () => sendTemplate(phone, b.template_name, bodyParams, brand, {
+            headerParameters, urlParameters, language: filter.language,
+          }));
+        if (!result?.messages?.[0]?.id) throw new Error('WhatsApp did not return a message ID');
+        sent++; sentNow++;
       } catch (err) {
-        failed++;
-        logger.warn(`[Broadcast ${id}] send to …${m.p10.slice(-4)} failed: ${metaError(err)}`);
+        failed++; failedNow++;
+        const reason = sendFailureReason(err);
+        failureReasons.set(reason, (failureReasons.get(reason) || 0) + 1);
+        logger.warn(`[Broadcast ${id}] send to …${m.p10.slice(-4)} failed: ${reason}`);
       }
       if (delayMs > 0 && i < members.length - 1) await new Promise((r) => setTimeout(r, delayMs));
     }
-    await b.update({ status: 'done', sent_count: sent, failed_count: failed, completed_at: new Date() });
+    if (!await finish(sent === 0 && failed > 0 ? 'failed' : 'done', { completed_at: new Date() })) {
+      return outcome({ stopped: 'cancelled' });
+    }
     logger.info(`[Broadcast ${id}] done: ${sent} sent, ${failed} failed`);
-    return { started: true, sent, failed };
+    return outcome();
   } catch (err) {
-    await b.update({ status: 'failed' }).catch(() => {});
+    await finish('failed').catch(() => {});
     logger.error(`[Broadcast ${id}] run error: ${err.message}`);
-    return { started: true, error: err.message };
+    return outcome({ error: sendFailureReason(err) });
   } finally {
     _runningBroadcasts.delete(Number(id));
   }
 }
 
 // Which values a broadcast template needs beyond the per-customer name/store.
-async function checkBroadcastParams(templateName, params) {
-  const body = (await _templateBodyText(templateName)) || '';
-  const keys = templateParamKeys(templateName, body);
-  const missing = [];
-  keys.forEach((k, i) => {
-    const given = Array.isArray(params) ? params[i] : null;
-    if ((k === 'name' || k === 'brand') && (given == null || given === '')) return;
-    if (given == null || String(given).trim() === '') missing.push(PARAM_LABELS[k] || `Value ${i + 1}`);
+function broadcastFields(keys, components = []) {
+  const fields = keys.map((key, index) => ({ key, label: PARAM_LABELS[key] || `Value ${index + 1}`, auto: key === 'name' || key === 'brand' }));
+  const header = components.find((component) => component.type === 'HEADER');
+  if (header?.format === 'TEXT') {
+    for (let index = 0; index < _bodyVarCount(header.text); index++) {
+      fields.push({ component: 'header', label: `Header value ${index + 1}` });
+    }
+  } else if (['VIDEO', 'DOCUMENT'].includes(header?.format)) {
+    const mediaType = header.format.toLowerCase();
+    fields.push({ component: 'header', mediaType, label: `Header ${mediaType} URL` });
+  }
+  const buttons = components.find((component) => component.type === 'BUTTONS')?.buttons || [];
+  buttons.forEach((button, buttonIndex) => {
+    if (button.type !== 'URL' || !_bodyVarCount(button.url)) return;
+    const auto = button.url.startsWith(`${WA_SHOP_BASE}/`);
+    fields.push({ component: 'url', buttonIndex, auto, key: auto ? 'shop' : undefined, label: `Link value for “${button.text}”` });
   });
-  return { ok: missing.length === 0, missing, vars: keys.map((k, i) => ({ key: k, label: PARAM_LABELS[k] || `Value ${i + 1}`, auto: k === 'name' || k === 'brand' })) };
+  return fields;
+}
+
+async function getBroadcastFields(templateName, language) {
+  const templates = (await listTemplates(SHARED_WA_BRAND_ID))?.data || [];
+  const template = templates.find((item) => item.name === templateName && (!language || item.language === language)
+    && String(item.status).toUpperCase() === 'APPROVED');
+  if (!template) throw new Error('This broadcast template is no longer approved');
+  const components = template.components || [];
+  const body = components.find((component) => component.type === 'BODY')?.text || '';
+  return broadcastFields(templateParamKeys(templateName, body), components);
+}
+
+function missingBroadcastFields(fields, params) {
+  return fields.filter((field, index) => {
+    const value = String(params?.[index] ?? '').trim();
+    return !field.auto && (!value || (field.mediaType && !/^https:\/\//i.test(value)));
+  }).map((field) => field.label);
+}
+
+async function checkBroadcastParams(templateName, params, language = null) {
+  const vars = await getBroadcastFields(templateName, language);
+  const missing = missingBroadcastFields(vars, params);
+  return { ok: missing.length === 0, missing, vars };
 }
 
 // Cron entry: start/resume every due broadcast (scheduled, paused or stale).
 async function runDueBroadcasts() {
-  if (!isSendingHours()) return { ran: 0 };
+  const result = { ran: 0, sent: 0, failed: 0, campaignErrors: 0, errors: [] };
+  if (!isSendingHours()) return result;
   const { WhatsappBroadcast } = _waModels();
   const { Op } = require('sequelize');
   const now = new Date();
@@ -2721,12 +2810,27 @@ async function runDueBroadcasts() {
     },
     attributes: ['id'], order: [['scheduled_at', 'ASC']], limit: 5,
   });
-  let ran = 0;
   for (const b of due) {
-    const r = await runBroadcastJob(b.id);
-    if (r.started) ran++;
+    let r;
+    try {
+      r = await runBroadcastJob(b.id);
+    } catch (err) {
+      result.ran++;
+      result.campaignErrors++;
+      result.errors.push(`Broadcast #${b.id}: ${sendFailureReason(err)}`);
+      continue;
+    }
+    if (!r.started) continue;
+    result.ran++;
+    result.sent += r.sentNow;
+    result.failed += r.failedNow;
+    if (r.error) {
+      result.campaignErrors++;
+      result.errors.push(`Broadcast #${b.id}: ${r.error}`);
+    }
+    for (const reason of r.failureReasons) result.errors.push(`Broadcast #${b.id}: ${reason}`);
   }
-  return { ran };
+  return result;
 }
 
 // Results per broadcast: delivered / read from the tagged rows, orders + sales
@@ -2787,6 +2891,7 @@ module.exports = {
   GRAPH_API_URL,
   formatE164,
   metaError,
+  sendFailureReason,
   getCredentials,
   clearCredentialsCache,
   // Template management

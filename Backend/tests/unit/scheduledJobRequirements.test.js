@@ -3,10 +3,19 @@ jest.mock('../../services/jobRunService.js', () => ({
   istDayStart: () => new Date('2026-11-25T18:30:00.000Z'),
   runLogged: jest.fn(),
 }));
-jest.mock('../../services/whatsappService.js', () => ({ isAutomationEnabled: jest.fn() }));
+jest.mock('../../services/whatsappService.js', () => ({
+  isAutomationEnabled: jest.fn(),
+  isPhoneOptedOut: jest.fn(),
+  sendAbandonedCart: jest.fn(),
+  sendFailureReason: jest.fn((error) => error.message),
+  runDueBroadcasts: jest.fn(),
+}));
 jest.mock('../../services/cartRecoveryService.js', () => ({
   getCartRules: jest.fn(),
   cronWindow: jest.fn(() => ({ from: new Date(), to: new Date() })),
+  checkBeforeSend: jest.fn(),
+  ensureToken: jest.fn(),
+  markMessaged: jest.fn(),
 }));
 jest.mock('../../model/abandonedCartModel.js', () => ({ AbandonedCart: { findAll: jest.fn() } }));
 jest.mock('../../model/associations.js', () => ({ Cart: { findAll: jest.fn() } }));
@@ -14,6 +23,8 @@ jest.mock('../../model/associations.js', () => ({ Cart: { findAll: jest.fn() } }
 const { getJob, runJob, runJobLogged } = require('../../config/cronJobs.js');
 const { ranSince, runLogged } = require('../../services/jobRunService.js');
 const { isAutomationEnabled } = require('../../services/whatsappService.js');
+const whatsapp = require('../../services/whatsappService.js');
+const recovery = require('../../services/cartRecoveryService.js');
 const { Cart } = require('../../model/associations.js');
 const { AbandonedCart } = require('../../model/abandonedCartModel.js');
 
@@ -60,4 +71,35 @@ test('a daily job already run in India today does no further work', async () => 
   expect(await runJobLogged(job)).toMatchObject({ status: 'skipped', summary: 'Already ran today' });
   expect(ranSince).toHaveBeenCalledWith('winback', new Date('2026-11-25T18:30:00.000Z'));
   expect(job.run).not.toHaveBeenCalled();
+});
+
+test('checkout recovery records a rejection and still sends to the next eligible recipient', async () => {
+  ranSince.mockResolvedValue(true);
+  recovery.checkBeforeSend.mockResolvedValue({ ok: true });
+  const rejected = { phone: '0000000001', brandId: 1 };
+  const accepted = { phone: '0000000002', brandId: 1 };
+  AbandonedCart.findAll.mockResolvedValue([rejected, accepted]);
+  whatsapp.sendAbandonedCart
+    .mockRejectedValueOnce(new Error('Meta 132001: template unavailable'))
+    .mockResolvedValueOnce({ messages: [{ id: 'wamid.accepted' }] });
+
+  expect(await runJobLogged(getJob('abandoned-checkout'))).toMatchObject({
+    status: 'partial',
+    summary: '1 sent · 1 failed',
+    error: '1 × Meta 132001: template unavailable',
+  });
+  expect(recovery.markMessaged).toHaveBeenCalledTimes(1);
+  expect(recovery.markMessaged).toHaveBeenCalledWith(accepted, 'wamid.accepted');
+});
+
+test('a broadcast with failed sends is reported as partial with the provider reason', async () => {
+  whatsapp.runDueBroadcasts.mockResolvedValue({
+    ran: 1, sent: 2, failed: 1, campaignErrors: 0, errors: ['Meta 132001: template unavailable'],
+  });
+
+  expect(await runJobLogged(getJob('wa-broadcasts'))).toMatchObject({
+    status: 'partial',
+    summary: '1 broadcast processed · 2 sent · 1 failed send',
+    error: 'Meta 132001: template unavailable',
+  });
 });

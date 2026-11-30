@@ -641,6 +641,9 @@ module.exports.razorpayWebhook = async (req, res) => {
         const refundRow = await Payment.findOne({ where: { transaction_id: refund.id, amount_paid: { [Op.lt]: 0 } } });
         if (!refundRow) {
           logger.warn(`Razorpay ${eventType}: no local refund row for ${refund.id}`);
+        } else if (refundRow.status === 'refund_pending') {
+          if (Number(refund.amount) !== -Number(refundRow.amount_paid)) throw new Error('Refund webhook amount did not match the ledger.');
+          await require('../services/refundService.js').settleRefund(refundRow, eventType === 'refund.processed' ? 'processed' : 'failed');
         } else if (eventType === 'refund.processed') {
           await committedTransaction(sequelize, async (t, afterCommit) => {
             const current = await Payment.findByPk(refundRow.id, { transaction: t, lock: true });

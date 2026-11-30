@@ -17,7 +17,6 @@ const services=`async function call(url,options={}){const qs=new URLSearchParams
  '../../context/AuthContext':`export const useAuth=()=>({canAccessView:()=>true});`,
  '../../utils/toastNotification':`export const showSuccess=()=>{};export const showError=()=>{};`,
  './InboxMedia':`export const API_BASE='';export const MsgContent=({msg})=><span>{msg.body}</span>;export const msgPreview=m=>m.body||'';export const FormattedText=({text})=><span>{text}</span>;`,
- './AiChatBar':`export default function AiChatBar(){return null}`,
  };
  if(stubs[args.path])return{path:args.path,namespace:'fixture',pluginData:stubs[args.path]};
  });build.onLoad({filter:/.*/,namespace:'fixture'},args=>({contents:args.pluginData,loader:'jsx',resolveDir:root}));}}]});

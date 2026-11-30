@@ -6,6 +6,7 @@
  * audit logs, COD fraud prevention, cancellation with stock rollback.
  */
 
+const { hasInventoryHold } = require('../utils/orderInventory.js');
 const { logger } = require('../config/logging.js');
 const orderEmitter = require('./orderEvents.js');
 const { committedTransaction } = require('../utils/committedTransaction.js');
@@ -94,10 +95,30 @@ async function confirmOrder(orderId, adminId) {
     if (!rows.length) throw new Error('Order not found');
     const order = await Order.findByPk(orderId, { transaction: t });
 
-    assertTransition(order.status, 'confirmed');
+    const shortage = hasInventoryHold(order);
+    if (!shortage) assertTransition(order.status, 'confirmed');
     assertPaymentCanConfirm(order);
+    if (shortage) {
+      const { OrderItem } = require('../model/orderItemModel.js');
+      const { ProductVariation } = require('../model/productVariationModel.js');
+      const items = await OrderItem.findAll({ where: { order_id: order.id }, order: [['variation_id', 'ASC'], ['id', 'ASC']], transaction: t });
+      for (const item of items) {
+        const missing = Number(item.quantity) - Number(item.stock_deducted_quantity ?? item.quantity);
+        if (missing <= 0) continue;
+        const variant = await ProductVariation.findByPk(item.variation_id, { transaction: t, lock: true });
+        if (!variant || Number(variant.stock) < missing) {
+          throw Object.assign(new Error('There is still insufficient stock to confirm this order.'), { status: 409 });
+        }
+        await variant.update({ stock: Number(variant.stock) - missing }, { transaction: t });
+        await item.update({ stock_deducted_quantity: item.quantity }, { transaction: t });
+      }
+      afterCommit(`inventory for ${order.order_number}`, () => Promise.allSettled([
+        require('./cacheManager.js').invalidate('product:*'), require('./cacheManager.js').invalidate('products:*'),
+        ...[...new Set(items.map((item) => item.product_id))].map((id) => require('./customCheckoutService.js').pushProductAllBrands(id)),
+      ]));
+    }
 
-    await order.update({ status: 'confirmed' }, { transaction: t });
+    await order.update({ status: 'confirmed', ...(shortage ? { shipping_sync_error: null } : {}) }, { transaction: t });
     await OrderStatusHistory.create({
       order_id: order.id,
       status: 'confirmed',
@@ -153,7 +174,7 @@ async function cancelOrder(orderId, { reason, cancelledBy, isAdmin = false }) {
     }
 
     const userAllowed = ['awaiting_confirmation', 'pending', 'confirmed', 'processing'];
-    const adminAllowed = [...userAllowed, 'booked'];
+    const adminAllowed = [...userAllowed, 'booked', ...(hasInventoryHold(order) ? ['exception'] : [])];
     const allowed = isAdmin ? adminAllowed : userAllowed;
 
     if (!allowed.includes(order.status)) {
@@ -163,8 +184,9 @@ async function cancelOrder(orderId, { reason, cancelledBy, isAdmin = false }) {
     // Restore stock
     const items = await OrderItem.findAll({ where: { order_id: order.id }, transaction: t });
     for (const item of items) {
-      if (item.variation_id) {
-        await ProductVariation.increment('stock', { by: item.quantity, where: { id: item.variation_id }, transaction: t });
+      const deducted = Number(item.stock_deducted_quantity ?? item.quantity);
+      if (item.variation_id && deducted > 0) {
+        await ProductVariation.increment('stock', { by: deducted, where: { id: item.variation_id }, transaction: t });
       }
     }
 

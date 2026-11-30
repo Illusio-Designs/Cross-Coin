@@ -342,7 +342,6 @@ const Orders = ({ initialTab } = {}) => {
     const isRtoStage = RTO_STAGES.has(statusFilter);
     const [generatingLabel, setGeneratingLabel] = useState(new Set());
     const [highlightedRows, setHighlightedRows] = useState(new Set());
-    const [labelPollTimer, setLabelPollTimer] = useState(null);
     // UI: analytics charts are collapsed by default so the orders table sits
     // near the top; live updates can be paused so the table never refreshes
     // under the admin while they work.
@@ -402,8 +401,8 @@ const Orders = ({ initialTab } = {}) => {
     const requestIdRef = useRef(0);
 
     const fetchOrders = useCallback(async (page = currentPage, { silent = false, _attempt = 0 } = {}) => {
-        if (statusFilter === 'problems') return; // the Problems desk loads its own queue
         const reqId = ++requestIdRef.current;
+        if (statusFilter === 'problems') { setLoading(false); return; } // the Problems desk loads its own queue
         let willRetry = false;
         // Foreground fetches (page change, filter change, manual refresh) set
         // `loading`: the table shows skeleton rows only when it has no rows yet,
@@ -448,7 +447,9 @@ const Orders = ({ initialTab } = {}) => {
             const isTransient = err?.message === 'Network Error' || err?.code === 'ECONNABORTED' || !err?.response;
             if (isTransient && _attempt < 1) {
                 willRetry = true;
-                setTimeout(() => fetchOrders(page, { silent, _attempt: _attempt + 1 }), 1500);
+                setTimeout(() => {
+                    if (reqId === requestIdRef.current) fetchOrders(page, { silent, _attempt: _attempt + 1 });
+                }, 1500);
                 return;
             }
             // A failed background poll must not wipe the table the admin is using.
@@ -612,7 +613,7 @@ const Orders = ({ initialTab } = {}) => {
     };
 
     const refundOrder = (order) => {
-        const maximum = Math.round(Number(order.final_amount ?? getOrderTotal(order)) * 100) / 100;
+        const maximum = Math.max(0, Math.round((Number(order.final_amount ?? getOrderTotal(order)) - Number(order.refunded_amount || 0)) * 100) / 100);
         setRefundError("");
         setRefundPrompt({ orderId: order.id, orderNumber: order.order_number, maximum, amount: maximum > 0 ? maximum.toFixed(2) : "" });
     };
@@ -720,12 +721,12 @@ const Orders = ({ initialTab } = {}) => {
         }
     };
 
-    const fetchLabelStats = async () => {
+    const fetchLabelStats = useCallback(async () => {
         try {
             const stats = await orderService.getLabelDownloadStats();
             setLabelStats(stats.stats || { totalLabels: 0, downloadedLabels: 0, pendingLabels: 0, downloadRate: 0 });
         } catch (error) {}
-    };
+    }, []);
 
     const handleLabelDownload = async (orderId, labelUrl) => {
         try {
@@ -794,9 +795,30 @@ const Orders = ({ initialTab } = {}) => {
             fetchLabelStats();
             if (!loading) fetchOrders(currentPage, { silent: true });
         }, 60000);
-        setLabelPollTimer(timer);
         return () => clearInterval(timer);
-    }, [currentPage, loading, liveUpdates]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [currentPage, loading, liveUpdates, fetchLabelStats, fetchOrders]);
+
+    const orderRefreshPending = useRef(false);
+    useEffect(() => {
+        if (!liveUpdates || statusFilter === 'problems') return;
+        let timer;
+        const refresh = () => {
+            orderRefreshPending.current = true;
+            if (loading) return;
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                orderRefreshPending.current = false;
+                fetchOrders(currentPage, { silent: true });
+                fetchDeskCounts();
+            }, 150);
+        };
+        const onOrder = (event) => {
+            if (brandFilter === 'all' || !event.detail?.brandId || String(event.detail.brandId) === String(brandFilter)) refresh();
+        };
+        window.addEventListener('dashboard-order-created', onOrder);
+        if (orderRefreshPending.current && !loading) refresh();
+        return () => { clearTimeout(timer); window.removeEventListener('dashboard-order-created', onOrder); };
+    }, [brandFilter, currentPage, fetchDeskCounts, fetchOrders, liveUpdates, loading, statusFilter]);
 
     // Stats panel re-fetches when its date range changes
     useEffect(() => { fetchAllOrdersForStats(); }, [fetchAllOrdersForStats]);
@@ -814,7 +836,7 @@ const Orders = ({ initialTab } = {}) => {
     // fetchOrders depends on every filter, so this effect re-runs whenever any of them change.
     // The Problems tab shows its own queue — only its tab count needs a refresh.
     useEffect(() => {
-        if (statusFilter === 'problems') { fetchDeskCounts(); return; }
+        if (statusFilter === 'problems') { ++requestIdRef.current; setLoading(false); fetchDeskCounts(); return; }
         fetchOrders(currentPage);
     }, [fetchOrders, currentPage]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -903,12 +925,13 @@ const Orders = ({ initialTab } = {}) => {
         const isPrepaid = (row.payment_type || '').toLowerCase() !== 'cod';
         const waybill = orderWaybill(row);
         const syncError = orderBookingError(row);
-        const canConfirm = ['awaiting_confirmation', 'pending'].includes(st);
+        const stockShortage = st === 'exception' && String(row.notes || '').includes('Inventory shortage — review before shipping');
+        const canConfirm = stockShortage || ['awaiting_confirmation', 'pending'].includes(st);
         const isFinal = ['delivered', 'cancelled', 'order cancelled'].includes(st);
         const pendingSync = !waybill && !isFinal && !canConfirm && !['rto', 'rto delivered', 'returned_rto', 'return_initiated'].includes(st);
-        const canCancel = ['awaiting_confirmation', 'pending', 'confirmed', 'processing', 'booked'].includes(st);
+        const canCancel = stockShortage || ['awaiting_confirmation', 'pending', 'confirmed', 'processing', 'booked'].includes(st);
         const refundableStatus = ['cancelled', 'order cancelled', 'returned_rto', 'rto delivered'].includes(st);
-        const canRefund = isPrepaid && refundableStatus && ['paid', 'refund_pending'].includes(pmt);
+        const canRefund = isPrepaid && refundableStatus && !row.refund_awaiting_provider && ['paid', 'refund_pending', 'partial_refund'].includes(pmt);
         const rtoReceived = Number(row.rto_receipt_eligible) === 1;
         const needsRtoVerification = rtoReceived && !row.rto_receipt_verified_at;
         const bookingNeedsReview = pendingSync && /partially saved|^iThink (?:did not confirm an AWB|issued AWB )/i.test(
@@ -919,7 +942,8 @@ const Orders = ({ initialTab } = {}) => {
         const wa = row.last_whatsapp;
 
         let issue = null;
-        if (needsRtoVerification) issue = { tone: 'warn', tag: 'Verify receipt', text: 'Courier marked delivered back. Check the parcel and AWB.' };
+        if (stockShortage) issue = { tone: 'warn', tag: 'Inventory', text: 'Replenish stock and confirm the order before shipping.' };
+        else if (needsRtoVerification) issue = { tone: 'warn', tag: 'Verify receipt', text: 'Courier marked delivered back. Check the parcel and AWB.' };
         else if (bookingNeedsReview) issue = { tone: 'warn', tag: 'Booking review', text: syncError };
         else if (syncError && pendingSync) issue = { tone: 'bad', tag: 'Booking', text: `Booking failed: ${syncError}` };
         else if (ndr) {
@@ -932,6 +956,8 @@ const Orders = ({ initialTab } = {}) => {
             issue = { tone: 'violet', tag: 'Return', text: ret.status === 'received'
                 ? `${ret.return_number} received — enter the refund amount`
                 : `${ret.return_number}: ${String(ret.status).replace(/_/g, ' ')}${ret.is_cod ? ' · COD (UPI refund)' : ''}` };
+        } else if (row.refund_awaiting_provider) {
+            issue = { tone: 'info', tag: 'Refund pending', text: 'Awaiting payment provider confirmation.' };
         } else if (canRefund) {
             issue = { tone: 'bad', tag: 'Refund', text: pmt === 'refund_pending' ? 'Refund pending — retry it' : 'Refund owed to the customer' };
         } else if (canConfirm && ageHours(row.createdAt) >= 24) {

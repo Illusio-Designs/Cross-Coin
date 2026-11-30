@@ -17,17 +17,16 @@ import Dropdown from '../ui/Dropdown';
 import { useAuth } from '../../context/AuthContext';
 import { showSuccess, showError } from '../../utils/toastNotification';
 import { MsgContent, msgPreview, FormattedText, API_BASE } from './InboxMedia';
-import AiChatBar from './AiChatBar';
 
 const W = '/api/whatsapp';
 const PAGE_SIZE = 30;
+const MESSAGE_PAGE_SIZE = 40;
 const MSG_CACHE_MAX = 40;
 
 const FILTERS = [
   { key: 'all', label: 'All' },
   { key: 'unread', label: 'Unread' },
   { key: 'waiting', label: 'Waiting for us' },
-  { key: 'needs_you', label: 'Needs you' }, // handed over by the AI auto chat
   { key: 'window_closed', label: 'Window closed' },
   { key: 'has_order', label: 'Has order' },
 ];
@@ -243,6 +242,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
   // ── Composer ───────────────────────────────────────────────────────────────
   const [reply, setReply] = useState('');
   const [replyTo, setReplyTo] = useState(null);
+  const draftsRef = useRef(new Map());
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
   const [canned, setCanned] = useState([]);
@@ -293,13 +293,28 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
     try {
       // A silent (live) refresh re-reads everything already on screen so rows
       // paged in with "Load more" don't disappear.
-      const limit = silent ? Math.min(100, Math.max(PAGE_SIZE, conversationsRef.current.length)) : PAGE_SIZE;
+      const loaded = Math.max(PAGE_SIZE, pageRef.current * PAGE_SIZE);
+      const limit = silent ? Math.min(100, loaded) : PAGE_SIZE;
       const params = listParams(1, limit);
       const { data } = await adminApi.get(`${W}/conversations`, { params: silent ? params : { ...params, preview: 1 }, signal: controller.signal });
       if (req !== convReqRef.current) return;
       if (!data?.success) throw new Error(data?.message || 'Could not load chats');
+      let loadedRows = data.conversations || [];
+      if (silent && loaded > limit && Number(data.total) > limit) {
+        const pages = Math.ceil(Math.min(loaded, Number(data.total)) / limit);
+        const tail = await Promise.all(Array.from({ length: pages - 1 }, (_, i) =>
+          adminApi.get(`${W}/conversations`, { params: { ...params, page: i + 2, preview: 1 }, signal: controller.signal })
+        ));
+        if (req !== convReqRef.current) return;
+        if (tail.some(({ data: page }) => !page?.success)) return;
+        const previous = new Map(conversationsRef.current.map((chat) => [chat.id, chat]));
+        loadedRows = [...loadedRows, ...tail.flatMap(({ data: page }) => (page.conversations || []).map((chat) =>
+          page.preview ? { ...chat, latest_order: previous.get(chat.id)?.latest_order } : chat
+        ))].slice(0, loaded);
+      }
       const openId = activeRef.current?.id;
-      const rows = (data.conversations || []).map((c) => (c.id === openId ? { ...c, unread_count: 0 } : c));
+      const unique = new Map(loadedRows.map((chat) => [chat.id, chat]));
+      const rows = [...unique.values()].map((c) => (c.id === openId ? { ...c, unread_count: 0 } : c));
       setConversations(rows);
       lastListLoadedRef.current = Date.now();
       setTotal(data.preview ? rows.length + Number(!!data.hasMore) : Number(data.total) || rows.length);
@@ -318,7 +333,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
             const byId = new Map((details.conversations || []).map((chat) => [chat.id, chat]));
             setConversations((current) => current.map((chat) => {
               const extra = byId.get(chat.id);
-              return extra ? { ...chat, latest_order: extra.latest_order, ai: extra.ai } : chat;
+              return extra ? { ...chat, latest_order: extra.latest_order } : chat;
             }));
             setCounts(details.counts || null);
             setTotal(Number(details.total) || 0);
@@ -405,8 +420,16 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
     prefetchRef.current = pending;
   };
 
+  const saveDraft = () => {
+    const id = openReqRef.current;
+    if (!id) return;
+    if (reply || replyTo) draftsRef.current.set(id, { reply, replyTo });
+    else draftsRef.current.delete(id);
+  };
+
   const openChat = async (conv) => {
     if (!conv?.id) return;
+    saveDraft();
     cancelPrefetch();
     const request = { id: conv.id, pending: true, refreshAgain: false };
     openingRef.current = request;
@@ -417,7 +440,8 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
     const listed = conversationsRef.current.find((c) => c.id === conv.id);
     const base = listed ? { ...listed, ...conv } : conv;
     setActiveConv(base);
-    setReply(''); setReplyTo(null); setShowEmoji(false); setSlash(null);
+    const draft = draftsRef.current.get(conv.id);
+    setReply(draft?.reply || ''); setReplyTo(draft?.replyTo || null); setShowEmoji(false); setSlash(null);
     setNote(base.agent_notes || '');
     setTplPick(null); setTplValues([]);
     setMsgError(null);
@@ -428,7 +452,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
       setCounts((prev) => (prev && prev.unread != null ? { ...prev, unread: Math.max(0, Number(prev.unread) - 1) } : prev));
     }
     const cached = cacheRef.current.get(conv.id);
-    setHasMoreMsgs((cached?.length || 0) >= 40);
+    setHasMoreMsgs((cached?.length || 0) >= MESSAGE_PAGE_SIZE);
     nearBottomRef.current = true;
     if (cached) { setMessages(cached); setMsgLoading(false); } else { setMessages([]); setMsgLoading(true); }
     try {
@@ -460,6 +484,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
   };
 
   const closeChat = () => {
+    saveDraft();
     msgAbortRef.current?.abort();
     ctxAbortRef.current?.abort();
     openingRef.current = null;
@@ -505,11 +530,13 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
       do {
         state.again = false;
         try {
-          const { data } = await adminApi.get(`${W}/conversations/${convId}/messages`);
+          const older = messagesRef.current.slice(0, -MESSAGE_PAGE_SIZE);
+          const receiptFrom = older.find((message) => typeof message.id === 'number' && hasUnconfirmed([message]))?.id;
+          const { data } = await adminApi.get(`${W}/conversations/${convId}/messages`, receiptFrom ? { params: { receiptFrom } } : undefined);
           if (data?.success && openReqRef.current === convId) {
             setMsgError(null);
             setMessages((prev) => {
-              const merged = mergeMessages(prev, data.messages || []);
+              const merged = mergeMessages(prev, [...(data.receipts || []), ...(data.messages || [])]);
               touchCache(convId, merged);
               return merged;
             });
@@ -541,7 +568,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
     }
     const open = activeRef.current;
     // Explicit changes refresh immediately; idle receipt checks are bounded.
-    if (open && (change.changed || (hasUnconfirmed(messagesRef.current) && time - lastReceiptCheckRef.current >= 10000))) {
+    if (open && (change.changed || (hasUnconfirmed(messagesRef.current) && time - lastReceiptCheckRef.current >= 3000))) {
       lastReceiptCheckRef.current = time;
       refreshActiveMessages(open.id);
     }
@@ -661,13 +688,11 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
     }
     return { known: false, open: true };
   }, [activeConv, chatCtx]);
-  const windowOpen = !win || !win.known
-    ? true
-    : closedOverride === activeId
-      ? false
-      : win.closesAt ? new Date(win.closesAt).getTime() > now : win.open;
+  const windowOpen = activeId && closedOverride === activeId
+    ? false
+    : !win?.known || (win.closesAt ? new Date(win.closesAt).getTime() > now : win.open);
   const isResolved = activeConv?.status === 'resolved';
-  const showTemplatePicker = !!activeConv && !isResolved && win?.known && !windowOpen;
+  const showTemplatePicker = !!activeConv && !isResolved && !windowOpen;
 
   // ════ Sending ════════════════════════════════════════════════════════════
   const latestOrder = chatCtx?.orders?.[0] || null;
@@ -707,7 +732,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
       if (e?.response?.status === 409 && e.response.data?.code === 'WINDOW_CLOSED') {
         setClosedOverride(msg.conversation_id);
         showError('sendFailed', 'The 24-hour reply window has closed. Send an approved template instead.');
-        loadCtx(msg.conversation_id);
+        if (openReqRef.current === msg.conversation_id) loadCtx(msg.conversation_id);
       } else {
         showError('sendFailed', errMsg(e, 'Could not send the message'));
       }
@@ -733,6 +758,21 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
     if (msg?.status !== 'failed') return;
     setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, status: 'sending' } : m)));
     nearBottomRef.current = true;
+    if (msg.type !== 'text') {
+      const convId = msg.conversation_id || activeConv?.id;
+      try {
+        const { data } = await adminApi.post(`${W}/conversations/${convId}/messages/${msg.id}/retry-attachment`, {}, { timeout: 60000 });
+        if (!data?.success) throw new Error(data?.message || 'Could not resend the attachment');
+        if (openReqRef.current === convId) setMessages((prev) => mergeMessages(prev, [data.message]));
+      } catch (e) {
+        if (openReqRef.current === convId) {
+          setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, status: 'failed' } : m)));
+          if (e?.response?.data?.code === 'WINDOW_CLOSED') setClosedOverride(convId);
+        }
+        showError('sendFailed', errMsg(e, 'Could not resend the attachment'));
+      }
+      return;
+    }
     await deliverReply({
       ...msg,
       status: 'sending',
@@ -777,7 +817,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
       setConversations((prev) => prev
         .map((c) => (c.id === id ? { ...c, status: next } : c))
         .filter((c) => status === 'all' || c.status === status));
-      if (next === 'resolved' && status === 'open') closeChat();
+      if (next === 'resolved' && status === 'open' && openReqRef.current === id) closeChat();
       fetchRef.current({ silent: true });
     } catch (e) {
       showError('updateFailed', errMsg(e, next === 'resolved' ? 'Could not resolve the chat' : 'Could not re-open the chat'));
@@ -999,8 +1039,14 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
         brandId: productBrand || conv.brand_id || brandId || 1,
       });
       if (data && data.success === false) throw new Error(data.message);
-      showSuccess('messageSent', selectedProducts.length > 1 ? `${data?.sent || selectedProducts.length} products sent` : 'Product sent');
-      setProductModal(false);
+      if (data.failures?.length) {
+        const sent = new Set(data.sentProductIds);
+        setSelectedProducts((products) => products.filter((product) => !sent.has(Number(product.id))));
+        showError('sendFailed', `${data.sent} sent, ${data.failures.length} failed. ${data.failures[0].message}`);
+      } else {
+        showSuccess('messageSent', selectedProducts.length > 1 ? `${data?.sent || selectedProducts.length} products sent` : 'Product sent');
+        setProductModal(false);
+      }
       refreshActiveMessages(conv.id);
     } catch (e) { showError('sendFailed', errMsg(e, 'Could not send the products')); }
     setSendingProduct(false);
@@ -1016,7 +1062,6 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
     ? `No chats match “${qDeb}”.`
     : filter === 'unread' ? 'No unread chats. Nice work.'
       : filter === 'waiting' ? 'Nobody is waiting for a reply.'
-        : filter === 'needs_you' ? 'Nothing handed over by the AI right now.'
         : filter === 'window_closed' ? 'No chats with a closed reply window.'
           : filter === 'has_order' ? 'No chats from customers with an order.'
             : status === 'resolved' ? 'No resolved chats yet.' : 'No chats yet. New WhatsApp messages will show up here.';
@@ -1106,9 +1151,8 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
                           <span className="wib-row-preview">{c.last_message || 'No messages yet'}</span>
                           {c.unread_count > 0 && <span className="wib-unread" aria-label={`${c.unread_count} unread`}>{c.unread_count}</span>}
                         </span>
-                        {(wait || stage || closed || c.ai?.needs_human || (!brandId && c.brand_id)) && (
+                        {(wait || stage || closed || (!brandId && c.brand_id)) && (
                           <span className="wib-row-tags">
-                            {c.ai?.needs_human && <Pill tone="danger" title={c.ai.summary || undefined}>Needs you</Pill>}
                             {wait && <Pill tone={wait.tone}>{wait.text}</Pill>}
                             {stage && <Pill tone={stage.tone} title={c.latest_order.order_number}>{stage.label}</Pill>}
                             {closed && <Pill tone="muted">Window closed</Pill>}
@@ -1178,7 +1222,6 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
               )}
             </header>
 
-            {!convPending && !msgLoading && !msgError && <AiChatBar convId={activeConv.id} refreshKey={messages.length ? messages[messages.length - 1].id : 0} />}
 
             <div className="wib-msgs" ref={messagesBoxRef} onScroll={onMessagesScroll}>
               {!msgLoading && hasMoreMsgs && (loadingOlder ? (
@@ -1215,15 +1258,14 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
                               )}
                               <MsgContent msg={m} brandId={activeConv.brand_id || brandId} />
                               <div className="wib-meta">
-                                {m.automation_key === 'ai_chat' && <span className="wib-ai-tag" title="Written and sent by the AI auto chat">AI</span>}
                                 {msgTime(m.sent_at || m.createdAt)}
                                 {out && (
                                   m.status === 'sending' ? <HugeiconsIcon icon={Clock01Icon} size={11} strokeWidth={2} aria-label="Sending" />
-                                    : m.status === 'failed' ? (
+                                    : m.status === 'failed' && ['text', 'image', 'video', 'audio', 'document'].includes(m.type) ? (
                                       <button type="button" className="wib-retry" onClick={() => retryReply(m)} title="Not sent — tap to send again">
                                         Not sent · Retry
                                       </button>
-                                    )
+                                    ) : m.status === 'failed' ? <span title={m.error_reason}>Not sent</span>
                                       : <span className={`wib-ticks${m.status === 'read' ? ' is-read' : ''}`} aria-label={m.status || 'sent'}>
                                         {m.status === 'read' || m.status === 'delivered' ? '✓✓' : '✓'}
                                       </span>

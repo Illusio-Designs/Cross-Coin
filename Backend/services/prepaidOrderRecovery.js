@@ -6,6 +6,8 @@ const { getSharedPayment } = require('./sharedRazorpayPayments.js');
 
 const retryMinutes = [2, 5, 15, 30, 60, 180];
 const message = (text, status = 409, retryable = false) => Object.assign(new Error(text), { status, retryable });
+let recentOrders;
+let recentOrdersUntil = 0;
 
 function referencesOf(order) {
   const entries = Array.isArray(order.payments) ? order.payments.filter(Boolean) : [];
@@ -20,7 +22,31 @@ function referencesOf(order) {
   };
 }
 
-async function discoverCheckout(payment, hint) {
+async function recentShiprocketOrders() {
+  if (Date.now() < recentOrdersUntil) return recentOrders;
+  const checkout = require('./customCheckoutService.js');
+  recentOrdersUntil = Date.now() + 60000;
+  recentOrders = (async () => {
+    const brands = await store.enabledBrands();
+    const results = await Promise.allSettled(brands.map(async (brand) => {
+      if (!await checkout.isConfigured(brand.id)) return [];
+      const found = [];
+      for (let page = 0; page < 2; page++) {
+        const response = await checkout.listCheckoutOrders(brand.id, { page, limit: 100 });
+        const data = response?.result ?? response?.data ?? response;
+        const orders = Array.isArray(data) ? data : data?.orders ?? data?.data?.orders ?? data?.data;
+        if (!Array.isArray(orders) || response?.success === false) throw new Error('Shiprocket returned an invalid order list.');
+        found.push(...orders.filter(Boolean).map((order) => ({ brandId: brand.id, order })));
+        if (orders.length < 100) break;
+      }
+      return found;
+    }));
+    return results.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
+  })();
+  return recentOrders;
+}
+
+async function discoverCheckout(payment, hint, searchRecent) {
   const { fetchProviderOrder } = require('../controller/customCheckoutController.js');
   const checkout = require('./customCheckoutService.js');
   const candidates = new Map();
@@ -74,12 +100,21 @@ async function discoverCheckout(payment, hint) {
         if (gateway?.id === payment.order_id) ref = fromNotes(gateway.notes);
       } catch (error) {
         logger.warn(`[prepaid-recovery] Razorpay order metadata unavailable for ${payment.order_id}: ${error.message}`);
-        if (!candidates.size) throw message('Razorpay confirmed the payment, but its order details could not be loaded. Retry or enter the Shiprocket checkout reference.', 502, true);
+        if (!candidates.size && !searchRecent) throw message('Razorpay confirmed the payment, but its order details could not be loaded. Retry or enter the Shiprocket checkout reference.', 502, true);
       }
     }
     if (ref) {
       const brands = await store.enabledBrands();
       brands.forEach((brand) => add(brand.id, ref));
+    }
+    await checkCandidates();
+  }
+  if (!matches.size && searchRecent) {
+    for (const { brandId, order } of await recentShiprocketOrders()) {
+      const refs = referencesOf(order);
+      if (refs.paymentId === payment.id || (payment.order_id && refs.gatewayOrderId === payment.order_id)) {
+        add(brandId, String(order.platform_order_id || order.order_id || '').trim());
+      }
     }
     await checkCandidates();
   }
@@ -116,7 +151,7 @@ async function verifyPayment(paymentId, { date, sourceAt } = {}) {
   return truth;
 }
 
-async function resolvePayment(payment, hint) {
+async function resolvePayment(payment, hint, searchRecent) {
   const { findRazorpayOrderMatches } = require('./razorpayOrderMatching.js');
   const match = (await findRazorpayOrderMatches([payment])).get(payment.id);
   if (match.issue) throw message(match.issue);
@@ -126,7 +161,7 @@ async function resolvePayment(payment, hint) {
   if (match.pending || (payment.order_id && await require('./stockReservationService.js').getReservationByRazorpayOrder(payment.order_id))) {
     throw message('This payment belongs to a saved native checkout. Review it in payment reconciliation.');
   }
-  const candidate = await discoverCheckout(payment, hint);
+  const candidate = await discoverCheckout(payment, hint, searchRecent);
   requireOriginalCheckout(candidate.details);
   const checkout = require('./customCheckoutService.js');
   const stamp = checkout.parseAttrs(candidate.details.cart_data?.custom_attributes).store ||
@@ -142,7 +177,7 @@ async function resolvePayment(payment, hint) {
   return { candidate: { ...candidate, orderBrandId } };
 }
 
-async function recover(row, { hint, actorId = null, verified } = {}) {
+async function recover(row, { hint, actorId = null, verified, searchRecent = false } = {}) {
   let state;
   let reason = null;
   let checkoutRef = hint?.ref || row.checkout_ref || null;
@@ -154,7 +189,7 @@ async function recover(row, { hint, actorId = null, verified } = {}) {
     if (Number(payment.amount) !== Number(row.amount_paise) || (row.gateway_order_id && row.gateway_order_id !== payment.order_id)) {
       throw message('The captured amount or gateway order differs from the recorded payment.');
     }
-    const { existing, candidate } = await resolvePayment(payment, hint || (checkoutRef && brandId ? { ref: checkoutRef, brandId } : null));
+    const { existing, candidate } = await resolvePayment(payment, hint || (checkoutRef && brandId ? { ref: checkoutRef, brandId } : null), searchRecent);
     if (existing) {
       order = existing;
       state = row.state === 'recovered' && Number(row.order_id) === Number(existing.id) ? 'recovered' : 'matched';
@@ -218,10 +253,32 @@ async function handleCapture(payment) {
 }
 
 async function resumeCaptureForCheckout(brandId, ref, details, references) {
-  const paymentId = await store.findPendingCapture(references);
+  let paymentId = await store.findPendingCapture(references);
+  let verified;
+  if (!paymentId && (references.paymentId || references.gatewayOrderId)) {
+    try {
+      if (references.paymentId) {
+        verified = await verifyPayment(references.paymentId);
+      } else {
+        const razorpay = await require('./razorpayService.js').getInstance();
+        const { items } = await razorpay.orders.fetchPayments(references.gatewayOrderId);
+        // A pending Shiprocket checkout may have only the gateway order ID.
+        // Use Razorpay's own records when the capture webhook has not arrived.
+        const captures = (Array.isArray(items) ? items : []).filter((payment) =>
+          payment?.order_id === references.gatewayOrderId && store.isCapture(payment));
+        if (captures.length !== 1) return;
+        [verified] = captures;
+      }
+      verifyShiprocketRecovery(details, ref, verified);
+      await store.queueCaptures([verified]);
+      paymentId = await store.findPendingCapture({ ...references, paymentId: verified.id });
+    } catch (error) {
+      logger.warn(`[prepaid-recovery] Capture not ready for checkout ${ref}: ${error.message}`);
+    }
+  }
   if (!paymentId) return;
   const row = await claimPayment(paymentId, { liveOnly: true });
-  if (row) return recover(row, { hint: { ref, brandId, details } });
+  if (row) return recover(row, { hint: { ref, brandId, details }, verified });
   return { state: 'pending' };
 }
 
@@ -240,25 +297,24 @@ async function manual(paymentId, { hint, actorId, verifyOnly = false, date } = {
 }
 
 async function refreshInbox() {
-  const [entry] = await store.rows(`SELECT brand_id, checkout_ref, attempts FROM prepaid_checkout_inbox
+  const entries = await store.rows(`SELECT brand_id, checkout_ref, attempts FROM prepaid_checkout_inbox
     WHERE resolved = FALSE AND next_at <= UTC_TIMESTAMP() AND attempts < 7
-    ORDER BY next_at LIMIT 1`);
-  if (!entry) return;
-  const { fetchProviderOrder } = require('../controller/customCheckoutController.js');
-  const svc = require('./customCheckoutService.js');
-  try {
-    const details = await fetchProviderOrder(entry.brand_id, entry.checkout_ref);
-    if (String(details.platform_order_id || details.order_id || '') === entry.checkout_ref) {
-      const refs = referencesOf(details);
-      await store.rememberCheckout(entry.brand_id, entry.checkout_ref, refs,
-        svc.isCodOrder(details) || !!(refs.paymentId || refs.gatewayOrderId));
+    ORDER BY next_at, brand_id, checkout_ref LIMIT 8`);
+  const { verifyAndIngest } = require('../controller/customCheckoutController.js');
+  await Promise.all(entries.map(async (entry) => {
+    try {
+      const result = await verifyAndIngest(entry.brand_id, entry.checkout_ref);
+      if (result?.order_number) {
+        await store.rememberCheckout(entry.brand_id, entry.checkout_ref, {}, true);
+        return;
+      }
+    } catch (error) {
+      logger.warn(`[prepaid-recovery] checkout details unavailable for ${entry.checkout_ref}: ${error.message}`);
     }
-  } catch (error) {
-    logger.warn(`[prepaid-recovery] checkout details unavailable for ${entry.checkout_ref}: ${error.message}`);
-  }
-  const delay = retryMinutes[Math.min(Number(entry.attempts), retryMinutes.length - 1)];
-  await store.query(`UPDATE prepaid_checkout_inbox SET attempts = attempts + 1,
-    next_at = TIMESTAMPADD(MINUTE, ${delay}, UTC_TIMESTAMP()) WHERE brand_id = :brand_id AND checkout_ref = :checkout_ref`, entry);
+    const delay = retryMinutes[Math.min(Number(entry.attempts), retryMinutes.length - 1)];
+    await store.query(`UPDATE prepaid_checkout_inbox SET attempts = attempts + 1,
+      next_at = TIMESTAMPADD(MINUTE, ${delay}, UTC_TIMESTAMP()) WHERE brand_id = :brand_id AND checkout_ref = :checkout_ref AND resolved = FALSE`, entry);
+  }));
 }
 
 async function ensureSchedule() {
@@ -310,10 +366,18 @@ async function run() {
       } catch (error) { errors.push(`Recent Razorpay scan: ${error.message}`); }
     }
     try { await refreshInbox(); } catch (error) { errors.push(`Checkout inbox: ${error.message}`); }
-    const row = await claimPayment();
-    const result = row ? await recover(row) : null;
+    const due = [];
+    for (let index = 0; index < 8; index += 1) {
+      const row = await claimPayment();
+      if (!row) break;
+      due.push(row);
+    }
+    const recovered = await Promise.allSettled(due.map((row) => recover(row, { searchRecent: true })));
+    for (const result of recovered) {
+      if (result.status === 'rejected') errors.push(`Recovery: ${result.reason.message}`);
+    }
     return { status: errors.length ? 'partial' : 'ok',
-      summary: result ? `${row.payment_id}: ${result.state}` : 'No payment recovery due',
+      summary: recovered.length ? recovered.map((result) => result.value?.state || 'failed').join(' · ') : 'No payment recovery due',
       error: errors.join('\n') || null };
   } finally {
     await store.query('UPDATE prepaid_recovery_schedule SET lease = NULL, lease_until = NULL WHERE id = 1 AND lease = :lease', { lease });

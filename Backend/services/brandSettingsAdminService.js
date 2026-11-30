@@ -78,7 +78,7 @@ const FIELDS = [
   F('COD_MIN_ADDRESS_QUALITY', 'payments', 'Lowest address score allowed for COD (0–100)', { type: 'number', min: 0, max: 100, default: '60', category: 'payment', group: 'Checkout rules', hint: '0 = never block COD for a messy address.' }),
   F('FREE_SHIPPING_THRESHOLD', 'shipping', 'Free delivery over (₹)', { type: 'number', min: 0, max: 1000000, default: '0', category: 'shipping', group: 'Delivery rules', hint: '0 = off. Same value as on Shipping & courier.' }),
   // Shiprocket Checkout — per store (each brand has its own Shiprocket keys).
-  F('SHIPROCKET_CHECKOUT_ENABLED', 'payments', 'Use Shiprocket Checkout on the store', { brandOnly: true, type: 'toggle', default: 'false', category: 'payment', group: 'Shiprocket Checkout', hint: 'On = “Proceed to checkout” opens Shiprocket Checkout (needs both keys below). Off = the store’s own checkout.' }),
+  F('SHIPROCKET_CHECKOUT_ENABLED', 'payments', 'Enable Shiprocket for additional stores', { brandOnly: true, type: 'toggle', default: 'false', category: 'payment', group: 'Shiprocket Checkout', hint: 'Crosscoin, Morbix, Soxbae, Velmique, Gripzus, Knitwink and Velquira use Shiprocket Checkout whenever both keys are configured.' }),
   F('CUSTOM_CHECKOUT_API_KEY', 'payments', 'Shiprocket Checkout API key', { brandOnly: true, type: 'secret', category: 'payment', group: 'Shiprocket Checkout' }),
   F('CUSTOM_CHECKOUT_HMAC_SECRET', 'payments', 'Shiprocket Checkout API secret', { brandOnly: true, type: 'secret', category: 'payment', group: 'Shiprocket Checkout' }),
 
@@ -129,7 +129,7 @@ const GUIDES = {
   PREPAID_INSTANT_DISCOUNT: 'Your own rule: the ₹ off shoppers get for paying online instead of cash on delivery.',
   COD_MIN_ADDRESS_QUALITY: 'Your own rule: addresses scoring below this (incomplete or messy) can’t use cash on delivery. 0 turns it off.',
   FREE_SHIPPING_THRESHOLD: 'Your own rule: orders above this amount ship free. 0 turns it off.',
-  SHIPROCKET_CHECKOUT_ENABLED: 'Turn on once both keys are saved and Shiprocket shows this store’s products. The keys alone already let Shiprocket read the catalog and send orders.',
+  SHIPROCKET_CHECKOUT_ENABLED: 'Optional for additional stores. Crosscoin, Morbix, Soxbae, Velmique, Gripzus, Knitwink and Velquira use their Shiprocket keys automatically.',
   CUSTOM_CHECKOUT_API_KEY: 'Shiprocket Checkout → Settings → API keys for this store. Shiprocket must send it as X-Api-Key on every call to our catalog URLs and order webhook.',
   CUSTOM_CHECKOUT_HMAC_SECRET: 'Shiprocket Checkout → Settings → API keys (the secret shown with the key). Shiprocket sends it as X-Api-Secret, or signs each call with it (X-Api-HMAC-SHA256).',
   FB_PIXEL_ID: 'Meta Events Manager → Data sources → your pixel (dataset): the 15–16 digit ID under its name.',

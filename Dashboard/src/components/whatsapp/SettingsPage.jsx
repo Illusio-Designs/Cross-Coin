@@ -4,7 +4,6 @@ import { RefreshIcon, Cancel01Icon } from '@hugeicons/core-free-icons';
 import { adminApi } from '../../services';
 import { Switch, Skeleton, SkeletonForm, SkeletonList } from '../ui';
 import Dropdown from '../ui/Dropdown';
-import AiChatSettings from './AiChatSettings';
 import { showSuccess, showError } from '../../utils/toastNotification';
 
 /* ──────────────────────────────────────────────────────────────
@@ -109,7 +108,7 @@ function healthTiles(h) {
   const expMs = exp && !Number.isNaN(exp.getTime()) ? exp.getTime() - Date.now() : null;
   const expDays = expMs === null ? null : expMs < 0 ? -1 : Math.floor(expMs / 86400000);
   let tok;
-  if (expDays === null) tok = h.error ? { value: 'Unknown', tone: 'muted', note: 'Couldn’t check right now' } : { value: 'Never expires', tone: 'success', note: 'Permanent access key' };
+  if (expDays === null) tok = h.token_never_expires === true ? { value: 'Never expires', tone: 'success', note: 'Permanent access key' } : { value: 'Unknown', tone: 'muted', note: 'Expiry could not be verified' };
   else if (expDays < 0) tok = { value: 'Expired', tone: 'danger', note: 'Messages can’t send — renew in Meta Business settings' };
   else tok = { value: expDays === 0 ? 'Expires today' : `Expires in ${expDays} ${expDays === 1 ? 'day' : 'days'}`, tone: expDays < 14 ? 'warn' : 'success', note: 'Renew in Meta Business settings' };
   tiles.push({ label: 'Access key', ...tok });
@@ -353,7 +352,6 @@ export default function SettingsPage({ brandId = '', brands = [], isAdmin = fals
         </>
       )}
 
-      <AiChatSettings awayHours={saved?.away?.enabled ? { start: niceTime(saved.away.start), end: niceTime(saved.away.end) } : null} />
 
       <div className="wpb-two wpb-two--top">
         <div className="wpb-col wpb-stack">

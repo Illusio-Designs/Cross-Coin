@@ -29,7 +29,8 @@ const STAGE_SQL = `
     WHEN o.status IN ('undelivered','exception') THEN 'problems'
     WHEN o.status = 'delivered' THEN 'delivered'
     WHEN o.status IN ('return_initiated','returned_rto') AND rt.order_id IS NOT NULL THEN 'returned'
-    WHEN o.status IN ('rto','rto delivered','returned_rto') THEN 'rto'
+    WHEN o.status = 'rto' THEN 'rto_in_transit'
+    WHEN o.status IN ('rto delivered','returned_rto') THEN 'rto'
     ELSE 'other'
   END`;
 
@@ -37,7 +38,7 @@ const STAGE_SQL = `
 const JOINS = `
   LEFT JOIN (SELECT DISTINCT order_id FROM returns) rt ON rt.order_id = o.id
   LEFT JOIN (
-    SELECT order_id, SUM(-amount_paid) / 100 AS amt FROM payments WHERE amount_paid < 0 AND status <> 'failed' GROUP BY order_id
+    SELECT order_id, SUM(-amount_paid) / 100 AS amt FROM payments WHERE amount_paid < 0 AND status = 'refunded' GROUP BY order_id
   ) gref ON gref.order_id = o.id
   LEFT JOIN (
     SELECT order_id, SUM(refund_amount) AS amt FROM returns WHERE status = 'refunded' AND is_cod = 1 GROUP BY order_id
@@ -124,7 +125,7 @@ function summarize(rows) {
     switch (r.stage) {
       case 'cancelled': s.cancelled += n; s.cancelledValue += v; break;
       case 'to_confirm': s.toConfirm += n; s.inPipeline += n; s.pipelineValue += v; break;
-      case 'to_ship': case 'in_transit': s.inPipeline += n; s.pipelineValue += v; break;
+      case 'to_ship': case 'in_transit': case 'rto_in_transit': s.inPipeline += n; s.pipelineValue += v; break;
       case 'problems': s.problems += n; s.inPipeline += n; s.pipelineValue += v; break;
       case 'delivered': case 'returned':
         s.delivered += n; s.deliveredValue += v; s.refunds += ref;

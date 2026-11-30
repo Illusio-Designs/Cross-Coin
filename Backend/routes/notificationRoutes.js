@@ -39,7 +39,7 @@ router.get('/poll', authenticate, isStaff, async (req, res) => {
       const [newOrders, newMessages] = await Promise.all([
         Order.findAll({
           where: { createdAt: { [Op.gt]: since } },
-          attributes: ['id', 'order_number', 'final_amount', 'payment_type', 'createdAt'],
+          attributes: ['id', 'brand_id', 'order_number', 'final_amount', 'payment_type', 'createdAt'],
           order: [['createdAt', 'DESC']],
           limit: 20,
         }),

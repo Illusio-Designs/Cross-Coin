@@ -1,3 +1,4 @@
+const { INVENTORY_HOLD_NOTE, deductOrderStock } = require('../utils/orderInventory.js');
 const { assertCatalogPushAccepted } = require('../utils/checkoutCatalog.js');
 /**
  * Custom Checkout catalog service (Shiprocket-Checkout-compatible).
@@ -16,6 +17,7 @@ const { assertCatalogPushAccepted } = require('../utils/checkoutCatalog.js');
  */
 const { validOverride, createBrandPriceResolver } = require('../utils/brandPrice.js');
 const { PACK_QUOTE_ATTRIBUTE, signPackQuote, readPackQuote } = require('../utils/shiprocketPackPricing.js');
+const PRICE_QUOTE_ATTRIBUTE = 'cc_checkout_quote';
 const crypto = require('crypto');
 const { phoneHash } = require('../utils/encryption.js');
 const axios = require('axios');
@@ -98,7 +100,7 @@ function mapProduct(p, { vendor = '' } = {}) {
       created_at: iso(v.createdAt),
       updated_at: iso(v.updatedAt),
       taxable: true,
-      quantity: Number(v.stock) || 0,
+      quantity: Math.max(0, Number(v.stock) || 0),
       grams: 0,
       weight: 0,
       weight_unit: 'kg',
@@ -215,13 +217,11 @@ async function productBody(productId, brandId) {
 // each product once under the acknowledgement-aware catalog contract.
 const hashOf = (body) => crypto.createHash('sha1').update(`catalog-ack-v2:${body}`).digest('hex');
 // What a checkout depends on: title, status, and per variant its price,
-// compare-at price and whether it is in stock. Stock counts and edit times
-// change with every sale; they are refreshed in the background, never on the
-// shopper's tap.
+// compare-at price and the exact stock available for each variant.
 function checkoutKeyOf(body) {
   try {
     const p = JSON.parse(body);
-    return hashOf(JSON.stringify([p.title, p.status, (p.variants || []).map((v) => [v.id, v.price, v.compare_at_price, Number(v.quantity) > 0])]));
+    return hashOf(JSON.stringify([p.title, p.status, (p.variants || []).map((v) => [v.id, v.price, v.compare_at_price, v.quantity])]));
   } catch { return hashOf(body); }
 }
 // What Shiprocket last accepted, per brand:product — { full, key } hashes.
@@ -302,32 +302,52 @@ async function pushProduct(productId, brandId = 1) {
 // before a checkout opens (it prices each pair from its own catalog, and the
 // order is rejected later if its prices differ from ours). Reading our copy is
 // a quick database read; the shopper's tap waits for the slow call to
-// Shiprocket only when what the checkout depends on changed (a price, a
-// variant going out of stock) or the product was never pushed. A change in
-// stock count alone is pushed in the background.
-async function ensureProductsPushed(brandId, variantIds) {
+// Shiprocket only when the checkout price or inventory changed, or when the
+// product was never pushed.
+async function ensureProductsPushed(brandId, items) {
   await loadPushed(brandId);
-  const requested = [...new Set(variantIds.map(Number))];
+  const quantities = new Map();
+  for (const item of items) {
+    const id = Number(item.variant_id);
+    quantities.set(id, (quantities.get(id) || 0) + Number(item.quantity));
+  }
+  const requested = [...quantities.keys()];
   if (!requested.length || requested.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
     const error = new Error('Invalid product options for checkout'); error.status = 400; throw error;
   }
-  const vars = await ProductVariation.findAll({ where: { id: requested }, attributes: ['id', 'productId'] });
+  const vars = await ProductVariation.findAll({ where: { id: requested, status: 'active' }, attributes: ['id', 'productId', 'stock'] });
   if (vars.length !== requested.length) {
     const error = new Error('Some product options are no longer available'); error.status = 409; throw error;
+  }
+  if (vars.some((variant) => Number(variant.stock) < quantities.get(Number(variant.id)))) {
+    throw Object.assign(new Error('One or more items are out of stock in the requested quantity. Update your cart and try again.'), {
+      status: 409, code: 'CHECKOUT_OUT_OF_STOCK',
+    });
   }
   const ids = [...new Set(vars.map((v) => v.productId))];
   const results = await Promise.all(ids.map(async (pid) => {
     const body = await productBody(pid, brandId);
+    const variants = body ? JSON.parse(body).variants : [];
+    const lines = variants.filter((variant) => quantities.has(Number(variant.id))).map((variant) => ({
+      variant_id: variant.id, quantity: quantities.get(Number(variant.id)), catalog_data: { price: Number(variant.price) },
+    }));
+    if (lines.length !== vars.filter((variant) => variant.productId === pid).length) {
+      throw Object.assign(new Error('Some product options are no longer available on this store.'), { status: 409, code: 'CHECKOUT_INVALID_ITEMS' });
+    }
+    if (variants.some((variant) => quantities.has(Number(variant.id)) && Number(variant.quantity) < quantities.get(Number(variant.id)))) {
+      throw Object.assign(new Error('One or more items are out of stock in the requested quantity.'), { status: 409, code: 'CHECKOUT_OUT_OF_STOCK' });
+    }
     const last = pushedHash.get(`${brandId}:${pid}`);
-    if (body && last && last.full === hashOf(body)) return { productId: pid, pushed: 'unchanged' };
+    if (body && last && last.full === hashOf(body)) return { productId: pid, pushed: 'unchanged', quoteLines: lines };
     if (body && last && last.key === checkoutKeyOf(body)) {
       pushProduct(pid, brandId).catch(() => {}); // stock / edit time only: refresh in the background
-      return { productId: pid, pushed: 'background' };
+      return { productId: pid, pushed: 'background', quoteLines: lines };
     }
-    return { productId: pid, ...(await pushProduct(pid, brandId)) };
+    return { productId: pid, ...(await pushProduct(pid, brandId)), quoteLines: lines };
   }));
   if (results.some((r) => r.pushed !== 'unchanged' && r.pushed !== 'background')) {
-    noteProviderCall(brandId, { ok: results.every((r) => r.pushed), push: true, method: 'PUSH', path: 'product push', results });
+    noteProviderCall(brandId, { ok: results.every((r) => r.pushed), push: true, method: 'PUSH', path: 'product push',
+      results: results.map(({ quoteLines, ...result }) => result) });
   }
   return results;
 }
@@ -395,13 +415,16 @@ async function pushCollection(categoryId, brandId = 1) {
 // Create a checkout access token for the shopper's cart. The storefront calls
 // our endpoint (the HMAC secret never reaches the browser); we sign and
 // forward to the provider and hand its response back.
-async function createCheckoutToken(brandId, cartData, redirectUrl, { pack = false } = {}) {
+async function createCheckoutToken(brandId, cartData, redirectUrl, { pack = false, quoteLines = [] } = {}) {
   const cfg = await getPushConfig(brandId);
   if (!cfg) { const e = new Error('Custom checkout is not configured for this store'); e.status = 400; throw e; }
   const payload = {
-    cart_data: pack ? {
+    cart_data: pack || quoteLines.length ? {
       ...cartData,
-      custom_attributes: { ...cartData.custom_attributes, [PACK_QUOTE_ATTRIBUTE]: signPackQuote(cartData.items, brandId, cfg.secret) },
+      custom_attributes: {
+        ...cartData.custom_attributes,
+        [pack ? PACK_QUOTE_ATTRIBUTE : PRICE_QUOTE_ATTRIBUTE]: signPackQuote(pack ? cartData.items : quoteLines, brandId, cfg.secret),
+      },
     } : cartData,
     redirect_url: redirectUrl,
     timestamp: new Date().toISOString(),
@@ -452,7 +475,7 @@ async function refundReports(brandId, payload = {}) {
 async function pushProductAllBrands(productId) {
   try {
     const p = await Product.findByPk(productId, { include: [{ model: Brand, as: 'Brands', attributes: ['id'], through: { attributes: [] } }] });
-    (p?.Brands || []).forEach((b) => { pushProduct(productId, b.id); });
+    await Promise.all((p?.Brands || []).map((brand) => pushProduct(productId, brand.id)));
   } catch (e) { logger.warn('[custom-checkout] pushProductAllBrands: ' + e.message); }
 }
 async function pushCollectionAllBrands(categoryId) {
@@ -542,8 +565,9 @@ async function purchasePayload(brandId, orderNumber) {
 // it shows in the Dashboard like any other order. Idempotent by
 // platform_order_id via the orders.idempotency_key column.
 async function readOrderPackQuote(brandId, order) {
-  const raw = parseAttrs(order.cart_data?.custom_attributes)[PACK_QUOTE_ATTRIBUTE]
-    ?? parseAttrs(order.custom_attributes)[PACK_QUOTE_ATTRIBUTE];
+  const cart = parseAttrs(order.cart_data?.custom_attributes);
+  const attrs = parseAttrs(order.custom_attributes);
+  const raw = cart[PACK_QUOTE_ATTRIBUTE] ?? attrs[PACK_QUOTE_ATTRIBUTE] ?? cart[PRICE_QUOTE_ATTRIBUTE] ?? attrs[PRICE_QUOTE_ATTRIBUTE];
   if (raw == null) return null;
   const cfg = await getPushConfig(brandId);
   if (!cfg) throw Object.assign(new Error('Could not verify the pack quote for this store.'), { status: 422 });
@@ -720,6 +744,10 @@ async function ingestCheckoutOrder(brandId, p, verifiedRazorpayPayment, { recove
     if (discount > subtotal) { const e = new Error(`Discount larger than the order for ${platformId}`); e.status = 422; throw e; }
     const finalAmount = expected;
 
+    // Checkouts may already be paid before inventory reaches this transaction.
+    // Keep the genuine order and hold it for staff when stock has run out.
+    const stockShortage = await deductOrderStock(lines, ProductVariation, t);
+
     const order = await Order.create({
       order_number: await generateUniqueOrderNumber(t, brandId),
       user_id: null,
@@ -733,9 +761,9 @@ async function ingestCheckoutOrder(brandId, p, verifiedRazorpayPayment, { recove
       payment_status: paid ? 'paid' : (isCod ? 'pending' : 'pending'),
       // COD waits for the customer's WhatsApp address confirmation, like a
       // COD order from our own checkout; prepaid is confirmed straight away.
-      status: isCod ? 'awaiting_confirmation' : 'confirmed',
+      status: stockShortage ? 'exception' : isCod ? 'awaiting_confirmation' : 'confirmed',
       ...(isCod ? { cod_address_confirmed: false } : {}),
-      notes: `Custom checkout order ${platformId}${p.fastrr_order_id ? ` / fastrr ${p.fastrr_order_id}` : ''}${(p.coupon_codes || []).length ? ` / coupon ${(p.coupon_codes || []).join(',')}` : ''}${Number.isFinite(checkoutCreated) ? ` / original checkout ${new Date(checkoutCreated).toISOString()}` : ''}`,
+      notes: `Custom checkout order ${platformId}${p.fastrr_order_id ? ` / fastrr ${p.fastrr_order_id}` : ''}${(p.coupon_codes || []).length ? ` / coupon ${(p.coupon_codes || []).join(',')}` : ''}${Number.isFinite(checkoutCreated) ? ` / original checkout ${new Date(checkoutCreated).toISOString()}` : ''}${stockShortage ? ` / ${INVENTORY_HOLD_NOTE}` : ''}`,
       shipping_address_id: address.id,
       brand_id: brandId,
       idempotency_key: idemKey,
@@ -743,10 +771,6 @@ async function ingestCheckoutOrder(brandId, p, verifiedRazorpayPayment, { recove
     }, { transaction: t });
 
     await OrderItem.bulkCreate(lines.map((l) => ({ ...l, order_id: order.id })), { transaction: t });
-
-    for (const l of lines) {
-      await ProductVariation.decrement('stock', { by: l.quantity, where: { id: l.variation_id }, transaction: t });
-    }
 
     // Save the payment ledger in the same transaction as the order and stock.
     // A ledger failure must be retried, not silently produce a partial order.
@@ -757,7 +781,7 @@ async function ingestCheckoutOrder(brandId, p, verifiedRazorpayPayment, { recove
       payment_type: isCod ? 'cod' : 'razorpay',
       transaction_id: providerTransactionId,
       ...references,
-      amount_paid: recovery ? Number(verifiedRazorpayPayment.amount) : toSmallestUnit(Number(pay.amount_received ?? pay.amount ?? finalAmount), 'INR'),
+      amount_paid: recovery ? Number(verifiedRazorpayPayment.amount) : toSmallestUnit(finalAmount, 'INR'),
       status: paid ? 'successful' : 'pending',
       // Gateway marks the refund route: these payments refund via the
       // checkout provider's refund API, never our own Razorpay keys.
@@ -772,7 +796,6 @@ async function ingestCheckoutOrder(brandId, p, verifiedRazorpayPayment, { recove
       brand_id: brandId, order_number: order.order_number,
       total_amount: finalAmount, final_amount: finalAmount, currency: 'INR',
       email: p.email || ship.email || null, phone: phone || null,
-      external_id: await customerIdFor(brandId, p.email || ship.email || null),
       first_name: firstName || null, last_name: lastName || null,
       zip_code: String(ship.pincode || '') || null, city: ship.city || null, state: ship.state || null, country: 'in',
       items: lines.map((l) => ({ product_id: l.product_id, quantity: l.quantity, price: l.price, name: '' })),
@@ -780,7 +803,8 @@ async function ingestCheckoutOrder(brandId, p, verifiedRazorpayPayment, { recove
       // custom_attributes when it asked for the checkout token.
       ...trackingFromAttributes(p),
     };
-    return { created: true, order_number: order.order_number, order_id: order.id, _order: order, _track: track };
+    return { created: true, order_number: order.order_number, order_id: order.id, _order: order, _track: track,
+      _affectedProducts: [...new Set(lines.map((line) => line.product_id))] };
   }).then((result) => {
     // After commit: fire the same lifecycle events a native order gets — a
     // prepaid order is confirmed now (WhatsApp confirmation, abandoned-cart
@@ -790,8 +814,22 @@ async function ingestCheckoutOrder(brandId, p, verifiedRazorpayPayment, { recove
       const orderEmitter = require('./orderEvents.js');
       const o = result._order;
       const track = result._track;
+      const resultProducts = result._affectedProducts;
+      setImmediate(async () => {
+        const cache = require('./cacheManager.js');
+        await Promise.allSettled([
+          cache.invalidate('products:*'), cache.invalidate('product:*'),
+          ...resultProducts.map((id) => pushProductAllBrands(id)),
+        ]);
+      });
       setImmediate(async () => {
         try { orderEmitter.emit('order.created', o); } catch (e) { logger.warn('[custom-checkout] order.created emit failed: ' + e.message); }
+        if (o.status === 'exception') {
+          try { if (track.phone) await require('../controller/abandonedCartController.js').markRecovered(brandId, track.phone); } catch (error) {
+            logger.warn('[custom-checkout] cart recovery could not be closed: ' + error.message);
+          }
+          return;
+        }
         if (o.payment_type !== 'cod') {
           try { orderEmitter.emit('order.confirmed', o); } catch (e) { logger.warn('[custom-checkout] order.confirmed emit failed: ' + e.message); }
           return;
@@ -819,6 +857,7 @@ async function ingestCheckoutOrder(brandId, p, verifiedRazorpayPayment, { recove
           try {
             const { sendFacebookEvent } = require('../integration/facebookPixel.js');
             const { sendGAEvent } = require('../integration/googleAnalytics.js');
+            track.external_id = await customerIdFor(brandId, track.email);
             await Promise.allSettled([
               Promise.resolve().then(() => sendFacebookEvent('Purchase', track)),
               Promise.resolve().then(() => sendGAEvent('purchase', track)),
@@ -831,6 +870,7 @@ async function ingestCheckoutOrder(brandId, p, verifiedRazorpayPayment, { recove
       }
       delete result._order;
       delete result._track;
+      delete result._affectedProducts;
     }
     return result;
   }).catch(async (error) => {
@@ -869,7 +909,7 @@ function providerCallsFor(brandId) {
 module.exports = {
   noteProviderCall, providerCallsFor, ensureProductsPushed, warmCatalog, isCodOrder,
   mapProduct, mapProductStrict, mapCollection, productIncludes,
-  pushProduct, pushCollection, pushProductAllBrands, pushCollectionAllBrands,
+  pushProduct, pushCollection, pushProductAllBrands, pushCollectionAllBrands, PRICE_QUOTE_ATTRIBUTE,
   createCheckoutToken, fetchCheckoutOrder, listCheckoutOrders,
   initiateRefund, refundReports, ingestCheckoutOrder, purchasePayload, isConfigured, verifyRecoveryPrices,
   trackingFromAttributes, visitIdFor, customerIdFor, parseAttrs,

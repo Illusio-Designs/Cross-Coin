@@ -70,11 +70,14 @@ const normTemplate = (t) => {
   const comp = (type) => comps.find((c) => String(c.type).toUpperCase() === type) || null;
   const rawButtons = Array.isArray(t.buttons) ? t.buttons : (comp('BUTTONS')?.buttons || []);
   const header = t.header ?? comp('HEADER');
+  const language = t.language || 'en';
   return {
+    key: JSON.stringify([t.name, language]),
+    metaId: t.id || null,
     name: t.name,
     title: t.title || humanize(t.name),
     category: String(t.category || '').toLowerCase(),
-    language: t.language || 'en',
+    language,
     status: normStatus(t.status),
     body: t.body ?? comp('BODY')?.text ?? '',
     header: typeof header === 'string' ? header : (header?.format && header.format !== 'TEXT' ? `[${String(header.format).toLowerCase()}]` : (header?.text || '')),
@@ -388,11 +391,11 @@ export default function TemplatesPage({ brandId = '', brands = [], isAdmin = fal
   // Keep a valid selection: the picked one if still visible, else the first row.
   useEffect(() => {
     if (!visible.length) return;
-    if (!visible.some((t) => t.name === selected)) setSelected(visible[0].name);
+    if (!visible.some((t) => t.key === selected)) setSelected(visible[0].key);
   }, [visible, selected]);
   useEffect(() => { setConfirmDelete(false); }, [selected]);
 
-  const sel = (list || []).find((t) => t.name === selected) || null;
+  const sel = visible.find((t) => t.key === selected) || null;
   const missing = (list || []).filter((t) => t.status === 'missing');
 
   const pick = (name) => {
@@ -456,11 +459,13 @@ export default function TemplatesPage({ brandId = '', brands = [], isAdmin = fal
   const deleteOne = async (t) => {
     setBusy(true);
     try {
-      const res = await adminApi.delete(`${API}/templates/${encodeURIComponent(t.name)}`, { params: brandId ? { brandId } : {} });
+      const res = await adminApi.delete(`${API}/templates/${encodeURIComponent(t.name)}`, {
+        params: { ...(brandId ? { brandId } : {}), ...(t.metaId ? { templateId: t.metaId } : {}) },
+      });
       if (res.data && res.data.success === false) throw new Error(res.data.message || 'Could not delete');
       showSuccess('deleted', `“${t.title}” was deleted.`);
       setConfirmDelete(false);
-      setList((prev) => (prev || []).filter((x) => x.name !== t.name));
+      setList((prev) => (prev || []).filter((x) => t.metaId ? x.key !== t.key : x.name !== t.name));
       load({ force: true });
     } catch (e) {
       showError('deleteFailed', `Couldn't delete: ${errMsg(e, 'please try again')}`);
@@ -592,8 +597,8 @@ export default function TemplatesPage({ brandId = '', brands = [], isAdmin = fal
                 {visible.map((t) => {
                   const meta = STATUS[t.status];
                   return (
-                    <button key={t.name} type="button" className="wpa-trow" aria-current={selected === t.name ? 'true' : undefined}
-                      onClick={() => pick(t.name)}>
+                    <button key={t.key} type="button" className="wpa-trow" aria-current={selected === t.key ? 'true' : undefined}
+                      onClick={() => pick(t.key)}>
                       <span className="wpa-trow-main">
                         <span className="wpa-trow-title">{t.title}</span>
                         <span className="wpa-trow-meta">

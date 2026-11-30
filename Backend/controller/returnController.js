@@ -138,30 +138,57 @@ async function bookReversePickup(ret, order, brandId) {
   }
 }
 
+async function returnSelection(order, requested, transaction) {
+  const { OrderItem } = require('../model/orderItemModel.js');
+  const lines = await OrderItem.findAll({ where: { order_id: order.id }, order: [['id', 'ASC']], transaction });
+  if (requested == null) return { lines: lines.map((line) => ({ line, quantity: Number(line.quantity) })), amount: Number(order.final_amount) || 0 };
+  const invalid = () => Object.assign(new Error('Select valid order items and quantities for the return.'), { status: 400 });
+  if (!Array.isArray(requested) || !requested.length) throw invalid();
+  const quantities = new Map();
+  for (const item of requested) {
+    const lineId = item?.order_item_id ?? item?.orderItemId ?? item?.id;
+    const quantity = Number(item?.qty ?? item?.quantity);
+    const line = lines.find((entry) => Number(entry.id) === Number(lineId));
+    if (!line || !Number.isSafeInteger(quantity) || quantity <= 0) throw invalid();
+    const count = (quantities.get(line.id) || 0) + quantity;
+    if (count > Number(line.quantity)) throw invalid();
+    quantities.set(line.id, count);
+  }
+  const selected = lines.filter((line) => quantities.has(line.id)).map((line) => ({ line, quantity: quantities.get(line.id) }));
+  const lineValue = (line) => Math.max(0, Number(line.subtotal) || 0);
+  const total = lines.reduce((sum, line) => sum + lineValue(line), 0);
+  const selectedTotal = selected.reduce((sum, { line, quantity }) => sum + lineValue(line) * quantity / Number(line.quantity), 0);
+  const discountedTotal = Math.max(0, Number(order.final_amount) - (Number(order.shipping_fee) || 0));
+  const amount = total > 0 ? Math.round(100 * Math.min(selectedTotal, selectedTotal / total * discountedTotal)) / 100 : 0;
+  return { lines: selected, amount };
+}
+
 // Put the returned goods back into stock exactly once per order. The
 // rto_stock_restoration ledger is the idempotency guard (shared with RTO), so
 // a double click or a retried receipt never restocks twice. Returns units.
 async function restockReturn(ret, order, adminId) {
   const { sequelize } = require('../config/db.js');
-  const { OrderItem } = require('../model/orderItemModel.js');
   const { ProductVariation } = require('../model/productVariationModel.js');
   return sequelize.transaction(async (t) => {
+    await Order.findByPk(order.id, { transaction: t, lock: true });
     const [[done]] = await sequelize.query(
       'SELECT COUNT(*) AS n FROM rto_stock_restoration WHERE order_id = ?',
       { replacements: [order.id], transaction: t }
     );
     if (Number(done?.n) > 0) return 0;
-    const items = await OrderItem.findAll({ where: { order_id: order.id }, transaction: t });
+    const { lines } = await returnSelection(order, ret.items, t);
     let units = 0;
-    for (const item of items) {
+    for (const { line: item, quantity } of lines) {
+      const restored = Math.min(quantity, Number(item.stock_deducted_quantity ?? item.quantity));
+      if (!item.variation_id || restored <= 0) continue;
       let before = 0, after = 0;
       if (item.variation_id) {
         const v = await ProductVariation.findByPk(item.variation_id, { transaction: t, lock: t.LOCK.UPDATE });
         if (v) {
           before = Number(v.stock) || 0;
-          after = before + Number(item.quantity || 0);
+          after = before + restored;
           await v.update({ stock: after }, { transaction: t });
-          units += Number(item.quantity || 0);
+          units += restored;
         }
       }
       await sequelize.query(
@@ -169,7 +196,7 @@ async function restockReturn(ret, order, adminId) {
            (order_id, order_number, product_id, variation_id, quantity_restored, stock_before, stock_after, restored_by, notes)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         { replacements: [order.id, order.order_number, item.product_id, item.variation_id || null,
-            item.quantity, before, after, `admin:${adminId}`, `Restocked on receipt of return ${ret.return_number}`], transaction: t }
+            restored, before, after, `admin:${adminId}`, `Restocked on receipt of return ${ret.return_number}`], transaction: t }
       );
     }
     return units;
@@ -182,12 +209,12 @@ async function restockReturn(ret, order, adminId) {
 // Returns { ok, code?, message, refund? }.
 async function issueReturnRefund(ret, order, adminId, brandId) {
   const { Op } = require('sequelize');
-  const eligible = Number(ret.requested_amount) || Number(order.final_amount) || 0;
+  const { amount: eligible } = await returnSelection(order, ret.items);
   const { amount: refundAmount, paise: refundPaise } = resolveRefundAmount(ret.refund_amount, eligible);
 
   // Gateway payments are stored as 'successful' / 'completed' (no 'paid');
   // 'refund_pending' is a paid payment whose earlier refund failed (retry).
-  const payment = await Payment.findOne({ where: { order_id: order.id, status: { [Op.in]: ['successful', 'completed', 'refund_pending'] } }, order: [['createdAt', 'DESC']] });
+  const payment = await Payment.findOne({ where: { order_id: order.id, amount_paid: { [Op.gt]: 0 }, status: { [Op.in]: ['successful', 'completed', 'refund_pending', 'partial_refund'] } }, order: [['createdAt', 'DESC']] });
   const isGateway = payment && (
     String(payment.transaction_id || '').startsWith('pay_')
     || String(payment.payment_gateway || '').toLowerCase() === 'customcheckout'
@@ -203,16 +230,18 @@ async function issueReturnRefund(ret, order, adminId, brandId) {
       reason: `Return ${ret.return_number} (${ret.reason})`,
       adminId,
       brandId,
+      returnId: ret.id,
     });
-    await ret.update({ payment_id: payment.id, status: 'refunded', refunded_at: new Date() });
-    await closeReturnedOrder(order, adminId, ret);
+    if (result.refund.completed === false) {
+      return { ok: true, message: 'Refund requested. Awaiting payment provider confirmation.', refund: result.refund };
+    }
     return { ok: true, message: `Refund of ₹${refundAmount} issued to the original payment method.`, refund: result && result.refund };
   }
 
   if (!ret.payout_proof) {
     return { ok: false, code: 'PROOF_REQUIRED', message: 'Upload the payout proof screenshot, then press Issue refund.' };
   }
-  const newPayStatus = refundAmount >= eligible ? 'refunded' : 'partial_refund';
+  const newPayStatus = refundAmount >= Number(order.final_amount) ? 'refunded' : 'partial_refund';
   const { sequelize } = require('../config/db.js');
   const { committedTransaction } = require('../utils/committedTransaction.js');
   const recorded = await committedTransaction(sequelize, async (t, afterCommit) => {
@@ -238,7 +267,7 @@ async function issueReturnRefund(ret, order, adminId, brandId) {
   } catch (e) { logger.warn(`audit skipped: ${e.message}`); }
   await closeReturnedOrder(order, adminId, ret);
   require('../services/loyaltyService.js').reversePointsLater(order.id, {
-    amount: refundAmount >= eligible ? null : refundAmount, ref: `return-${ret.return_number}`, reason: `returned (${ret.return_number})`,
+    amount: newPayStatus === 'refunded' ? null : refundAmount, ref: `return-${ret.return_number}`, reason: `returned (${ret.return_number})`,
   });
   const user = await User.findByPk(ret.user_id);
   notify('sendRefundProcessed', user && user.phone, {
@@ -288,7 +317,11 @@ module.exports.createReturn = async (req, res) => {
     const brandId = req.brandId || null;
     const { order_id, reason, note, upi_id, payout_phone } = req.body;
     let items = req.body.items;
-    if (typeof items === 'string') { try { items = JSON.parse(items); } catch (e) { items = null; } }
+    if (typeof items === 'string') {
+      try { items = JSON.parse(items); } catch {
+        return res.status(400).json({ success: false, message: 'Invalid return items.' });
+      }
+    }
 
     if (!order_id) return res.status(400).json({ success: false, message: 'order_id is required' });
     if (!VALID_REASONS.includes(reason)) return res.status(400).json({ success: false, message: 'Invalid reason' });
@@ -333,40 +366,43 @@ module.exports.createReturn = async (req, res) => {
     if (isCod && !/^[6-9]\d{9}$/.test(payoutPhone)) {
       return res.status(400).json({ success: false, message: 'Please enter the 10-digit mobile number linked to your UPI.' });
     }
+    const selection = await returnSelection(order, items);
     const photos = await storeUploads(files.slice(0, 4), '/returns');
-
-    // eligible amount
-    let requestedAmount = 0;
-    if (Array.isArray(items) && items.length) {
-      requestedAmount = items.reduce((a, it) => a + (Number(it.price) || 0) * (Number(it.qty) || 1), 0);
-    } else {
-      requestedAmount = Number(order.final_amount) || 0;
-    }
-
-    const ret = await Return.create({
-      return_number: genReturnNumber(),
-      order_id: order.id,
-      user_id: userId,
-      brand_id: brandId,
-      items: Array.isArray(items) ? items : null,
-      reason,
-      note: note ? String(note).slice(0, 1000) : null,
-      photos,
-      resolution: res_,
-      upi_id: isCod ? upi.slice(0, 80) : null,
-      payout_phone: isCod ? payoutPhone : null,
-      status: 'requested',
-      is_cod: isCod,
-      requested_amount: requestedAmount,
+    const { sequelize } = require('../config/db.js');
+    const ret = await sequelize.transaction(async (transaction) => {
+      const current = await Order.findByPk(order.id, { transaction, lock: true });
+      if (!current || !['delivered', 'return_initiated'].includes(current.status)) {
+        throw Object.assign(new Error('Returns can only be requested for delivered orders.'), { status: 400 });
+      }
+      const duplicate = await Return.findOne({ where: { order_id: order.id, status: OPEN_STATUSES }, transaction });
+      if (duplicate) throw Object.assign(new Error('A return request for this order is already in progress.'), { status: 409 });
+      const created = await Return.create({
+        return_number: genReturnNumber(),
+        order_id: order.id,
+        user_id: userId,
+        brand_id: order.brand_id || brandId,
+        items: items == null ? null : selection.lines.map(({ line, quantity }) => ({ order_item_id: line.id, qty: quantity })),
+        reason,
+        note: note ? String(note).slice(0, 1000) : null,
+        photos,
+        resolution: res_,
+        upi_id: isCod ? upi.slice(0, 80) : null,
+        payout_phone: isCod ? payoutPhone : null,
+        status: 'requested',
+        is_cod: isCod,
+        requested_amount: selection.amount,
+      }, { transaction });
+      if (current.status === 'delivered') {
+        await current.update({ status: 'return_initiated' }, { transaction });
+        await OrderStatusHistory.create({
+          order_id: order.id, status: 'return_initiated', updated_by: userId,
+          notes: `Return ${created.return_number} requested (${reason})`,
+        }, { transaction });
+      }
+      return created;
     });
 
-    // move the order into return_initiated (mirrors initiateReturn) + audit
     if (order.status === 'delivered') {
-      await order.update({ status: 'return_initiated' });
-      await OrderStatusHistory.create({
-        order_id: order.id, status: 'return_initiated', updated_by: userId,
-        notes: `Return ${ret.return_number} requested (${reason})`,
-      });
       try {
         const { auditLog } = require('../services/orderService.js');
         await auditLog(order.id, 'return_initiated', userId, 'user', { return_number: ret.return_number, reason });
@@ -375,10 +411,11 @@ module.exports.createReturn = async (req, res) => {
 
     notify('sendReturnRequested', req.user.phone, {
       name: req.user.username, orderNumber: order.order_number, returnNumber: ret.return_number,
-    }, brandId);
+    }, order.brand_id || brandId);
 
     return res.status(201).json({ success: true, message: 'Return request submitted.', return: serialize(ret) });
   } catch (error) {
+    if (error.status === 400 || error.status === 409) return res.status(error.status).json({ success: false, message: error.message });
     logger.error('createReturn error:', error);
     return res.status(500).json({ success: false, message: 'Failed to submit return request', error: error.message });
   }
@@ -498,7 +535,7 @@ module.exports.approveReturn = async (req, res) => {
     if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
     const brandId = brandOf(req, ret, order);
 
-    const eligible = Number(ret.requested_amount) || Number(order.final_amount) || 0;
+    const { amount: eligible } = await returnSelection(order, ret.items);
     let refundAmount;
     try { refundAmount = resolveRefundAmount(req.body.refund_amount, eligible).amount; }
     catch (error) { return res.status(400).json({ success: false, message: error.message }); }
@@ -607,7 +644,7 @@ module.exports.refundReturn = async (req, res) => {
     // The amount is decided here, after the parcel is received and checked
     // (deduct shipping / damage charges for a part refund).
     if (req.body.refund_amount != null) {
-      const eligible = Number(ret.requested_amount) || Number(order.final_amount) || 0;
+      const { amount: eligible } = await returnSelection(order, ret.items);
       let refundAmount;
       try { refundAmount = resolveRefundAmount(req.body.refund_amount, eligible).amount; }
       catch (error) { return res.status(400).json({ success: false, message: error.message }); }

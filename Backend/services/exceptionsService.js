@@ -168,9 +168,10 @@ const UNION_SQL = `
     FROM orders o
     LEFT JOIN (SELECT order_id, MAX(created_at) AS failed_at, MIN(amount_paid) AS amt
                  FROM payments WHERE amount_paid < 0 AND status = 'failed' GROUP BY order_id) pf ON pf.order_id = o.id
-   WHERE ((LOWER(o.status) IN (${REFUND_DUE_ORDER_STATUSES}) AND LOWER(o.payment_status) IN ('paid','refund_pending')
+   WHERE ((LOWER(o.status) IN (${REFUND_DUE_ORDER_STATUSES}) AND LOWER(o.payment_status) IN ('paid','refund_pending','partial_refund')
            AND LOWER(o.payment_type) <> 'cod')
           OR (LOWER(o.payment_status) = 'refund_pending' AND pf.order_id IS NOT NULL))
+     AND NOT EXISTS (SELECT 1 FROM payments p2 WHERE p2.order_id = o.id AND p2.amount_paid < 0 AND p2.status = 'refund_pending')
      AND NOT EXISTS (SELECT 1 FROM returns r2 WHERE r2.order_id = o.id AND r2.status NOT IN ('refunded','rejected'))`;
 
 // Order ids whose customer has this phone (encrypted columns → phone_hash;
@@ -728,7 +729,7 @@ async function orderRefundDetail(orderId) {
   const pay = String(order.payment_status || '').toLowerCase();
   const [openReturn] = await q(`SELECT id FROM returns WHERE order_id = :id AND status NOT IN ('refunded','rejected') LIMIT 1`, { id: order.id });
   // An open return is refunded from the return itself (after the parcel is back).
-  const due = !openReturn && ((['cancelled', 'order cancelled', 'returned_rto', 'rto delivered'].includes(st) && ['paid', 'refund_pending'].includes(pay) && !isCod(order.payment_type))
+  const due = !openReturn && ((['cancelled', 'order cancelled', 'returned_rto', 'rto delivered'].includes(st) && ['paid', 'refund_pending', 'partial_refund'].includes(pay) && !isCod(order.payment_type))
     || (pay === 'refund_pending' && failed.length > 0));
   if (!due && !failed.length) return null;
   const conversationId = await findConversation(ctx.phone, order.brand_id);

@@ -182,7 +182,7 @@ export default function BroadcastsPage({ brandId = '', brands = [], isAdmin = fa
     try {
       const res = await adminApi.put(`${API}/broadcasts/${b.id}/cancel`);
       if (res.data && res.data.success === false) throw new Error(res.data.message || 'Could not cancel');
-      showSuccess('saved', `“${b.name}” was cancelled. Nobody will get it.`);
+      showSuccess('saved', `“${b.name}” was cancelled.`);
       setConfirm(null);
       setRows((prev) => (prev || []).map((x) => (x.id === b.id ? { ...x, status: 'cancelled' } : x)));
       load();
@@ -198,7 +198,9 @@ export default function BroadcastsPage({ brandId = '', brands = [], isAdmin = fa
     try {
       const res = await adminApi.post(`${API}/broadcasts/${b.id}/run`);
       if (res.data && res.data.success === false) throw new Error(res.data.message || 'Could not start');
-      showSuccess('saved', `“${b.name}” has started sending.`);
+      showSuccess('saved', res.data?.starts_at
+        ? `“${b.name}” is scheduled to start ${fmtWhen(res.data.starts_at)}.`
+        : `“${b.name}” was queued to start sending.`);
       setConfirm(null);
       load();
     } catch (e) {
@@ -221,7 +223,7 @@ export default function BroadcastsPage({ brandId = '', brands = [], isAdmin = fa
         <div className="wpa-confirm wpa-confirm--inline" role="alertdialog" aria-label={isCancel ? 'Confirm cancel' : 'Confirm start'}>
           <span>
             {isCancel
-              ? 'Cancel this broadcast? Nobody will get it.'
+              ? 'Cancel this broadcast? Messages already sent or in progress may still arrive.'
               : `Send “${b.template_name}” to every customer in this audience now?`}
           </span>
           <div className="wpa-confirm-actions">
@@ -236,21 +238,15 @@ export default function BroadcastsPage({ brandId = '', brands = [], isAdmin = fa
         </div>
       );
     }
-    if (bucket === 'scheduled') {
-      return (
-        <button type="button" className="wpa-btn wpa-btn--sm" onClick={() => setConfirm({ id: b.id, kind: 'cancel' })}>
-          Cancel
-        </button>
-      );
-    }
-    if (bucket === 'draft' && isAdmin) {
-      return (
-        <button type="button" className="wpa-btn wpa-btn--sm" onClick={() => setConfirm({ id: b.id, kind: 'run' })}>
-          Start sending
-        </button>
-      );
-    }
-    return null;
+    const canCancel = b.can_cancel ?? (bucket === 'scheduled' || bucket === 'sending');
+    const canRun = bucket === 'draft' && isAdmin;
+    if (!canCancel && !canRun) return null;
+    return (
+      <div className="wpa-btn-row">
+        {canCancel && <button type="button" className="wpa-btn wpa-btn--sm" onClick={() => setConfirm({ id: b.id, kind: 'cancel' })}>Cancel</button>}
+        {canRun && <button type="button" className="wpa-btn wpa-btn--sm" onClick={() => setConfirm({ id: b.id, kind: 'run' })}>Start sending</button>}
+      </div>
+    );
   };
 
   return (

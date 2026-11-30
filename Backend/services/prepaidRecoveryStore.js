@@ -105,7 +105,8 @@ async function enabledBrands() {
   const settings = require('./settingsHelper.js');
   const brands = await Brand.findAll({ where: { status: 'active' }, attributes: ['id', 'slug'], order: [['id', 'ASC']] });
   const enabled = await Promise.all(brands.map((brand) => settings.getSetting(brand.id, 'SHIPROCKET_CHECKOUT_ENABLED', 'false')));
-  return brands.filter((_, index) => String(enabled[index]).toLowerCase() === 'true');
+  const { usesShiprocket } = require('../middleware/shiprocketCheckoutOnly.js');
+  return brands.filter((brand, index) => usesShiprocket(brand.slug) || String(enabled[index]).toLowerCase() === 'true');
 }
 
 async function readCheckouts(payment) {

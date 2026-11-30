@@ -36,6 +36,10 @@ const OrderItem = sequelize.define('OrderItem', {
         allowNull: false,
         defaultValue: 1
     },
+    stock_deducted_quantity: {
+        type: DataTypes.INTEGER,
+        allowNull: true
+    },
     price: {
         type: DataTypes.DECIMAL(10, 2),
         allowNull: false
@@ -72,4 +76,4 @@ const OrderItem = sequelize.define('OrderItem', {
     ]
 });
 
-module.exports = { OrderItem }; 
+module.exports = { OrderItem };

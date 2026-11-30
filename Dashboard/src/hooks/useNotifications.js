@@ -67,6 +67,7 @@ export function useNotifications() {
         if (new Date(order.createdAt) < sessionStartedAt) continue;
         if (!seenIds.current.orders.has(order.id)) {
           seenIds.current.orders.add(order.id);
+          window.dispatchEvent(new CustomEvent('dashboard-order-created', { detail: { brandId: order.brand_id } }));
           addNotification('order', {
             id: order.id,
             orderNumber: order.order_number,

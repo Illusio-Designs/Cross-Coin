@@ -4,6 +4,31 @@ const { logger } = require('../config/logging.js');
 const { sequelize } = require('../config/db.js');
 const { committedTransaction } = require('../utils/committedTransaction.js');
 const { resolveRefundAmount } = require('../utils/refundAmount.js');
+const { Op } = require('sequelize');
+
+const refundableStatuses = ['successful', 'completed', 'refund_pending', 'partial_refund'];
+const completedStatuses = ['processed', 'completed', 'success', 'successful', 'refunded'];
+const failedStatuses = ['failed', 'rejected', 'cancelled', 'canceled'];
+const completedTotal = (rows) => rows.reduce((total, row) => total + (row.status === 'refunded' ? -Number(row.amount_paid) : 0), 0);
+
+function refundLedger(Payment, order, transaction) {
+  return Payment.findAll({ where: { order_id: order.id, brand_id: order.brand_id, amount_paid: { [Op.lt]: 0 } }, transaction, lock: true });
+}
+
+function refundEffects(afterCommit, order, refundId, refundPaise, isPartial) {
+  afterCommit(`GA4 refund ${refundId}`, () => require('../integration/googleAnalytics.js').sendGARefund(order, refundPaise));
+  afterCommit(`refund loyalty ${order.order_number}`, () => require('./loyaltyService.js').reversePointsLater(order.id, {
+    amount: isPartial ? refundPaise / 100 : null, ref: refundId, reason: isPartial ? 'part refunded' : 'refunded',
+  }));
+  afterCommit(`refund notification ${order.order_number}`, async () => {
+    const { ShippingAddress } = require('../model/shippingAddressModel.js');
+    const addr = await ShippingAddress.findByPk(order.shipping_address_id);
+    if (addr?.phone) await require('./whatsappService.js').sendRefundProcessed(addr.phone, {
+      name: (addr.full_name || '').split(' ')[0] || 'there', orderNumber: order.order_number,
+      amount: (refundPaise / 100).toFixed(2), paymentMethod: 'Original Payment Method',
+    }, order.brand_id);
+  });
+}
 
 /**
  * Refund Service — handles full and partial refunds via Razorpay.
@@ -27,14 +52,12 @@ const { resolveRefundAmount } = require('../utils/refundAmount.js');
  * @param {number} options.brandId - Brand ID
  * @returns {{ success, refund, payment }}
  */
-async function processRefund({ paymentId, amount = null, reason, adminId, brandId = 1 }) {
+async function processRefund({ paymentId, amount = null, reason, adminId, brandId = 1, returnId }) {
   const { Payment } = require('../model/paymentModel.js');
   const { Order } = require('../model/orderModel.js');
   const { OrderStatusHistory } = require('../model/orderStatusHistoryModel.js');
   const razorpayService = require('./razorpayService.js');
   const { auditLog } = require('./orderService.js');
-  const whatsappService = require('./whatsappService.js');
-  const { ShippingAddress } = require('../model/shippingAddressModel.js');
 
   return committedTransaction(sequelize, async (t, afterCommit) => {
     // Lock fulfillment first, matching cancellation/shipping lock order. Then
@@ -48,6 +71,14 @@ async function processRefund({ paymentId, amount = null, reason, adminId, brandI
     if (!Number.isSafeInteger(Number(brandId)) || Number(brandId) <= 0 ||
         Number(payment.brand_id) !== Number(brandId) || Number(order.brand_id) !== Number(brandId)) {
       throw new Error('Payment and order must belong to the requested store');
+    }
+    let customerReturn;
+    if (returnId) {
+      const { Return } = require('../model/returnModel.js');
+      customerReturn = await Return.findByPk(returnId, { transaction: t, lock: true });
+      if (customerReturn?.status !== 'received' || Number(customerReturn.order_id) !== Number(order.id)) {
+        throw new Error('This return is no longer awaiting a refund.');
+      }
     }
     if (payment.payment_type === 'cod') throw new Error('Cash on Delivery refunds require the manual payout workflow');
 
@@ -63,8 +94,7 @@ async function processRefund({ paymentId, amount = null, reason, adminId, brandI
     // Check refundable status. The payments table uses 'successful' (paid) and
     // 'completed'; it has NO 'paid' value — the old list silently blocked every
     // refund, so prepaid customers never got their money back.
-    const REFUNDABLE_PAYMENT = ['successful', 'completed', 'refund_pending'];
-    if (!REFUNDABLE_PAYMENT.includes(payment.status)) {
+    if (!refundableStatuses.includes(payment.status)) {
       throw new Error(`Cannot refund payment in "${payment.status}" status`);
     }
 
@@ -79,10 +109,18 @@ async function processRefund({ paymentId, amount = null, reason, adminId, brandI
     // money, so Razorpay rejected it and orders stuck at refund_pending.
     const paidPaise = Number(payment.amount_paid);
     if (!Number.isSafeInteger(paidPaise) || paidPaise <= 0) throw new Error('The refundable payment amount is invalid');
-    const { amount: refundAmount, paise: refundPaise, isPartial } = resolveRefundAmount(amount, paidPaise / 100);
+    const ledger = await refundLedger(Payment, order, t);
+    if (ledger.some((row) => row.status === 'refund_pending')) {
+      throw new Error('A refund is already awaiting provider confirmation.');
+    }
+    const alreadyRefunded = completedTotal(ledger);
+    const { amount: refundAmount, paise: refundPaise } = resolveRefundAmount(amount, (paidPaise - alreadyRefunded) / 100);
+    const isPartial = refundPaise < paidPaise;
+    const aggregateStatus = alreadyRefunded + refundPaise >= paidPaise ? 'refunded' : 'partial_refund';
 
     // Call the gateway's refund API (provider for custom checkout, else Razorpay)
     let refundId, refundStatus;
+    let explicitRefundStatus = false;
     if (isCustomCheckout) {
       const customCheckout = require('./customCheckoutService.js');
       const cartId = (payment.notes || '').match(/cart_id\s+([\w-]+)/i)?.[1];
@@ -94,8 +132,9 @@ async function processRefund({ paymentId, amount = null, reason, adminId, brandI
           refund_type: isPartial ? 'PARTIAL' : 'FULL',
         });
         const d = resp?.data?.data || resp?.data || resp || {};
-        refundId = d.id || d.transaction_id || 'requested';
-        refundStatus = d.status || 'INITIATED';
+        explicitRefundStatus = d.refund_status != null;
+        refundId = d.refund_id || d.id || (d.transaction_id !== payment.transaction_id ? d.transaction_id : null);
+        refundStatus = d.refund_status || d.status || 'INITIATED';
       } catch (err) {
         throw new Error(`Custom checkout refund failed: ${err.message}`);
       }
@@ -115,9 +154,11 @@ async function processRefund({ paymentId, amount = null, reason, adminId, brandI
     }
     const gatewayLabel = isCustomCheckout ? 'Custom checkout refund ref' : 'Razorpay refund ID';
     const normalizedStatus = String(refundStatus || '').toLowerCase();
-    const refundCompleted = isCustomCheckout
-      ? ['processed', 'completed'].includes(normalizedStatus)
-      : normalizedStatus === 'processed';
+    const refundCompleted = isCustomCheckout && !explicitRefundStatus
+      ? ['processed', 'completed', 'refunded'].includes(normalizedStatus)
+      : completedStatuses.includes(normalizedStatus);
+    if (failedStatuses.includes(normalizedStatus)) throw new Error(`${gatewayLabel}: the gateway rejected the refund.`);
+    const refundRef = refundId || `pending-${require('node:crypto').randomUUID()}`;
     // Share this marker with the Razorpay webhook so an already processed
     // API response and its later webhook emit only one GA4 refund.
     const processedNote = refundCompleted && !isCustomCheckout
@@ -126,13 +167,12 @@ async function processRefund({ paymentId, amount = null, reason, adminId, brandI
 
     // Update payment record
     await payment.update({
-      status: isPartial ? 'partial_refund' : 'refunded',
-      notes: `${isPartial ? 'Partial' : 'Full'} refund: ₹${refundAmount}. ${gatewayLabel}: ${refundId}. Reason: ${reason}`,
+      status: refundCompleted ? aggregateStatus : 'refund_pending',
     }, { transaction: t });
 
     // Update order payment status
     await order.update({
-      payment_status: isPartial ? 'partial_refund' : 'refunded',
+      payment_status: refundCompleted ? aggregateStatus : 'refund_pending',
     }, { transaction: t });
 
     // Create refund record in payments table (negative amount)
@@ -142,12 +182,12 @@ async function processRefund({ paymentId, amount = null, reason, adminId, brandI
       guest_user_id: payment.guest_user_id || null,
       payment_type: payment.payment_type,
       payment_gateway: payment.payment_gateway || (isCustomCheckout ? 'CustomCheckout' : 'Razorpay'),
-      transaction_id: refundId,
+      transaction_id: refundRef,
       razorpay_order_id: payment.razorpay_order_id,
       // Store in paise like every other gateway payment row.
       amount_paid: -refundPaise,
-      status: 'refunded',
-      notes: `Refund for order ${order.order_number}: ${reason}${processedNote}`,
+      status: refundCompleted ? 'refunded' : 'refund_pending',
+      notes: `Original payment #${payment.id}${returnId ? ` · Linked return #${returnId}` : ''} · Refund for order ${order.order_number}: ${reason}${processedNote}`,
       brand_id: brandId,
     }, { transaction: t });
 
@@ -156,7 +196,7 @@ async function processRefund({ paymentId, amount = null, reason, adminId, brandI
       order_id: order.id,
       status: order.status,
       updated_by: adminId,
-      notes: `${isPartial ? 'Partial' : 'Full'} refund of ₹${refundAmount} processed. ${gatewayLabel}: ${refundId}`,
+      notes: `Refund of ₹${refundAmount} ${refundCompleted ? 'processed' : 'awaiting provider confirmation'}. ${gatewayLabel}: ${refundRef}`,
     }, { transaction: t });
 
     // Audit log
@@ -168,35 +208,12 @@ async function processRefund({ paymentId, amount = null, reason, adminId, brandI
     }, t);
 
     if (refundCompleted) {
-      afterCommit(`GA4 refund ${refundId}`, () => {
-        const { sendGARefund } = require('../integration/googleAnalytics.js');
-        return sendGARefund(order, refundPaise);
-      });
+      if (customerReturn) {
+        await customerReturn.update({ payment_id: payment.id, status: 'refunded', refunded_at: new Date() }, { transaction: t });
+        if (order.status === 'return_initiated') await order.update({ status: 'returned_rto' }, { transaction: t });
+      }
+      refundEffects(afterCommit, order, refundRef, refundPaise, isPartial);
     }
-
-    // Take back the loyalty points this order earned (prorated for a partial refund).
-    afterCommit(`refund loyalty ${order.order_number}`, () => {
-      require('./loyaltyService.js').reversePointsLater(order.id, {
-        amount: isPartial ? refundAmount : null, ref: refundId, reason: isPartial ? 'part refunded' : 'refunded',
-      });
-    });
-
-    // Send WhatsApp notification (after commit)
-    afterCommit(`refund notification ${order.order_number}`, async () => {
-      try {
-        const addr = await ShippingAddress.findByPk(order.shipping_address_id);
-        if (addr?.phone) {
-          await whatsappService.sendRefundProcessed(addr.phone, {
-            name: (addr.full_name || '').split(' ')[0] || 'there',
-            orderNumber: order.order_number,
-            amount: refundAmount.toFixed(2),
-            paymentMethod: 'Original Payment Method',
-          }, brandId);
-        }
-      } catch (e) { logger.warn('WhatsApp refund notification failed:', e.message); }
-    });
-
-    logger.info(`[Refund] ₹${refundAmount} refunded for order ${order.order_number} (${gatewayLabel}: ${refundId})`);
 
     return {
       success: true,
@@ -205,11 +222,81 @@ async function processRefund({ paymentId, amount = null, reason, adminId, brandI
         amount: refundAmount,
         is_partial: isPartial,
         status: refundStatus,
+        completed: refundCompleted,
       },
       payment: { id: payment.id, status: payment.status },
       order: { id: order.id, order_number: order.order_number, payment_status: order.payment_status },
     };
   });
+}
+
+async function settleRefund(refundRow, providerStatus) {
+  const status = String(providerStatus || '').trim().toLowerCase();
+  const completed = completedStatuses.includes(status);
+  if (!completed && !failedStatuses.includes(status)) return false;
+  const { Payment } = require('../model/paymentModel.js');
+  const { Order } = require('../model/orderModel.js');
+  const { OrderStatusHistory } = require('../model/orderStatusHistoryModel.js');
+  return committedTransaction(sequelize, async (transaction, afterCommit) => {
+    const order = await Order.findByPk(refundRow.order_id, { transaction, lock: true });
+    if (!order || Number(order.brand_id) !== Number(refundRow.brand_id)) return false;
+    const paymentId = Number(String(refundRow.notes || '').match(/^Original payment #(\d+)/)?.[1]);
+    const payment = paymentId && await Payment.findByPk(paymentId, { transaction, lock: true });
+    if (!payment || Number(payment.order_id) !== Number(order.id)) return false;
+    const ledger = await refundLedger(Payment, order, transaction);
+    const current = ledger.find((row) => Number(row.id) === Number(refundRow.id));
+    if (current?.status !== 'refund_pending') return false;
+    const amount = -Number(current.amount_paid);
+    const total = completedTotal(ledger) + (completed ? amount : 0);
+    const full = total >= Number(payment.amount_paid);
+    const paymentStatus = full ? 'refunded' : total > 0 ? 'partial_refund' : 'refund_pending';
+    await current.update({ status: completed ? 'refunded' : 'failed' }, { transaction });
+    await payment.update({ status: paymentStatus }, { transaction });
+    await order.update({ payment_status: paymentStatus }, { transaction });
+    const returnId = Number(String(current.notes || '').match(/ · Linked return #(\d+)/)?.[1]);
+    if (completed && returnId) {
+      const { Return } = require('../model/returnModel.js');
+      await Return.update({ payment_id: payment.id, status: 'refunded', refunded_at: new Date() }, {
+        where: { id: returnId, order_id: order.id, status: 'received' }, transaction,
+      });
+      if (order.status === 'return_initiated') await order.update({ status: 'returned_rto' }, { transaction });
+    }
+    await OrderStatusHistory.create({ order_id: order.id, status: order.status,
+      notes: `Refund ${current.transaction_id} ${completed ? 'confirmed' : 'failed'} at the payment provider.`,
+    }, { transaction });
+    if (completed) refundEffects(afterCommit, order, current.transaction_id, amount, amount < Number(payment.amount_paid));
+    return true;
+  });
+}
+
+async function reconcileShiprocketRefunds() {
+  const { Payment } = require('../model/paymentModel.js');
+  const { refundReports } = require('./customCheckoutService.js');
+  const rows = await Payment.findAll({
+    where: { payment_gateway: 'CustomCheckout', status: 'refund_pending', amount_paid: { [Op.lt]: 0 } },
+    order: [['updatedAt', 'ASC'], ['id', 'ASC']], limit: 20,
+  });
+  let settled = 0;
+  const errors = [];
+  for (const row of rows) {
+    try {
+      const originalId = Number(String(row.notes || '').match(/^Original payment #(\d+)/)?.[1]);
+      const original = originalId && await Payment.findByPk(originalId);
+      if (!original || String(row.transaction_id).startsWith('pending-')) throw new Error('Original payment or Shiprocket refund reference is missing.');
+      const report = await refundReports(row.brand_id, { refund_id: row.transaction_id, transaction_id: original.transaction_id });
+      const data = report?.result ?? report?.data?.data ?? report?.data ?? report;
+      const records = Array.isArray(data) ? data : data?.refunds ?? data?.records ?? [data];
+      const record = Array.isArray(records) && records.find((item) => String(item?.refund_id ?? item?.id ?? '') === String(row.transaction_id));
+      if (!record) throw new Error('Shiprocket has not returned this refund reference.');
+      if (await settleRefund(row, record.refund_status ?? record.status)) settled++;
+    } catch (error) {
+      errors.push(`Refund ${row.id}: ${error.message}`);
+    }
+    await row.changed('updatedAt', true);
+    await row.save({ fields: ['updatedAt'] });
+  }
+  return { status: errors.length ? (settled ? 'partial' : 'failed') : 'ok',
+    summary: `${settled} confirmed or failed · ${rows.length} checked`, error: errors.join('\n') || null };
 }
 
 /**
@@ -223,7 +310,7 @@ async function autoRefundOnCancel(orderId, reason, adminId) {
   // stores the Razorpay payment id (pay_…) in transaction_id. The old query used
   // 'paid', matched nothing, and skipped every auto-refund.
   const payment = await Payment.findOne({
-    where: { order_id: orderId, status: ['successful', 'completed'] },
+    where: { order_id: orderId, status: refundableStatuses, amount_paid: { [Op.gt]: 0 } },
     order: [['createdAt', 'DESC']],
   });
 
@@ -265,7 +352,7 @@ async function autoRefundOnRtoReceipt(orderId, reason, adminId) {
   // Accept the paid row in any still-refundable state. After RTO start we set it
   // to 'refund_pending'; a straight webhook may still show 'successful'/'completed'.
   const payment = await Payment.findOne({
-    where: { order_id: orderId, status: ['successful', 'completed', 'refund_pending'] },
+    where: { order_id: orderId, status: refundableStatuses, amount_paid: { [Op.gt]: 0 } },
     order: [['createdAt', 'DESC']],
   });
 
@@ -288,4 +375,4 @@ async function autoRefundOnRtoReceipt(orderId, reason, adminId) {
   }
 }
 
-module.exports = { processRefund, autoRefundOnCancel, autoRefundOnRtoReceipt };
+module.exports = { processRefund, settleRefund, reconcileShiprocketRefunds, autoRefundOnCancel, autoRefundOnRtoReceipt };

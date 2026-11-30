@@ -962,6 +962,17 @@ const startServer = async () => {
             logger.error('orders.scheduled_pickup_date migration failed: ' + err.message);
         }
 
+        try {
+            const [columns] = await sequelize.query(
+                "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'order_items' AND COLUMN_NAME = 'stock_deducted_quantity'"
+            );
+            if (!columns.length) {
+                await sequelize.query('ALTER TABLE order_items ADD COLUMN stock_deducted_quantity INT NULL');
+            }
+        } catch (err) {
+            if (err.original?.code !== 'ER_DUP_FIELDNAME') logger.error('order_items.stock_deducted_quantity migration failed: ' + err.message);
+        }
+
         // ── Idempotent migration: orders.pickup_hold_until ─────────────────
         // Holds an order from courier booking until a no-pickup day passes, so
         // the pickup lands a day later instead of on an admin-blocked date.

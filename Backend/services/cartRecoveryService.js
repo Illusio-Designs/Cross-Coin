@@ -444,7 +444,7 @@ async function checkBeforeSend(row, { now = new Date() } = {}) {
     return { ok: true, reason: null, coupon: rules.coupon, sendAt: gate.sendAt };
   } catch (e) {
     logger.warn('[cart-recover] pre-send check failed: ' + e.message);
-    return { ok: false, reason: 'check_failed', coupon: DEFAULT_CART_RULES.coupon, sendAt: null };
+    return { ok: false, reason: 'check_failed', error: e.message, coupon: DEFAULT_CART_RULES.coupon, sendAt: null };
   }
 }
 
@@ -474,7 +474,7 @@ async function shouldSendServerCart({ phone, brandId, value, leftAt, now = new D
     return { ok: true, reason: null, coupon: rules.coupon };
   } catch (e) {
     logger.warn('[cart-recover] server-cart check failed: ' + e.message);
-    return { ok: false, reason: 'check_failed', coupon: DEFAULT_CART_RULES.coupon };
+    return { ok: false, reason: 'check_failed', error: e.message, coupon: DEFAULT_CART_RULES.coupon };
   }
 }
 

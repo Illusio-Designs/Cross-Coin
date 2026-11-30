@@ -24,6 +24,7 @@ const { ProductVariation } = require('../model/productVariationModel.js');
 const { Cart } = require('../model/cartModel.js');
 const { CartItem } = require('../model/cartItemModel.js');
 const stockReservation = require('./stockReservationService.js');
+const { INVENTORY_HOLD_NOTE, deductOrderStock, hasInventoryHold } = require('../utils/orderInventory.js');
 const orderEmitter = require('./orderEvents.js');
 const crypto = require('crypto');
 const { setImmediate } = require('timers');
@@ -187,6 +188,16 @@ async function createOrderFromSession({
       if (addr && String(addr.address || '').trim().length < 30) rtoRiskScore += 10;
     }
 
+    const orderItemsData = session.items.map(item => ({
+      product_id: item.product_id,
+      variation_id: item.variation_id,
+      quantity: item.quantity,
+      price: item.price,
+      discount: item.discount || 0,
+      subtotal: item.subtotal,
+    }));
+    const stockShortage = await deductOrderStock(orderItemsData, ProductVariation, t);
+
     // ── Create order ──────────────────────────────────────────────────────
     const order = await Order.create({
       order_number: await generateUniqueOrderNumber(t, session.brand_id || 1),
@@ -199,8 +210,8 @@ async function createOrderFromSession({
       final_amount: session.totals.final,
       payment_type: normalizeOrderPaymentType(session.payment_type),
       payment_status: 'paid',
-      status: 'confirmed',
-      notes: session.notes || null,
+      status: stockShortage ? 'exception' : 'confirmed',
+      notes: stockShortage ? [session.notes, INVENTORY_HOLD_NOTE].filter(Boolean).join(' / ') : session.notes || null,
       shipping_address_id: session.shipping_address_id,
       utm_tracking_id: session.utm_tracking_id || null,
       brand_id: session.brand_id || 1,
@@ -209,26 +220,7 @@ async function createOrderFromSession({
     }, { transaction: t });
 
     // ── Create order items ────────────────────────────────────────────────
-    const orderItemsData = session.items.map(item => ({
-      order_id: order.id,
-      product_id: item.product_id,
-      variation_id: item.variation_id,
-      quantity: item.quantity,
-      price: item.price,
-      discount: item.discount || 0,
-      subtotal: item.subtotal,
-    }));
-
-    await OrderItem.bulkCreate(orderItemsData, { transaction: t });
-
-    // ── Deduct stock permanently ──────────────────────────────────────────
-    for (const item of session.items) {
-      await ProductVariation.decrement('stock', {
-        by: item.quantity,
-        where: { id: item.variation_id },
-        transaction: t,
-      });
-    }
+    await OrderItem.bulkCreate(orderItemsData.map((item) => ({ ...item, order_id: order.id })), { transaction: t });
 
     // ── Record coupon usage ───────────────────────────────────────────────
     if (session.coupon_id && session.totals.discount > 0) {
@@ -362,6 +354,7 @@ async function handlePaymentSuccess({
       // controller's emit) so Telegram / Web Push / dashboard-sound alerts go out
       // for prepaid orders exactly like COD — not just order.confirmed.
       try { orderEmitter.emit('order.created', order); } catch (e) { logger.warn('[OrderCreation] order.created emit failed:', e.message); }
+      if (hasInventoryHold(order)) return;
       try { orderEmitter.emit('order.confirmed', order); } catch (e) { logger.warn('[OrderCreation] order.confirmed emit failed:', e.message); }
       syncOrderToShipping(order).catch(e => logger.warn('[OrderCreation] Shipping sync failed:', e.message));
     });

@@ -143,8 +143,8 @@ const WhatsappBroadcast = sequelize.define('WhatsappBroadcast', {
   template_name: { type: DataTypes.STRING(100), allowNull: false },
   // JSON array of param arrays per recipient
   audience_filter: { type: DataTypes.TEXT, allowNull: true, comment: 'JSON: {segment, minOrders, minSpend}' },
-  // scheduled → running (paused outside 10:00–20:00 IST) → done; cancelled
-  // only before it starts.
+  // scheduled → running (paused outside 10:00–20:00 IST) → done.
+  // Cancelling stops the remaining recipients.
   status: { type: DataTypes.ENUM('draft', 'scheduled', 'running', 'paused', 'done', 'failed', 'cancelled'), defaultValue: 'draft' },
   total_recipients: { type: DataTypes.INTEGER, defaultValue: 0 },
   sent_count: { type: DataTypes.INTEGER, defaultValue: 0 },

@@ -7,7 +7,7 @@ import { toast } from '@/lib/toast';
 import { fbTrack } from '@/utils/pixel';
 import { checkServiceability } from '@/lib/api/serviceability';
 import ShimmerImg from '@/components/ui/ShimmerImg';
-import { shiprocketEnabled, openShiprocketCheckout } from '@/lib/api/shiprocketCheckout';
+import { openShiprocketCheckout } from '@/lib/api/shiprocketCheckout';
 import ShiprocketButton from '@/components/checkout/ShiprocketButton';
 
 const MAIN_WIDTHS = [480, 640, 800, 960, 1200];
@@ -186,10 +186,8 @@ export default function ProductShowcase({ product }) {
   // Shiprocket Checkout (when switched on for Velquira): Buy now opens it
   // straight away with just this selection (variation + qty). Otherwise the
   // sticky Buy Now adds to the cart, whose drawer is the checkout.
-  const [srOn, setSrOn] = useState(false);
   const [srBusy, setSrBusy] = useState(false);
-  useEffect(() => { let live = true; shiprocketEnabled().then((on) => { if (live) setSrOn(on); }); return () => { live = false; }; }, []);
-  const useShiprocket = srOn && inStock && activeVariant?.id != null;
+  const useShiprocket = inStock && activeVariant?.id != null;
 
   const onBuyNow = async (e) => {
     if (!inStock || srBusy) return;
@@ -202,9 +200,8 @@ export default function ProductShowcase({ product }) {
     setSrBusy(true);
     try {
       await openShiprocketCheckout(e, [{ variationId: activeVariant.id, quantity: qty }], 'buy-now');
-    } catch {
-      // Shiprocket couldn't start: fall back to our own checkout (the cart drawer).
-      onAdd();
+    } catch (error) {
+      toast.error(error.message || 'Checkout could not be started. Please try again.')
     } finally {
       setSrBusy(false);
     }

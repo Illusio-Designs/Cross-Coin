@@ -41,6 +41,21 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // Some sends failed → partial; all of them failed → failed.
 const statusFor = (done, failed) => (failed > 0 ? (done > 0 ? 'partial' : 'failed') : 'ok');
 
+function addWhatsAppFailure(failures, err, whatsappService) {
+  const reason = whatsappService.sendFailureReason(err);
+  failures.set(reason, (failures.get(reason) || 0) + 1);
+}
+
+function whatsAppFailureDetails(failures) {
+  return [...failures].slice(0, 8).map(([reason, count]) => `${count} × ${reason}`).join('\n') || null;
+}
+
+function acceptedMessageId(result) {
+  const id = result?.messages?.[0]?.id;
+  if (!id) throw new Error('WhatsApp did not return a message ID');
+  return id;
+}
+
 // Cart-rule gate reasons (services/cartRecoveryService.js) → summary labels.
 const GATE_LABEL = {
   below_min: 'skipped (below minimum value)',
@@ -49,7 +64,6 @@ const GATE_LABEL = {
   messaged_recently: 'skipped (messaged recently)',
   ordered: 'skipped (already ordered)',
   no_number: 'skipped (no number)',
-  check_failed: 'skipped (check failed)',
 };
 function gateParts(gateSkips) {
   return Object.entries(gateSkips).map(([reason, n]) => [n, GATE_LABEL[reason] || `skipped (${reason})`]);
@@ -200,7 +214,7 @@ async function metaAdsSync() {
 // Finds carts with items that haven't converted to an order in 1 hour.
 async function abandonedCart() {
   // Load via associations to ensure all relationships are registered
-  const { Cart, CartItem, User, Order, Product } = require('../model/associations.js');
+  const { Cart, CartItem, User, Order, Product, Brand } = require('../model/associations.js');
   const { Op } = require('sequelize');
   const whatsappService = require('../services/whatsappService.js');
 
@@ -211,53 +225,57 @@ async function abandonedCart() {
   const abandonedCarts = await Cart.findAll({
     where: { status: 'active', updatedAt: { [Op.between]: [oneDayAgo, oneHourAgo] } },
     include: [
-      { model: CartItem, as: 'CartItems', required: true, include: [{ model: Product }] },
+      { model: CartItem, as: 'CartItems', required: true, include: [{ model: Product,
+        include: [{ model: Brand, as: 'Brands', attributes: ['id'], through: { attributes: [] } }] }] },
       { model: User, attributes: ['id', 'username', 'phone', 'email'] },
     ],
   });
   if (!abandonedCarts.length) return 'No abandoned carts';
 
-  let sent = 0; let noPhone = 0; let ordered = 0; let optedOut = 0; let switchedOff = 0; let failed = 0;
+  let sent = 0; let noPhone = 0; let ordered = 0; let optedOut = 0; let switchedOff = 0; let failed = 0; let unknownStore = 0;
   const gateSkips = {};
+  const failures = new Map();
   for (const cart of abandonedCarts) {
-    const user = cart.User;
-    if (!user?.phone) { noPhone++; continue; }
-
-    // Skip if user placed an order after cart was last updated
-    const recentOrder = await Order.findOne({ where: { user_id: user.id, createdAt: { [Op.gte]: cart.updatedAt } } });
-    if (recentOrder) { ordered++; continue; }
-
-    // The cart has no brand of its own — derive it from the products in it
-    // (products are brand-scoped) so recovery stays multi-brand instead of
-    // always messaging as brand 1.
-    const firstItem = cart.CartItems[0];
-    const brandId = firstItem?.Product?.brand_id || 1;
-
-    // Cart total (price/qty) — needed by the cart rules (minimum value).
-    const cartTotal = cart.CartItems.reduce((sum, it) => {
-      const price = Number(it.price ?? it.Product?.price ?? 0);
-      return sum + price * Number(it.quantity || 1);
-    }, 0);
-
-    // STOP is per phone on the shared number (not per brand).
-    if (await whatsappService.isPhoneOptedOut(user.phone)) { optedOut++; continue; }
-    // Carts-page rules (wait, quiet hours, minimum value, coupon) + no
-    // double message with the checkout-capture flow.
-    const gate = await require('../services/cartRecoveryService.js').shouldSendServerCart({ phone: user.phone, brandId, value: cartTotal, leftAt: cart.updatedAt });
-    if (!gate.ok) { gateSkips[gate.reason] = (gateSkips[gate.reason] || 0) + 1; continue; }
-
-    const productName = firstItem?.Product?.name || 'your items';
-    const extra = cart.CartItems.length > 1 ? ` (+${cart.CartItems.length - 1} more)` : '';
-    let productImage = null;
     try {
-      const { ProductImage } = require('../model/associations.js');
-      if (firstItem?.Product?.id && ProductImage) {
-        const img = await ProductImage.findOne({ where: { product_id: firstItem.Product.id }, order: [['id', 'ASC']] });
-        if (img?.image_url) productImage = /^https?:\/\//.test(img.image_url) ? img.image_url : `https://api.crosscoin.in/api/uploads/${String(img.image_url).replace(/^\/+/, '').replace(/^api\/uploads\//, '').replace(/^uploads\//, '')}`;
-      }
-    } catch (_) { /* image is optional — header falls back to the brand logo */ }
+      const user = cart.User;
+      if (!user?.phone) { noPhone++; continue; }
 
-    try {
+      // Old server carts don't carry a storefront. Only use one when every
+      // item belongs to the same, unambiguous store. Shiprocket captures
+      // already have the actual checkout brand and are processed separately.
+      const firstItem = cart.CartItems[0];
+      const brandId = firstItem?.Product?.Brands?.[0]?.id;
+      if (!brandId || !cart.CartItems.every((item) =>
+        item.Product?.Brands?.length === 1 && item.Product.Brands[0].id === brandId)) { unknownStore++; continue; }
+      const recentOrder = await Order.findOne({ where: { user_id: user.id, brand_id: brandId, createdAt: { [Op.gte]: cart.updatedAt } } });
+      if (recentOrder) { ordered++; continue; }
+
+      // Cart total (price/qty) — needed by the cart rules (minimum value).
+      const cartTotal = cart.CartItems.reduce((sum, it) => {
+        const price = Number(it.price ?? it.Product?.price ?? 0);
+        return sum + price * Number(it.quantity || 1);
+      }, 0);
+
+      // STOP is per phone on the shared number (not per brand).
+      if (await whatsappService.isPhoneOptedOut(user.phone)) { optedOut++; continue; }
+      // Carts-page rules (wait, quiet hours, minimum value, coupon) + no
+      // double message with the checkout-capture flow.
+      const gate = await require('../services/cartRecoveryService.js').shouldSendServerCart({ phone: user.phone, brandId, value: cartTotal, leftAt: cart.updatedAt });
+      if (gate.reason === 'check_failed') throw new Error(`Saved-cart check failed: ${gate.error || 'unknown error'}`);
+      if (!gate.ok) { gateSkips[gate.reason] = (gateSkips[gate.reason] || 0) + 1; continue; }
+
+      const productName = firstItem?.Product?.name || 'your items';
+      const extra = cart.CartItems.length > 1 ? ` (+${cart.CartItems.length - 1} more)` : '';
+      let productImage = null;
+      try {
+        const { ProductImage } = require('../model/associations.js');
+        if (firstItem?.Product?.id && ProductImage) {
+          const img = await ProductImage.findOne({ where: { product_id: firstItem.Product.id }, order: [['id', 'ASC']] });
+          const url = require('../services/imagekitService.js').getOptimizedUrl(img?.image_url, 'medium');
+          if (/^https:\/\//i.test(url || '')) productImage = url;
+        }
+      } catch (_) { /* image is optional — header falls back to the brand logo */ }
+
       // Recovery token so the "Complete Order" link rebuilds this server
       // cart on any device (the shopper isn't logged in inside WhatsApp's
       // in-app browser). Null on failure → link still opens the store.
@@ -275,19 +293,22 @@ async function abandonedCart() {
         recoverToken: capture?.token,
       }, brandId);
       if (r && r.skipped) { switchedOff++; continue; } // switched off — leave the cart as is
-      if (capture?.row) await recovery.markMessaged(capture.row, r?.messages?.[0]?.id);
+      const messageId = acceptedMessageId(r);
+      if (capture?.row) await recovery.markMessaged(capture.row, messageId);
       // Mark the cart abandoned so the hourly cron never re-messages it.
       // (Previously nothing marked it, so the same cart was messaged every
       // hour for up to ~23 hours.) It re-arms to 'active' when the shopper
       // adds to the cart again — see cartController.addToCart.
       await cart.update({ status: 'abandoned' });
       sent++;
-    } catch (e) { failed++; console.warn('Abandoned cart WA failed:', e.message); }
+    } catch (e) { failed++; addWhatsAppFailure(failures, e, whatsappService); }
   }
   return {
     status: statusFor(sent, failed),
+    error: whatsAppFailureDetails(failures),
     summary: countLine(`${sent} sent`, [
       [noPhone, 'skipped (no number)'], [ordered, 'skipped (already ordered)'], [optedOut, 'skipped (opted out)'],
+      [unknownStore, 'skipped (store could not be identified)'],
       ...gateParts(gateSkips), [switchedOff, 'skipped (message switched off)'], [failed, 'failed'],
     ]),
   };
@@ -310,24 +331,27 @@ async function abandonedCheckout() {
 
   const rows = await AbandonedCart.findAll({
     where: { status: 'pending', waSent: false, updatedAt: { [Op.between]: [dayAgo, cutoff] } },
+    order: [['updatedAt', 'ASC'], ['id', 'ASC']],
     limit: 200,
   });
   if (!rows.length) return 'No checkout drop-offs to message';
 
   let sent = 0; let noPhone = 0; let optedOut = 0; let switchedOff = 0; let failed = 0;
   const gateSkips = {};
+  const failures = new Map();
   for (const row of rows) {
-    const phone = row.phone; // decrypted via model getter
-    const last10 = String(phone || '').replace(/\D/g, '').slice(-10);
-    if (last10.length !== 10) { noPhone++; continue; }
-    const brandId = row.brandId || 1;
-
-    // Respect WhatsApp marketing opt-out (per phone — one shared number).
-    if (await whatsappService.isPhoneOptedOut(last10)) { await row.update({ status: 'messaged', waSent: true }); optedOut++; continue; }
-    const gate = await rec.checkBeforeSend(row);
-    if (!gate.ok) { gateSkips[gate.reason] = (gateSkips[gate.reason] || 0) + 1; continue; }
-
     try {
+      const phone = row.phone; // decrypted via model getter
+      const last10 = String(phone || '').replace(/\D/g, '').slice(-10);
+      if (last10.length !== 10) { noPhone++; continue; }
+      const brandId = row.brandId || 1;
+
+      // Respect WhatsApp marketing opt-out (per phone — one shared number).
+      if (await whatsappService.isPhoneOptedOut(last10)) { await row.update({ status: 'messaged', waSent: true }); optedOut++; continue; }
+      const gate = await rec.checkBeforeSend(row);
+      if (gate.reason === 'check_failed') throw new Error(`Checkout-cart check failed: ${gate.error || 'unknown error'}`);
+      if (!gate.ok) { gateSkips[gate.reason] = (gateSkips[gate.reason] || 0) + 1; continue; }
+
       const r = await whatsappService.sendAbandonedCart(phone, {
         customerName: row.customerName,
         itemsSummary: row.cartSummary || 'your items',
@@ -340,12 +364,13 @@ async function abandonedCheckout() {
       }, brandId);
       // Switched off on the Automations page → not sent, leave the row.
       if (r && r.skipped) { switchedOff++; continue; }
-      await rec.markMessaged(row, r?.messages?.[0]?.id);
+      await rec.markMessaged(row, acceptedMessageId(r));
       sent++;
-    } catch (e) { failed++; console.warn('Abandoned checkout WA failed:', e.message); }
+    } catch (e) { failed++; addWhatsAppFailure(failures, e, whatsappService); }
   }
   return {
     status: statusFor(sent, failed),
+    error: whatsAppFailureDetails(failures),
     summary: countLine(`${sent} sent`, [
       [noPhone, 'skipped (no number)'], [optedOut, 'skipped (opted out)'],
       ...gateParts(gateSkips), [switchedOff, 'skipped (message switched off)'], [failed, 'failed'],
@@ -397,7 +422,7 @@ async function reviewRequest() {
   const whatsappService = require('../services/whatsappService.js');
 
   const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
-  const fourDaysAgo  = new Date(Date.now() - 4 * 24 * 60 * 60 * 1000);
+  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
   const due = await reviewDb.query(
     `SELECT o.id,
@@ -409,9 +434,10 @@ async function reviewRequest() {
         AND (o.user_id IS NOT NULL OR o.guest_user_id IS NOT NULL)
         AND o.updated_at >= :from
      HAVING delivered_at BETWEEN :from AND :to
+      ORDER BY delivered_at, o.id
       LIMIT 500`,
     // Never ask twice for the same order: review_requested_at is stamped below.
-    { replacements: { from: fourDaysAgo, to: threeDaysAgo }, type: QueryTypes.SELECT },
+    { replacements: { from: sevenDaysAgo, to: threeDaysAgo }, type: QueryTypes.SELECT },
   );
   if (!due.length) return 'No delivered orders to ask';
 
@@ -426,43 +452,46 @@ async function reviewRequest() {
   });
 
   let sent = 0; let noPhone = 0; let optedOut = 0; let reviewed = 0; let switchedOff = 0; let failed = 0;
+  const failures = new Map();
   for (const order of deliveredOrders) {
-    const phone = order.User?.phone || order.GuestUser?.phone || order.ShippingAddress?.phone;
-    if (!phone) { noPhone++; continue; }
-
-    // Check opted out (per phone)
-    if (await whatsappService.isPhoneOptedOut(phone)) { optedOut++; continue; }
-
-    // Already reviewed any product in this order? Storefront reviews are saved
-    // without userId (name + email only), so match the account id OR either
-    // email on the order (the reviews collation is case-insensitive).
-    const productIds = order.OrderItems.map(i => i.product_id);
-    const emails = [...new Set([order.User?.email, order.GuestUser?.email]
-      .map((e) => String(e || '').trim()).filter((e) => e.includes('@')))];
-    const who = [];
-    if (order.user_id) who.push({ userId: order.user_id });
-    if (emails.length) who.push({ guestEmail: { [Op.in]: emails } });
-    const existingReview = who.length
-      ? await Review.findOne({ where: { productId: { [Op.in]: productIds }, [Op.or]: who }, attributes: ['id'] })
-      : null;
-    if (existingReview) { reviewed++; continue; }
-
-    const firstProduct = order.OrderItems[0]?.Product;
-    if (!firstProduct) continue;
-
     try {
+      const phone = order.User?.phone || order.GuestUser?.phone || order.ShippingAddress?.phone;
+      if (!phone) { noPhone++; continue; }
+
+      // Check opted out (per phone)
+      if (await whatsappService.isPhoneOptedOut(phone)) { optedOut++; continue; }
+
+      // Already reviewed any product in this order? Storefront reviews are saved
+      // without userId (name + email only), so match the account id OR either
+      // email on the order (the reviews collation is case-insensitive).
+      const productIds = order.OrderItems.map(i => i.product_id);
+      const emails = [...new Set([order.User?.email, order.GuestUser?.email]
+        .map((e) => String(e || '').trim()).filter((e) => e.includes('@')))];
+      const who = [];
+      if (order.user_id) who.push({ userId: order.user_id });
+      if (emails.length) who.push({ guestEmail: { [Op.in]: emails } });
+      const existingReview = who.length
+        ? await Review.findOne({ where: { brandId: order.brand_id || 1, productId: { [Op.in]: productIds }, [Op.or]: who }, attributes: ['id'] })
+        : null;
+      if (existingReview) { reviewed++; continue; }
+
+      const firstProduct = order.OrderItems[0]?.Product;
+      if (!firstProduct) continue;
+
       const r = await whatsappService.sendReviewRequest(phone, {
         customerName: order.User?.username || order.GuestUser?.firstName,
         productName: firstProduct.name,
         productSlug: firstProduct.slug,
       }, order.brand_id || 1);
       if (r?.skipped) { switchedOff++; continue; }
+      acceptedMessageId(r);
       await reviewDb.query('UPDATE orders SET review_requested_at = ? WHERE id = ?', { replacements: [new Date(), order.id] });
       sent++;
-    } catch (e) { failed++; console.warn('Review request WA failed:', e.message); }
+    } catch (e) { failed++; addWhatsAppFailure(failures, e, whatsappService); }
   }
   return {
     status: statusFor(sent, failed),
+    error: whatsAppFailureDetails(failures),
     summary: countLine(`${sent} sent`, [
       [noPhone, 'skipped (no number)'], [optedOut, 'skipped (opted out)'], [reviewed, 'skipped (already reviewed)'],
       [switchedOff, 'skipped (message switched off)'], [failed, 'failed'],
@@ -612,7 +641,15 @@ async function upsell() {
 // atomically, so the API's "send now" kick and this tick never double-send.
 async function waBroadcasts() {
   const r = await require('../services/whatsappService.js').runDueBroadcasts();
-  return r.ran ? `${plural(r.ran, 'broadcast', 'broadcasts')} started or resumed` : 'No broadcasts due';
+  if (!r.ran) return 'No broadcasts due';
+  return {
+    status: statusFor(r.sent, r.failed + r.campaignErrors),
+    summary: countLine(`${plural(r.ran, 'broadcast', 'broadcasts')} processed`, [
+      [r.sent, 'sent'], [r.failed, r.failed === 1 ? 'failed send' : 'failed sends'],
+      [r.campaignErrors, r.campaignErrors === 1 ? 'campaign error' : 'campaign errors'],
+    ]),
+    error: r.errors.join('\n') || null,
+  };
 }
 
 // WhatsApp customers who wishlisted a product or still have it in their cart
@@ -665,9 +702,10 @@ async function staleCleanup() {
 
       // Restore stock for each item
       for (const item of order.OrderItems) {
-        if (item.variation_id) {
+        const deducted = Number(item.stock_deducted_quantity ?? item.quantity);
+        if (item.variation_id && deducted > 0) {
           await ProductVariation.increment('stock', {
-            by: item.quantity,
+            by: deducted,
             where: { id: item.variation_id },
             transaction,
           });
@@ -715,6 +753,8 @@ const JOBS = [
     cron: '*/5 * * * *', tz: IST, mode: 'queue', queue: 'once', run: cartRecovery },
   { key: 'payment-reconciliation', name: 'Payment reconciliation', schedule: 'Daily 3 am',
     cron: '0 3 * * *', tz: IST, mode: 'inline', run: paymentReconciliation },
+  { key: 'shiprocket-refunds', name: 'Shiprocket refund confirmation', schedule: 'Every 5 min',
+    cron: '*/5 * * * *', tz: IST, mode: 'inline', run: () => require('../services/refundService.js').reconcileShiprocketRefunds() },
   { key: 'prepaid-recovery', name: 'Missing prepaid order recovery', schedule: 'Every minute', messagesCustomers: true,
     requirements: 'Verified Razorpay capture and matching Shiprocket checkout',
     cron: '* * * * *', tz: IST, mode: 'inline', lockMinutes: 10, run: () => require('../services/prepaidOrderRecovery.js').run() },

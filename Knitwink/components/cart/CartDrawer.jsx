@@ -30,7 +30,7 @@ import {
 } from '@/lib/toast';
 import { fbTrack, viewCart, cartPageView, addShippingInfo, addPaymentInfo } from '@/utils/pixel';
 import { readCartRecovery, clearCartRecoveryParams, fetchRecoveredCart, toRecoveryItems } from '@/utils/cartRecovery';
-import { shiprocketEnabled, openShiprocketCheckout } from '@/lib/api/shiprocketCheckout';
+import { openShiprocketCheckout } from '@/lib/api/shiprocketCheckout';
 import { savePurchaseForThankYou } from '@/lib/thankYou';
 import ShiprocketButton from '@/components/checkout/ShiprocketButton';
 import '@/styles/CartDrawer.css';
@@ -209,10 +209,8 @@ export function CartDrawer() {
   // step — and the coupon box, since Shiprocket applies its own coupons. Every
   // line needs a variation id (Shiprocket prices each variation from the
   // catalog); otherwise the cart stays on our own checkout.
-  const [srOn, setSrOn] = useState(false);
   const [srBusy, setSrBusy] = useState(false);
-  useEffect(() => { let live = true; shiprocketEnabled().then((on) => { if (live) setSrOn(on); }); return () => { live = false; }; }, []);
-  const useShiprocket = srOn && items.length > 0 && items.every((i) => i.variationId != null && i.variationId !== '');
+  const useShiprocket = true;
 
   useEffect(() => { setIsMounted(true); }, []);
 
@@ -368,19 +366,18 @@ export function CartDrawer() {
       value: items.reduce((s, i) => s + getPrice(i) * i.quantity, 0),
       currency: 'INR',
     });
-    if (useShiprocket) {
-      setSrBusy(true);
-      try {
-        await openShiprocketCheckout(e, items.map((i) => ({ variationId: i.variationId, quantity: i.quantity || 1, packId: i.packId })), 'cart');
-        return;
-      } catch {
-        // Shiprocket couldn't start: carry on with our own checkout.
-      } finally {
-        setSrBusy(false);
-      }
+    if (items.some((item) => !/^[1-9]\d*$/.test(String(item.variationId)))) {
+      toastOrderError('Choose an available option for each item before checking out.');
+      return;
     }
-    setCoStep(2);
-    requestAnimationFrame(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; });
+    setSrBusy(true);
+    try {
+      await openShiprocketCheckout(e, items.map((i) => ({ variationId: i.variationId, quantity: i.quantity || 1, packId: i.packId })), 'cart');
+    } catch (error) {
+      toastOrderError(error.message || 'Checkout could not be started. Please try again.');
+    } finally {
+      setSrBusy(false);
+    }
   };
 
   // ── Available offers (public coupons) ─────────────────────────────────────

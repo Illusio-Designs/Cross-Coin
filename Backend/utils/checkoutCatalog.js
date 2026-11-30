@@ -15,7 +15,8 @@ function assertCatalogPushAccepted(body) {
 // window and immediately return the shopper to the store. Fail before opening.
 async function ensureCheckoutCatalog(sync) {
   let results;
-  try { results = await sync(); } catch {
+  try { results = await sync(); } catch (error) {
+    if (error.status === 409 && error.code?.startsWith('CHECKOUT_')) throw error;
     results = null;
   }
   if (!Array.isArray(results) || !results.length || results.some((row) => !row || ![true, 'unchanged', 'background'].includes(row.pushed))) {

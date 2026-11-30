@@ -15,6 +15,7 @@
  *   }
  */
 
+const { hasInventoryHold } = require('../utils/orderInventory.js');
 const { Order } = require('../model/orderModel');
 const { OrderItem } = require('../model/orderItemModel');
 const { Product } = require('../model/productModel');
@@ -67,6 +68,9 @@ async function validateOrderForShipping(orderId, options = {}) {
     errors.push('Test orders cannot be shipped');
   }
 
+  if (hasInventoryHold(order)) {
+    errors.push('Inventory shortage. Replenish stock and confirm the order before shipping.');
+  }
   const blockedStatuses = ['awaiting_confirmation', 'pending', 'cancelled', 'delivered', 'rto delivered'];
   if (blockedStatuses.includes(order.status)) {
     errors.push(`Order status "${order.status}" is not eligible for shipping`);

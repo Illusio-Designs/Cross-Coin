@@ -181,8 +181,9 @@ async function brandMap() {
 // Rows of whatsapp_messages that count as a person on our team answering the
 // customer: not our own automatic replies, not an automated template (unless a
 // staff member sent it from the inbox — then sent_by is set), not failed.
-const HUMAN_OUT_SQL = `direction = 'outbound' AND automation_key IS NULL AND status <> 'failed' AND (sent_by IS NOT NULL OR type <> 'template')`;
-const isHumanOut = (m) => m.direction === 'outbound' && !m.automation_key && m.status !== 'failed' && (m.sent_by != null || m.type !== 'template');
+const SENT_STATUSES = new Set(['sent', 'delivered', 'read']);
+const HUMAN_OUT_SQL = `direction = 'outbound' AND automation_key IS NULL AND status IN ('sent','delivered','read') AND (sent_by IS NOT NULL OR type <> 'template')`;
+const isHumanOut = (m) => m.direction === 'outbound' && !m.automation_key && SENT_STATUSES.has(m.status) && (m.sent_by != null || m.type !== 'template');
 const isCustomerIn = (m) => m.direction === 'inbound' && m.type !== 'reaction';
 
 // ─── Sales from WhatsApp ──────────────────────────────────────────────────────
@@ -193,7 +194,7 @@ async function salesFromWhatsApp(from, to, brandId) {
   const outs = await q(
     `SELECT c.customer_phone AS phone, m.createdAt AS at
        FROM whatsapp_messages m JOIN whatsapp_conversations c ON c.id = m.conversation_id
-      WHERE m.direction = 'outbound' AND m.status <> 'failed'
+      WHERE m.direction = 'outbound' AND m.status IN ('sent','delivered','read')
         AND m.createdAt >= :start AND m.createdAt < :to`,
     { start: new Date(from.getTime() - SALES_LOOKBACK_MS), to });
   const byP10 = new Map();
@@ -302,12 +303,13 @@ async function getAnalytics({ days: rawDays, brandId: rawBrand } = {}) {
         for (const o of pendingOut) if (at - o.at <= DAY) { funnel.replied += 1; }
         pendingOut = [];
       } else if (m.direction === 'outbound') {
-        funnel.sent += 1;
         const fb = fByBrand.get(brand) || { sent: 0, read: 0, failed: 0 };
-        fb.sent += 1;
+        const accepted = SENT_STATUSES.has(m.status);
+        if (accepted) { funnel.sent += 1; fb.sent += 1; }
         if (m.status === 'delivered' || m.status === 'read') funnel.delivered += 1;
         if (m.status === 'read') { funnel.read += 1; fb.read += 1; }
-        if (m.status === 'failed') { funnel.failed += 1; fb.failed += 1; } else pendingOut.push({ at });
+        if (m.status === 'failed') { funnel.failed += 1; fb.failed += 1; }
+        else if (accepted) pendingOut.push({ at });
         fByBrand.set(brand, fb);
         if (isHumanOut(m) && waiting) {
           if (waiting.inPeriod) replies.push({ brand, mins: (at - waiting.start) / 60000, agent: m.sent_by == null ? null : Number(m.sent_by), cid });
@@ -793,7 +795,8 @@ async function _graphHealth() {
   if (appId && appSecret) {
     try {
       const r = await graphHttp.get(`${GRAPH_API_URL}/debug_token`, { params: { input_token: creds.token, access_token: `${appId}|${appSecret}` } });
-      const exp = Number(r.data?.data?.expires_at);
+      const tokenInfo = r.data?.data;
+      const exp = tokenInfo?.is_valid === true && tokenInfo.expires_at != null ? Number(tokenInfo.expires_at) : NaN;
       if (exp === 0) { out.token_never_expires = true; out.token_expires_at = null; } else if (exp > 0) { out.token_never_expires = false; out.token_expires_at = new Date(exp * 1000); }
     } catch (e) { /* expiry is optional */ }
   }
@@ -1180,18 +1183,20 @@ async function handleInboundAutomation(conversation, message, deps = {}) {
     const now = deps.now || new Date();
     const sendText = deps.sendText || ((phone, body, brandId) => require('./whatsappService.js').sendTextMessage(phone, body, brandId));
     await ensureSchema();
-    const settings = await getInboxSettings();
+    const settings = deps.settings || await getInboxSettings();
     // The customer is mid-flow (typing a new delivery address) — stay out of it.
-    if (message.awaitingAddress || conv.awaiting_address_for) return none;
+    if (!message.optOut && (message.awaitingAddress || conv.awaiting_address_for)) return none;
 
     const isText = type === 'text' && text.trim();
 
     // 1) Opt-out words — whole message match, case-insensitive.
-    if (isText && matchesOptOut(text, settings.opt_out_words)) {
-      if (Number(conv.opted_out) || conv.opted_out === true) return { handled: true, action: 'opt_out_repeat' };
-      const [, meta] = await exec('UPDATE whatsapp_conversations SET opted_out = 1, updatedAt = :now WHERE id = :id AND opted_out = 0', { id: conv.id, now });
-      if (meta && !(meta.affectedRows || meta.changedRows)) return { handled: true, action: 'opt_out_repeat' };
-      if (typeof conversation.set === 'function') { try { conversation.set('opted_out', true, { raw: true }); } catch (_) { /* ignore */ } }
+    if (isText && (message.optOut || matchesOptOut(text, settings.opt_out_words))) {
+      if (!message.newlyOptedOut) {
+        if (Number(conv.opted_out) || conv.opted_out === true) return { handled: true, action: 'opt_out_repeat' };
+        const [, meta] = await exec('UPDATE whatsapp_conversations SET opted_out = 1, updatedAt = :now WHERE id = :id AND opted_out = 0', { id: conv.id, now });
+        if (meta && !(meta.affectedRows || meta.changedRows)) return { handled: true, action: 'opt_out_repeat' };
+        if (typeof conversation.set === 'function') { try { conversation.set('opted_out', true, { raw: true }); } catch (_) { /* ignore */ } }
+      }
       const brand = await brandName(Number(conv.brand_id) || 1);
       await sendAutoText(conv,
         `Done — you won’t get offers from ${brand} on WhatsApp any more. You’ll still get updates about your orders. Reply START if you change your mind.`,
@@ -1200,8 +1205,7 @@ async function handleInboundAutomation(conversation, message, deps = {}) {
     }
 
     // 2) "Where is my order?" → latest order stage + tracking link (max once an hour).
-    // (Skipped while the AI auto chat answers this chat — it covers both.)
-    if (isText && isOrderStatusQuery(text) && !message.aiActive) {
+    if (isText && isOrderStatusQuery(text)) {
       if (!settings.auto_order_status.enabled) return { handled: true, action: 'order_status_off' };
       const lockKey = `${conv.id}:order_status`;
       if (_autoLocks.has(lockKey) || await recentAuto(conv.id, 'order_status', HOUR)) return { handled: true, action: 'order_status_limited' };
@@ -1234,7 +1238,7 @@ async function handleInboundAutomation(conversation, message, deps = {}) {
     }
 
     // 3) Away message — outside opening hours, once per chat every 12 hours.
-    if (!message.aiActive && settings.away.enabled && !isWithinHours(now, settings.away.start, settings.away.end)) {
+    if (settings.away.enabled && !isWithinHours(now, settings.away.start, settings.away.end)) {
       const lockKey = `${conv.id}:away`;
       if (_autoLocks.has(lockKey) || await recentAuto(conv.id, 'away', 12 * HOUR)) return none;
       _autoLocks.add(lockKey);

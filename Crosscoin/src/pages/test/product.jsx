@@ -107,6 +107,13 @@ export default function TestProduct({ preview = true, initialProduct = null, ini
   const [sticky, setSticky] = useState(false); // sticky buy bar visibility
   const [rv, setRv] = useState({ name: '', email: '', rating: 5, comment: '', busy: false, done: false, err: '' });
   const [reviewPhotos, setReviewPhotos] = useState([]);
+  const reviewSectionRef = useRef(null);
+  const openReviewFromLink = router.isReady && router.query.review === 'open';
+  useEffect(() => {
+    if (!productId || !openReviewFromLink || !reviewSectionRef.current) return;
+    setRv((state) => ({ ...state, open: true }));
+    reviewSectionRef.current.scrollIntoView({ block: 'start' });
+  }, [productId, openReviewFromLink]);
   // Shiprocket Checkout (when switched on for CrossCoin): Buy now opens it
   // straight away with just this selection.
   const [srBusy, setSrBusy] = useState(false);
@@ -457,10 +464,10 @@ export default function TestProduct({ preview = true, initialProduct = null, ini
           reviews and FAQ for search engines. */}
       <LazyMount minHeight={700} margin="300px"><SocksComparison /></LazyMount>
 
-      <LazyMount minHeight={1200} margin="300px">
+      <LazyMount minHeight={1200} margin="300px" eager={openReviewFromLink}>
       <div className="wrap">
         {/* Reviews (real) */}
-        <section className="block">
+        <section className="block" ref={reviewSectionRef}>
           <div className="sechead">
             <div><span className="eyebrow">Reviews{prodReviews.count ? ` · ${prodReviews.count}` : ''}</span><h2>What buyers say{prodReviews.avg ? ` · ${prodReviews.avg.toFixed(1)}★` : ''}</h2></div>
             {!rv.done && <button className="btn" disabled={rv.busy} onClick={() => setRv((s) => ({ ...s, open: !s.open }))}>{rv.open ? 'Close' : 'Write a review'}</button>}

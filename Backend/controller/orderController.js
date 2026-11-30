@@ -1332,7 +1332,7 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
     // are refunded from Returns after the parcel arrives).
     refund_due: () => ({
       status: { [Op.in]: ['cancelled', 'order cancelled', 'returned_rto', 'rto delivered'] },
-      payment_status: { [Op.in]: ['paid', 'refund_pending'] },
+      payment_status: { [Op.in]: ['paid', 'refund_pending', 'partial_refund'] },
       payment_type: { [Op.notIn]: ['cod', 'COD'] },
     }),
   };
@@ -1383,6 +1383,15 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
         { replacements: { ids }, type: db.QueryTypes.SELECT }
       ).catch(() => []);
       for (const r of rets) out.set(r.order_id, { ...(out.get(r.order_id) || {}), open_return: r });
+      const refunds = await db.query(
+        `SELECT order_id, SUM(CASE WHEN status = 'refunded' THEN -amount_paid ELSE 0 END) / 100 AS settled,
+                MAX(status = 'refund_pending') AS awaiting_provider
+           FROM payments WHERE order_id IN (:ids) AND amount_paid < 0 GROUP BY order_id`,
+        { replacements: { ids }, type: db.QueryTypes.SELECT }
+      ).catch(() => []);
+      for (const r of refunds) out.set(r.order_id, { ...(out.get(r.order_id) || {}),
+        refunded_amount: Number(r.settled), refund_awaiting_provider: !!Number(r.awaiting_provider),
+      });
     } catch (e) {
       logger.warn('orderDeskExtras skipped: ' + e.message);
     }
@@ -1583,7 +1592,7 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
       // Overrides the status / payment filters above.
       if (refundDue) {
         filter.status = { [Op.in]: ['cancelled', 'order cancelled', 'return_initiated', 'returned_rto', 'rto delivered'] };
-        filter.payment_status = { [Op.in]: ['paid', 'refund_pending'] };
+        filter.payment_status = { [Op.in]: ['paid', 'refund_pending', 'partial_refund'] };
         filter.payment_type = { [Op.notIn]: ['cod', 'COD'] };
       }
 
@@ -2198,7 +2207,7 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
       }
       const { Payment } = require('../model/paymentModel.js');
       const payment = await Payment.findOne({
-        where: { order_id: req.params.id, status: ['successful', 'completed', 'refund_pending'], amount_paid: { [Op.gt]: 0 } },
+        where: { order_id: req.params.id, status: ['successful', 'completed', 'refund_pending', 'partial_refund'], amount_paid: { [Op.gt]: 0 } },
         order: [['createdAt', 'DESC']],
       });
       if (!payment) {
@@ -2212,7 +2221,8 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
         adminId: req.user.id,
         brandId: req.brand?.id || req.brandId || payment.brand_id || 1,
       });
-      res.json({ success: true, message: 'Refund processed successfully', refund: result });
+      res.json({ success: true, message: result.refund.completed
+        ? 'Refund processed successfully' : 'Refund requested. Awaiting payment provider confirmation.', refund: result });
     } catch (error) {
       res.status(400).json({ success: false, message: error.message });
     }

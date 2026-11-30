@@ -1,6 +1,6 @@
 jest.mock('../../config/logging.js', () => ({logger:{info:jest.fn(),warn:jest.fn(),error:jest.fn()}}));
 jest.mock('../../config/db.js', () => ({sequelize:{transaction:jest.fn()}}));
-jest.mock('../../model/paymentModel.js', () => ({Payment:{findByPk:jest.fn(),create:jest.fn()}}));
+jest.mock('../../model/paymentModel.js', () => ({Payment:{findByPk:jest.fn(),findAll:jest.fn(),create:jest.fn()}}));
 jest.mock('../../model/orderModel.js', () => ({Order:{findByPk:jest.fn()}}));
 jest.mock('../../model/orderStatusHistoryModel.js', () => ({OrderStatusHistory:{create:jest.fn()}}));
 jest.mock('../../model/shippingAddressModel.js', () => ({ShippingAddress:{findByPk:jest.fn()}}));
@@ -20,7 +20,7 @@ const custom=require('../../services/customCheckoutService.js');
 const whatsapp=require('../../services/whatsappService.js');
 const loyalty=require('../../services/loyaltyService.js');
 const { sendGARefund } = require('../../integration/googleAnalytics.js');
-const {processRefund}=require('../../services/refundService.js');
+const {processRefund, settleRefund}=require('../../services/refundService.js');
 let scheduled,releaseCommit,commitError;
 const options={paymentId:10,amount:null,reason:'Customer cancelled',adminId:5,brandId:3};
 beforeEach(()=>{
@@ -30,6 +30,7 @@ beforeEach(()=>{
  sequelize.transaction.mockImplementation(async work=>{const result=await work({});await committed;if(commitError)throw commitError;return result;});
  const payment={id:10,order_id:1,brand_id:3,status:'successful',payment_type:'razorpay',payment_gateway:'Razorpay',transaction_id:'pay_fixture',amount_paid:79900};
  payment.update=jest.fn(async patch=>Object.assign(payment,patch));Payment.findByPk.mockResolvedValue(payment);
+ Payment.findAll.mockResolvedValue([]);
  const order={id:1,order_number:'ORDER-1',brand_id:3,user_id:2,shipping_address_id:4,status:'cancelled',payment_status:'refund_pending'};
  order.update=jest.fn(async patch=>Object.assign(order,patch));Order.findByPk.mockResolvedValue(order);
  ShippingAddress.findByPk.mockResolvedValue({phone:'9999999999',full_name:'Test Buyer'});
@@ -70,7 +71,9 @@ test('custom-checkout refund keeps its provider route, amount and brand',async()
  releaseCommit();await processRefund({...options,amount:200});await finish();
  expect(custom.initiateRefund).toHaveBeenCalledWith(3,{transaction_id:'provider_txn',cart_id:'cart-123',amount:200,refund_type:'PARTIAL'});
  expect(gateway.createRefund).not.toHaveBeenCalled();
- expect(loyalty.reversePointsLater).toHaveBeenCalledWith(1,expect.objectContaining({amount:200,ref:'provider_refund_fixture'}));
+ expect(loyalty.reversePointsLater).not.toHaveBeenCalled();
+ expect(whatsapp.sendRefundProcessed).not.toHaveBeenCalled();
+ expect(payment.status).toBe('refund_pending');
  expect(sendGARefund).not.toHaveBeenCalled();
 });
 test.each([0,'0','',NaN,Infinity,-1,'200oops',true,0.001,799.01])('invalid amount %p never calls a gateway or writes a refund',async(amount)=>{
@@ -113,7 +116,38 @@ test('a pending Razorpay refund waits for the processed webhook', async () => {
   await processRefund(options);
   await finish();
   expect(sendGARefund).not.toHaveBeenCalled();
+  expect(whatsapp.sendRefundProcessed).not.toHaveBeenCalled();
   expect(Payment.create).toHaveBeenCalledWith(expect.objectContaining({
+    status: 'refund_pending',
     notes: expect.not.stringContaining('processed by Razorpay'),
   }), expect.anything());
+});
+
+test('a settled partial refund leaves only the remaining balance refundable', async () => {
+  const payment = await Payment.findByPk();
+  payment.status = 'partial_refund';
+  Payment.findAll.mockResolvedValue([{ status: 'refunded', amount_paid: -20000 }]);
+  releaseCommit();
+  await expect(processRefund({ ...options, amount: 600 })).rejects.toThrow('Refund amount');
+  await processRefund(options);
+  expect(gateway.createRefund).toHaveBeenCalledWith('pay_fixture', expect.objectContaining({ amount: 599 }));
+  expect(payment.status).toBe('refunded');
+});
+
+test('provider settlement finalizes a pending ledger row exactly once', async () => {
+  const payment = await Payment.findByPk();
+  payment.status = 'refund_pending';
+  const entry = {
+    id: 53, order_id: 1, brand_id: 3, status: 'refund_pending', amount_paid: -20000,
+    transaction_id: 'provider-refund-1', notes: 'Original payment #10 · Refund for order ORDER-1',
+    update: jest.fn(async (patch) => Object.assign(entry, patch)),
+  };
+  Payment.findAll.mockResolvedValue([entry]);
+  releaseCommit();
+  await expect(settleRefund(entry, 'COMPLETED')).resolves.toBe(true);
+  await finish();
+  await expect(settleRefund(entry, 'COMPLETED')).resolves.toBe(false);
+  expect(payment.status).toBe('partial_refund');
+  expect(whatsapp.sendRefundProcessed).toHaveBeenCalledTimes(1);
+  expect(sendGARefund).toHaveBeenCalledTimes(1);
 });

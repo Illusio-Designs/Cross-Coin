@@ -25,7 +25,7 @@ import { getUserAddresses, createShippingAddress } from '@/lib/api/addresses';
 import { getBestsellers } from '@/lib/api';
 import { fbTrack, viewCart, cartPageView, addShippingInfo, addPaymentInfo } from '@/utils/pixel';
 import { readCartRecovery, clearCartRecoveryParams, fetchRecoveredCart, toRecoveryItems } from '@/utils/cartRecovery';
-import { shiprocketEnabled, openShiprocketCheckout } from '@/lib/api/shiprocketCheckout';
+import { openShiprocketCheckout } from '@/lib/api/shiprocketCheckout';
 import { savePurchaseForThankYou } from '@/lib/thankYou';
 import ShiprocketButton from '@/components/checkout/ShiprocketButton';
 
@@ -347,19 +347,18 @@ export default function CartDrawer() {
       value: items.reduce((s, i) => s + Number(i.price) * i.qty, 0),
       currency: 'INR',
     });
-    if (useShiprocket) {
-      setSrBusy(true);
-      try {
-        await openShiprocketCheckout(e, items.map((i) => ({ variationId: i.variationId, quantity: i.qty || 1, packId: i.packId })), 'cart');
-        return;
-      } catch {
-        // Shiprocket couldn't start: carry on with our own checkout.
-      } finally {
-        setSrBusy(false);
-      }
+    if (items.some((item) => !/^[1-9]\d*$/.test(String(item.variationId)))) {
+      toast.error('Choose an available option for each item before checking out.');
+      return;
     }
-    setCoStep(2);
-    requestAnimationFrame(() => { const b = document.querySelector('.cd-body-checkout'); if (b) b.scrollTop = 0; });
+    setSrBusy(true);
+    try {
+      await openShiprocketCheckout(e, items.map((i) => ({ variationId: i.variationId, quantity: i.qty || 1, packId: i.packId })), 'cart');
+    } catch (error) {
+      toast.error(error.message || 'Checkout could not be started. Please try again.');
+    } finally {
+      setSrBusy(false);
+    }
   };
 
   /* Abandoned-cart capture: once the shopper reaches the checkout step (coStep 2)
@@ -440,10 +439,8 @@ export default function CartDrawer() {
   // checkout step and its coupon box — Shiprocket applies its own coupons, so
   // ours (and the prepaid instant discount) aren't counted then. Needs every
   // line to be a specific variation, since Shiprocket checks out variants.
-  const [srOn, setSrOn] = useState(false);
   const [srBusy, setSrBusy] = useState(false);
-  useEffect(() => { let live = true; shiprocketEnabled().then((on) => { if (live) setSrOn(on); }); return () => { live = false; }; }, []);
-  const useShiprocket = srOn && items.length > 0 && items.every((i) => i.variationId != null);
+  const useShiprocket = true;
 
   const rawShippingFee = parseFloat(selectedFee?.fee || 0);
   const isCod = selectedFee?.orderType === 'cod';

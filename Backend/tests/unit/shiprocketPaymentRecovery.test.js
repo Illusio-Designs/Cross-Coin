@@ -47,16 +47,10 @@ test('rejects COD and ambiguous multiple payment attempts', () => {
   expect(() => verifyShiprocketRecovery(ambiguous, 'platform-1', capture)).toThrow('does not match');
 });
 
-test.each(['crosscoin', 'morbix', 'soxbae', 'velmique', undefined])('blocks native checkout for %s', (slug) => {
+test.each(['crosscoin', 'morbix', 'soxbae', 'velmique', 'gripzus', 'knitwink', 'velquira', undefined])('blocks native checkout for %s', (slug) => {
   const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
   const next = jest.fn();
   shiprocketOnly({ brand: slug ? { slug } : null }, res, next);
   expect(res.status).toHaveBeenCalledWith(409);
   expect(next).not.toHaveBeenCalled();
-});
-
-test.each(['gripzus', 'knitwink', 'velquira'])('preserves checkout for unconfigured brand %s', (slug) => {
-  const next = jest.fn();
-  shiprocketOnly({ brand: { slug } }, {}, next);
-  expect(next).toHaveBeenCalledTimes(1);
 });

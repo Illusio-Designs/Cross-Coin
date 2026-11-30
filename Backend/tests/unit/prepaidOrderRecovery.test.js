@@ -8,7 +8,10 @@ jest.mock('../../services/razorpayService.js', () => ({ getPayment: jest.fn(), g
 jest.mock('../../services/razorpayOrderMatching.js', () => ({ findRazorpayOrderMatches: jest.fn() }));
 jest.mock('../../services/stockReservationService.js', () => ({ getReservationByRazorpayOrder: jest.fn() }));
 jest.mock('../../controller/customCheckoutController.js', () => ({ fetchProviderOrder: jest.fn(), ingestVerifiedOrder: jest.fn() }));
-jest.mock('../../services/customCheckoutService.js', () => ({ parseAttrs: () => ({}), isCodOrder: () => false, verifyRecoveryPrices: jest.fn() }));
+jest.mock('../../services/customCheckoutService.js', () => ({
+  parseAttrs: () => ({}), isCodOrder: () => false, verifyRecoveryPrices: jest.fn(),
+  isConfigured: jest.fn(), listCheckoutOrders: jest.fn(),
+}));
 jest.mock('../../services/errorReporter.js', () => ({ notify: jest.fn() }));
 jest.mock('../../config/db.js', () => ({ sequelize: { transaction: async (fn) => fn({ fixture: true }) } }));
 jest.mock('../../model/orderModel.js', () => ({ Order: { findOne: jest.fn() } }));
@@ -22,6 +25,7 @@ const { fetchProviderOrder, ingestVerifiedOrder } = require('../../controller/cu
 const { notify } = require('../../services/errorReporter.js');
 const { Order } = require('../../model/orderModel.js');
 const recovery = require('../../services/prepaidOrderRecovery.js');
+const shiprocket = require('../../services/customCheckoutService.js');
 
 const payment = { id: 'pay_fixture123', order_id: 'order_fixture123', status: 'captured', currency: 'INR', amount: 44910 };
 const details = {
@@ -78,6 +82,35 @@ test('a capture creates the paid order immediately while Shiprocket still shows 
   expect(ingestVerifiedOrder).toHaveBeenCalledWith(8, details.platform_order_id, early, payment, { prepaidOnly: true, recovery: true });
 });
 
+test('a Shiprocket callback can create the prepaid order using only the Razorpay order reference', async () => {
+  const early = { ...details, status: 'PENDING', payment_status: 'pending' };
+  const fetchPayments = jest.fn().mockResolvedValue({ items: [
+    { ...payment, id: 'pay_attempt123', status: 'failed' }, payment,
+  ] });
+  razorpay.getInstance.mockResolvedValue({ orders: { fetchPayments } });
+  store.findPendingCapture.mockResolvedValueOnce(null).mockResolvedValueOnce(payment.id);
+
+  await expect(recovery.resumeCaptureForCheckout(8, details.platform_order_id, early, { gatewayOrderId: payment.order_id }))
+    .resolves.toMatchObject({ state: 'recovered', order: { id: 42 } });
+  expect(fetchPayments).toHaveBeenCalledWith(payment.order_id);
+  expect(store.queueCaptures).toHaveBeenCalledWith([payment]);
+  expect(ingestVerifiedOrder).toHaveBeenCalledWith(8, details.platform_order_id, early, payment, { prepaidOnly: true, recovery: true });
+});
+
+test('ambiguous captures or a mismatched amount cannot create a prepaid order', async () => {
+  const early = { ...details, status: 'PENDING', payment_status: 'pending' };
+  const fetchPayments = jest.fn()
+    .mockResolvedValueOnce({ items: [payment, { ...payment, id: 'pay_ambiguous123' }] })
+    .mockResolvedValueOnce({ items: [{ ...payment, amount: 100 }] });
+  razorpay.getInstance.mockResolvedValue({ orders: { fetchPayments } });
+  store.findPendingCapture.mockResolvedValue(null);
+
+  await recovery.resumeCaptureForCheckout(8, details.platform_order_id, early, { gatewayOrderId: payment.order_id });
+  await recovery.resumeCaptureForCheckout(8, details.platform_order_id, early, { gatewayOrderId: payment.order_id });
+  expect(store.queueCaptures).not.toHaveBeenCalled();
+  expect(ingestVerifiedOrder).not.toHaveBeenCalled();
+});
+
 test('Razorpay notes can resolve a capture when the saved checkout reference is stale', async () => {
   store.readCheckouts.mockResolvedValue([{ brand_id: 8, checkout_ref: 'stale-checkout' }]);
   store.enabledBrands.mockResolvedValue([{ id: 8 }]);
@@ -108,6 +141,34 @@ test('a capture with an active recovery lease leaves order creation to the claim
   await expect(recovery.resumeCaptureForCheckout(8, details.platform_order_id, details, { paymentId: payment.id }))
     .resolves.toEqual({ state: 'pending' });
   expect(ingestVerifiedOrder).not.toHaveBeenCalled();
+});
+
+test('the recovery job finds a recent exact provider reference when both callbacks were missed', async () => {
+  store.readCheckouts.mockResolvedValue([]);
+  store.enabledBrands.mockResolvedValue([{ id: 8 }]);
+  shiprocket.isConfigured.mockResolvedValue(true);
+  shiprocket.listCheckoutOrders.mockResolvedValue({ result: { orders: [
+    { platform_order_id: 'wrong-same-price', total_amount_payable: 449.1 },
+    { platform_order_id: details.platform_order_id, pg_order_id: payment.order_id },
+  ] } });
+  let claimed = false;
+  store.rows.mockImplementation(async (sql) => {
+    if (sql.includes('FROM prepaid_recovery_schedule')) return [{ recent_due: 0 }];
+    if (sql.includes('FROM prepaid_recovery WHERE lease')) {
+      if (claimed) return [];
+      claimed = true;
+      return [{ ...current }];
+    }
+    if (sql.includes('FROM prepaid_recovery WHERE payment_id')) return [{ ...current }];
+    return [];
+  });
+  store.query.mockImplementation(async (sql, replacements) => {
+    if (sql.includes('UPDATE prepaid_recovery SET lease =') && !claimed) current.lease = replacements.lease;
+  });
+  await expect(recovery.run()).resolves.toMatchObject({ status: 'ok', summary: 'recovered' });
+  expect(fetchProviderOrder).toHaveBeenCalledTimes(1);
+  expect(fetchProviderOrder).toHaveBeenCalledWith(8, details.platform_order_id);
+  expect(ingestVerifiedOrder).toHaveBeenCalledWith(8, details.platform_order_id, details, payment, { prepaidOnly: true, recovery: true });
 });
 
 test('verification rejects missing customer data before creating an order', async () => {

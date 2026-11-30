@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { RefreshIcon } from '@hugeicons/core-free-icons';
 import { adminApi } from '../../services';
@@ -123,23 +123,27 @@ export default function CartsPage({ brandId = '', brands = [], isAdmin = false, 
   const [editRules, setEditRules] = useState(false);
   const [draft, setDraft] = useState(null);
   const [savingRules, setSavingRules] = useState(false);
+  const request = useRef(0);
 
   const load = useCallback(async () => {
+    const id = ++request.current;
     setLoading(true);
     setError('');
     try {
       const params = { days, status: tab };
       if (brandId) params.brandId = brandId;
       const { data: res } = await adminApi.get(API, { params });
-      setData(res || {});
+      if (id === request.current) setData(res || {});
     } catch (e) {
-      setError(errText(e, 'Could not load abandoned carts.'));
+      if (id === request.current) setError(errText(e, 'Could not load abandoned carts.'));
     } finally {
-      setLoading(false);
+      if (id === request.current) setLoading(false);
     }
   }, [days, tab, brandId]);
 
-  useEffect(() => { load(); }, [load]);
+  const latestLoad = useRef(load);
+  latestLoad.current = load;
+  useEffect(() => { load(); return () => { request.current++; }; }, [load]);
 
   const flow = data?.flow || {};
   const rules = data?.rules || null;
@@ -167,7 +171,7 @@ export default function CartsPage({ brandId = '', brands = [], isAdmin = false, 
       const { data: res } = await adminApi.post(`${API}/${row.id}/send-now`);
       if (res && res.success === false) throw new Error(res.message || 'Not sent');
       showSuccess('messageSent', 'Reminder submitted to WhatsApp');
-      load();
+      latestLoad.current();
     } catch (e) {
       showError('sendFailed', errText(e, 'Could not send the reminder.'));
     } finally {
@@ -191,7 +195,7 @@ export default function CartsPage({ brandId = '', brands = [], isAdmin = false, 
     e.preventDefault();
     const wait = Number(draft.waitHours);
     const min = Number(draft.minValue);
-    if (!Number.isFinite(wait) || wait < 0 || wait > 72) { showError('fieldRequired', 'Wait time must be between 0 and 72 hours.'); return; }
+    if (!Number.isFinite(wait) || wait < 0 || wait > 23) { showError('fieldRequired', 'Wait time must be between 0 and 23 hours.'); return; }
     if (!Number.isFinite(min) || min < 0) { showError('fieldRequired', 'Minimum cart value can’t be negative.'); return; }
     const body = {
       waitHours: wait,
@@ -345,7 +349,7 @@ export default function CartsPage({ brandId = '', brands = [], isAdmin = false, 
             <b>Change rules</b>
             <div className="wpb-form-grid">
               <label className="wpb-field">Wait before messaging (hours)
-                <input className="wpb-input" type="number" min="0" max="72" step="0.25" inputMode="decimal"
+                <input className="wpb-input" type="number" min="0" max="23" step="0.25" inputMode="decimal"
                   value={draft.waitHours} onChange={(e) => setDraft((d) => ({ ...d, waitHours: e.target.value }))} />
               </label>
               <label className="wpb-field">Don’t send from

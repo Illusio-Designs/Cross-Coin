@@ -4,6 +4,18 @@ const { Op } = require("sequelize");
 const { sequelize } = require("../config/db.js");
 const { logger } = require('../config/logging.js');
 
+async function preserveOrderAddress(address, transaction) {
+  const { Order } = require('../model/orderModel.js');
+  const where = { shipping_address_id: address.id };
+  if (!await Order.count({ where, transaction })) return;
+  const snapshot = await ShippingAddress.create({
+    full_name: address.full_name, address: address.address, landmark: address.landmark,
+    city: address.city, state: address.state, pincode: address.pincode,
+    country: address.country, phone: address.phone,
+  }, { transaction });
+  await Order.update({ shipping_address_id: snapshot.id }, { where, transaction, silent: true });
+}
+
 // Create a new shipping address
 module.exports.createShippingAddress = async (req, res) => {
   const transaction = await sequelize.transaction();
@@ -242,6 +254,7 @@ module.exports.updateShippingAddress = async (req, res) => {
         user_id: userId,
       },
       transaction,
+      lock: true,
     });
 
     if (!shippingAddress) {
@@ -299,6 +312,10 @@ module.exports.updateShippingAddress = async (req, res) => {
 
     // Only update phone when explicitly provided; use instance setter
     // to ensure the Sequelize setter encrypts the value properly.
+    if (phone_number !== undefined || Object.keys(updatePayload).some((key) =>
+      key !== 'is_default' && updatePayload[key] !== shippingAddress[key])) {
+      await preserveOrderAddress(shippingAddress, transaction);
+    }
     if (phone_number !== undefined) {
       shippingAddress.phone = phone_number; // Triggers Sequelize setter (encrypts)
     }
@@ -360,6 +377,7 @@ module.exports.deleteShippingAddress = async (req, res) => {
         user_id: userId,
       },
       transaction,
+      lock: true,
     });
 
     if (!shippingAddress) {
@@ -371,6 +389,7 @@ module.exports.deleteShippingAddress = async (req, res) => {
     const wasDefault = shippingAddress.is_default;
 
     // Delete the address
+    await preserveOrderAddress(shippingAddress, transaction);
     await shippingAddress.destroy({ transaction });
 
     // If the deleted address was the default, set a new default
@@ -486,26 +505,13 @@ module.exports.createGuestShippingAddress = async (req, res) => {
       });
     }
 
-    const bcrypt = require('bcrypt');
-    const { User } = require('../model/userModel.js');
     const digits = String(phone_number).replace(/\D/g, '').slice(-10);
-
-    // Find or create consumer user — no GuestUser created
-    let user = await User.findOne({ where: { phone: digits }, transaction });
-    if (!user) user = await User.findOne({ where: { email: email.toLowerCase() }, transaction });
-    if (!user) {
-      const tempPassword = await bcrypt.hash(Math.random().toString(36).slice(-10), 10);
-      user = await User.create({
-        username: `${firstName} ${lastName || ''}`.trim(),
-        email: email.toLowerCase(),
-        phone: digits,
-        password: tempPassword,
-        role: 'consumer',
-      }, { transaction });
-    }
+    const guest = await GuestUser.create({
+      firstName, lastName: lastName || '', email: email.toLowerCase(), phone: digits,
+    }, { transaction });
 
     const shippingAddress = await ShippingAddress.create({
-      user_id: user.id,
+      guest_user_id: guest.id,
       full_name: `${firstName} ${lastName || ''}`.trim(),
       address,
       landmark: landmark || null,
@@ -513,7 +519,7 @@ module.exports.createGuestShippingAddress = async (req, res) => {
       pincode: postal_code,
       country: country || 'India',
       phone: phone_number,
-      is_default: true,
+      is_default: false,
     }, { transaction });
 
     await transaction.commit();
