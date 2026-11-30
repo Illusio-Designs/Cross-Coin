@@ -402,6 +402,8 @@ const COD_REMITTANCE_LABEL = {
 function codRemittanceIssue(report) {
   if (report?.issues?.includes("access_denied")) return "iThink denied access to the remittance. Check the account credentials and remittance access.";
   if (report?.issues?.includes("timeout")) return "iThink took too long to respond. Try checking the remittance again.";
+  if (report?.issues?.includes("account_setup_failed")) return "One or more iThink accounts could not be loaded.";
+  if (report?.issues?.includes("payout_unavailable")) return "iThink returned shipment details without a complete payout total.";
   return null;
 }
 
@@ -449,7 +451,7 @@ function CodRemittance() {
               : `${plural(report.rows.length, "shipment")} · ${num(report.matched)} matched · ${num(report.rows.length - report.matched)} need review`}
             {report.netRemittedPaise != null && ` · Net remitted ${rupees.format(report.netRemittedPaise / 100)}`}
           </p>
-          {!report.rows.length && report.status === "ok" && <p className="pl-small">No shipments reported for this remittance date.</p>}
+          {!report.rows.length && report.status === "ok" && <p className="pl-small">No shipments reported for this remittance date. Select the courier’s payout date.</p>}
           {report.rows.length > 0 && (
             <div className="pl-scroll pl-rzp__scan-table">
               <table className="pl-table" aria-label="iThink COD remittance">

@@ -13,32 +13,40 @@ function parseRupees(value) {
 async function configuredAccounts() {
   const Brand = require('../model/brandModel.js');
   const brands = await Brand.findAll({ where: { status: 'active' }, attributes: ['id'] });
-  const providers = await Promise.all(brands.map(async ({ id }) => {
+  const providers = await Promise.allSettled(brands.map(async ({ id }) => {
     const provider = await getShippingProvider(id);
     await provider.initialize();
     return provider;
   }));
   const accounts = new Map();
-  for (const provider of providers) {
+  for (const result of providers) {
+    if (result.status !== 'fulfilled') continue;
+    const provider = result.value;
     if (provider.accessToken && provider.secretKey &&
         (process.env.NODE_ENV !== 'production' || provider.env === 'production')) {
       // Brand settings can resolve to the same shared courier account.
       accounts.set(JSON.stringify([provider.env, provider.accessToken, provider.secretKey]), provider);
     }
   }
-  return [...accounts.values()];
+  return { accounts: [...accounts.values()], setupFailed: providers.some((result) => result.status === 'rejected') };
 }
 
 async function reconcileCod(date) {
-  const accounts = await configuredAccounts();
-  if (!accounts.length) return { status: 'not_configured', rows: [] };
-  const checks = await Promise.allSettled(accounts.map((provider) => provider.getCodRemittance(date)));
+  const { accounts, setupFailed } = await configuredAccounts();
+  if (!accounts.length) return setupFailed
+    ? { status: 'unavailable', rows: [], issues: ['account_setup_failed'] }
+    : { status: 'not_configured', rows: [] };
+  const checks = await Promise.allSettled(accounts.map(async (provider) => provider.getCodRemittance(date)));
   const reports = checks.flatMap((check) => check.status === 'fulfilled' ? [check.value] : []);
-  const issues = [...new Set(reports.flatMap((report) => report.issues || []))];
-  const summariesComplete = reports.length === accounts.length && reports.every((report) => Array.isArray(report.summary));
-  const shipmentsComplete = reports.length === accounts.length && reports.every((report) => Array.isArray(report.shipments));
+  const issues = new Set(reports.flatMap((report) => report.issues || []));
+  if (setupFailed) issues.add('account_setup_failed');
+  if (reports.length !== accounts.length) issues.add('provider_error');
+  const summariesComplete = !setupFailed && reports.length === accounts.length && reports.every((report) => Array.isArray(report.summary));
+  const shipmentsComplete = !setupFailed && reports.length === accounts.length && reports.every((report) => Array.isArray(report.shipments));
   const shipmentsAvailable = reports.some((report) => Array.isArray(report.shipments));
-  if (!shipmentsAvailable && !reports.some((report) => Array.isArray(report.summary))) return { status: 'unavailable', rows: [], ...(issues.length ? { issues } : {}) };
+  if (!shipmentsAvailable && !reports.some((report) => Array.isArray(report.summary))) {
+    return { status: 'unavailable', rows: [], ...(issues.size ? { issues: [...issues] } : {}) };
+  }
 
   const byAwb = new Map();
   for (const entry of reports.flatMap((report) => report.shipments || [])) {
@@ -58,15 +66,20 @@ async function reconcileCod(date) {
   const matches = new Map();
   const keys = [...byAwb.keys()];
   for (let offset = 0; offset < keys.length; offset += 300) {
-    const orders = await sequelize.query(`SELECT s.waybill, s.tracking_number, o.order_number, o.final_amount, o.payment_type,
+    const orders = await sequelize.query(`SELECT s.waybill, s.tracking_number, o.shipping_waybill,
+        o.tracking_number AS order_tracking_number, o.order_number, o.final_amount, o.payment_type,
         (o.status = 'delivered' OR EXISTS (
           SELECT 1 FROM order_status_history h WHERE h.order_id = o.id AND h.status = 'delivered'
         )) AS delivery_confirmed
-      FROM order_shipments s INNER JOIN orders o ON o.id = s.order_id
-      WHERE LOWER(s.provider) = 'ithink' AND (s.waybill IN (:awb) OR s.tracking_number IN (:awb))`,
+      FROM orders o LEFT JOIN order_shipments s ON s.order_id = o.id
+      WHERE (s.id IS NULL OR LOWER(s.provider) = 'ithink')
+        AND (s.waybill IN (:awb) OR s.tracking_number IN (:awb)
+          OR o.shipping_waybill IN (:awb) OR o.tracking_number IN (:awb))`,
     { replacements: { awb: keys.slice(offset, offset + 300) }, type: QueryTypes.SELECT });
     for (const order of orders) {
-      for (const key of new Set([order.waybill, order.tracking_number].filter(Boolean).map((awb) => awb.toUpperCase()))) {
+      const waybills = [order.waybill, order.tracking_number, order.shipping_waybill, order.order_tracking_number];
+      for (const key of new Set(waybills.filter(Boolean).map((awb) => String(awb).trim().toUpperCase()))) {
+        if (!byAwb.has(key)) continue;
         if (!matches.has(key)) matches.set(key, new Map());
         matches.get(key).set(order.order_number, order);
       }
@@ -85,13 +98,15 @@ async function reconcileCod(date) {
       : amountPaise === expectedPaise ? 'matched' : 'amount_mismatch';
     return { awb, amountPaise, status, orderNumber: order?.order_number || null, expectedPaise };
   });
-  const remittances = reports.flatMap((report) => report.summary || []);
-  const amounts = remittances.map((entry) => parseRupees(entry.cod_remitted));
-  const complete = summariesComplete && shipmentsComplete;
-  const netRemittedPaise = summariesComplete && (amounts.length || (shipmentsComplete && !rows.length)) && amounts.every((value) => value != null)
+  const amounts = reports.flatMap((report) => (report.summary || []).map((entry) => parseRupees(entry?.cod_remitted)));
+  const payoutUnknown = reports.some((report) => Array.isArray(report.summary) && !report.summary.length && report.shipments?.length)
+    || amounts.some((value) => value == null);
+  if (payoutUnknown) issues.add('payout_unavailable');
+  const complete = summariesComplete && shipmentsComplete && !payoutUnknown;
+  const netRemittedPaise = summariesComplete && !payoutUnknown && (amounts.length || (shipmentsComplete && !rows.length))
     ? amounts.reduce((sum, value) => sum + value, 0) : null;
   return { status: complete ? 'ok' : 'partial', netRemittedPaise, rows, shipmentsAvailable,
-    ...(issues.length ? { issues } : {}),
+    ...(issues.size ? { issues: [...issues] } : {}),
     matched: rows.filter((row) => row.status === 'matched').length };
 }
 

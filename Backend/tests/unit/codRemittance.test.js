@@ -34,7 +34,7 @@ test('reconciles remittance AWBs across brands and reads a shared iThink account
 test('keeps a provider failure separate from an empty remittance report', async () => {
   getShippingProvider.mockResolvedValue({ initialize: async () => {}, env: 'production',
     accessToken: 'fixture', secretKey: 'fixture', getCodRemittance: async () => { throw new Error('fixture timeout'); } });
-  await expect(reconcileCod('2026-11-25')).resolves.toEqual({ status: 'unavailable', rows: [] });
+  await expect(reconcileCod('2026-11-25')).resolves.toEqual({ status: 'unavailable', rows: [], issues: ['provider_error'] });
 });
 
 test('keeps the net payout available when shipment details fail', async () => {
@@ -91,4 +91,46 @@ test('distinguishes missing amounts from mismatches and only matches delivery-co
   expect(sequelize.query).toHaveBeenLastCalledWith(
     expect.stringContaining("h.order_id = o.id AND h.status = 'delivered'"), expect.anything(),
   );
+});
+
+test('reconciles manually saved order AWBs and excludes shipments assigned to another provider', async () => {
+  const { Sequelize } = require('sequelize');
+  const db = new Sequelize('sqlite::memory:', { logging: false });
+  try {
+    await db.query('CREATE TABLE orders (id INTEGER, order_number TEXT, final_amount TEXT, payment_type TEXT, status TEXT, shipping_waybill TEXT, tracking_number TEXT)');
+    await db.query('CREATE TABLE order_shipments (id INTEGER, order_id INTEGER, provider TEXT, waybill TEXT, tracking_number TEXT)');
+    await db.query('CREATE TABLE order_status_history (order_id INTEGER, status TEXT)');
+    await db.query(`INSERT INTO orders VALUES
+      (1, 'CC-1', '449.10', 'cod', 'delivered', 'MANUAL-1', NULL),
+      (2, 'CC-2', '449.10', 'cod', 'delivered', NULL, 'MANUAL-2'),
+      (3, 'CC-3', '449.10', 'cod', 'delivered', 'OTHER-1', NULL),
+      (4, 'CC-4', '449.10', 'cod', 'return_initiated', 'CORRECTED-1', NULL)`);
+    await db.query("INSERT INTO order_shipments VALUES (13, 3, 'fship', 'OTHER-1', NULL), (14, 4, 'iThink', 'OLD-1', NULL)");
+    await db.query("INSERT INTO order_status_history VALUES (4, 'delivered')");
+    sequelize.query.mockImplementationOnce((sql, options) => db.query(sql, options));
+    Brand.findAll.mockResolvedValue([{ id: 1 }]);
+    getShippingProvider.mockResolvedValue({ initialize: async () => {}, env: 'production',
+      accessToken: 'fixture', secretKey: 'fixture', getCodRemittance: async () => ({
+        summary: [{ cod_remitted: '1000.00' }],
+        shipments: ['MANUAL-1', 'MANUAL-2', 'OTHER-1', 'CORRECTED-1'].map((awb) => ({ airway_bill_no: awb, price: '449.10' })),
+      }) });
+    const result = await reconcileCod('2026-11-25');
+    expect(result.rows.map(({ status, orderNumber }) => [status, orderNumber])).toEqual([
+      ['matched', 'CC-1'], ['matched', 'CC-2'], ['missing', null], ['matched', 'CC-4'],
+    ]);
+  } finally {
+    await db.close();
+  }
+});
+
+test('preserves available shipment results if another account cannot initialize', async () => {
+  Brand.findAll.mockResolvedValue([{ id: 1 }, { id: 2 }]);
+  getShippingProvider.mockResolvedValueOnce({ initialize: async () => {}, env: 'production',
+    accessToken: 'fixture', secretKey: 'fixture', getCodRemittance: async () => ({
+      summary: [{ cod_remitted: '400.00' }], shipments: [{ airway_bill_no: 'AWB1', price: '449.10' }],
+    }) }).mockRejectedValueOnce(new Error('fixture account setup failure'));
+  sequelize.query.mockResolvedValueOnce([{ waybill: 'AWB1', order_number: 'CC-1', payment_type: 'cod', delivery_confirmed: 1, final_amount: '449.10' }]);
+  await expect(reconcileCod('2026-11-25')).resolves.toMatchObject({
+    status: 'partial', matched: 1, netRemittedPaise: null, issues: ['account_setup_failed'],
+  });
 });
