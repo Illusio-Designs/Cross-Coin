@@ -391,11 +391,10 @@ export default function TestProduct({ preview = true, initialProduct = null, ini
             </div>
 
             <ShiprocketButton label="BUY NOW" onClick={onBuyNow} busy={srBusy} />
+            <ProductVideos videos={productVideos} />
             {prodReviews.items.length > 0 && <div style={{ marginTop: 18 }}><ProductReviewCarousel key={p.id} reviews={prodReviews.items} /></div>}
           </div>
         </div>
-
-        <ProductVideos videos={productVideos} />
 
         {/* About + Specifications — Morbix-style (description left, spec list right) */}
         <section className="block">
