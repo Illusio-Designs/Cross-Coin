@@ -1,37 +1,52 @@
 import ProtectedRoute from "../../components/common/ProtectedRoute";
 import Sidebar from "../../components/Sidebar/Sidebar.jsx";
-import CardGrid from '../../components/Dashboard/Card';
 import DashboardHeader from '../../components/Dashboard/DashboardHeader';
 import { useState, useEffect, Fragment } from "react";
+import dynamic from "next/dynamic";
 import { useAuth } from "../../context/AuthContext";
 import { SkeletonPage } from "../../components/ui/Skeleton";
 import { handleViewChange, getViewFromPath } from "../../utils/dashboardRouting";
 
-import Products from "./products/products";
-import Categories from "./products/categories";
-import Attributes from "./products/attributes";
-import PackPricing from "./products/pack-pricing";
-import Orders from "./orders/orders";
-import Consumers from "./consumers/consumers";
-import Leads from "./consumers/leads";
-import CustomerProfile from "./consumers/customer";
-import Payments from "./payments/payments";
-import Loyalty from "./loyalty/loyalty";
-import ShippingFees from "./shipping/shippingFees";
-import Coupons from "./coupon/coupons";
-import Reviews from "./reviews/reviews";
-import SeoHub from "./seo/hub";
-import Slider from "./slider/slider";
-import MediaGallery from "./media/gallery";
-import { Policies } from "./policies";
-import { BrandManager } from "./brands";
-import { Blogs } from "./blogs";
-import { WhatsAppManager } from "./whatsapp";
-import StaffUsers from "./staff-users/staffUsers";
-import ReportHub, { LEGACY_REPORT_VIEWS } from "./reports/ReportHub";
-import SystemHealth from "./system/systemHealth";
-import ServerLogs from "./system/serverLogs";
-import AuditLog from "./system/auditLog";
+const page = (importer) => dynamic(importer, { loading: () => <SkeletonPage kpis={0} rows={7} cols={5} label="Loading page…" /> });
+const CardGrid = page(() => import('../../components/Dashboard/Card'));
+const Products = page(() => import("./products/products"));
+const Categories = page(() => import("./products/categories"));
+const Attributes = page(() => import("./products/attributes"));
+const PackPricing = page(() => import("./products/pack-pricing"));
+const Orders = page(() => import("./orders/orders"));
+const Consumers = page(() => import("./consumers/consumers"));
+const Leads = page(() => import("./consumers/leads"));
+const CustomerProfile = page(() => import("./consumers/customer"));
+const Payments = page(() => import("./payments/payments"));
+const Loyalty = page(() => import("./loyalty/loyalty"));
+const ShippingFees = page(() => import("./shipping/shippingFees"));
+const Coupons = page(() => import("./coupon/coupons"));
+const Reviews = page(() => import("./reviews/reviews"));
+const SeoHub = page(() => import("./seo/hub"));
+const Slider = page(() => import("./slider/slider"));
+const MediaGallery = page(() => import("./media/gallery"));
+const Policies = page(() => import("./policies").then((module) => module.Policies));
+const BrandManager = page(() => import("./brands").then((module) => module.BrandManager));
+const Blogs = page(() => import("./blogs").then((module) => module.Blogs));
+const WhatsAppManager = page(() => import("./whatsapp").then((module) => module.WhatsAppManager));
+const StaffUsers = page(() => import("./staff-users/staffUsers"));
+const ReportHub = page(() => import("./reports/ReportHub"));
+const SystemHealth = page(() => import("./system/systemHealth"));
+const ServerLogs = page(() => import("./system/serverLogs"));
+const AuditLog = page(() => import("./system/auditLog"));
+
+const LEGACY_REPORT_VIEWS = {
+  reports: { group: 'sales', tab: 'overview' },
+  'revenue-profit': { group: 'sales', tab: 'profit' },
+  'report-products': { group: 'sales', tab: 'products' },
+  'report-inventory': { group: 'sales', tab: 'inventory' },
+  'report-location': { group: 'sales', tab: 'location' },
+  'traffic-report': { group: 'marketing', tab: 'traffic' },
+  'report-ads': { group: 'marketing', tab: 'ads' },
+  'report-marketing-orders': { group: 'marketing', tab: 'marketing-orders' },
+  'report-coupons': { group: 'marketing', tab: 'coupons' },
+  'report-customers': { group: 'marketing', tab: 'customers' },
+};
 import { HugeiconsIcon } from '@hugeicons/react';
 import { UnavailableIcon } from '@hugeicons/core-free-icons';
 
