@@ -91,7 +91,7 @@ function orderBookingError(order) {
         if (recovery.stage !== 'failed' && !recovery.active) {
             return 'The booking retry did not finish. Check iThink for an AWB before retrying.';
         }
-        return recovery.skipped ? `${recovery.reason} Skipped courier service: ${recovery.skipped}.` : recovery.reason;
+        return recovery.skipped ? `${recovery.reason} Previously flagged courier service: ${recovery.skipped}.` : recovery.reason;
     }
     if (/partially saved/i.test(error || '')) {
         return 'The courier may have saved part of this shipment. Check the order in iThink for an AWB before booking again.';

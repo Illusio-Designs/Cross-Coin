@@ -319,7 +319,7 @@ test('the manual booking endpoint preserves a partial booking for AWB review', a
 
 const reviewedError = 'iThink did not confirm an AWB. delhivery surface reported a pincode serviceability error while booking delivery to 400078 and may have saved part of the shipment. Check the order in iThink before booking again.';
 
-test('a reviewed retry skips the rejected courier service and keeps normal eligibility checks', async () => {
+test('a reviewed retry tries quoted alternatives before the previously rejected service', async () => {
   const provider = providerWith([
     { logistics: 'Delhivery', service_type: 'Surface', cod: 'Y', rate: 50 },
     { logistics: 'Xpressbees', service_type: 'Surface', cod: 'Y', rate: 75 },
@@ -328,6 +328,64 @@ test('a reviewed retry skips the rejected courier service and keeps normal eligi
   await expect(shipping.autoSelectCourierWithFallback(order, provider, null, null, {
     bookingError: reviewedError, skipCourier: 'delhivery/surface',
   })).resolves.toMatchObject({ success: true, selection: { courier: 'xpressbees/surface' } });
+  expect(book).toHaveBeenCalledTimes(1);
+  expect(book).toHaveBeenCalledWith(order, null, provider, 'ithink', 'xpressbees', 'surface', reviewedError);
+});
+
+test('a reviewed retry uses a quoted forward service omitted by the PIN matrix', async () => {
+  const retryOrder = { ...order, ShippingAddress: { pincode: '313027' } };
+  const provider = new IThinkService();
+  jest.spyOn(provider, 'initialize').mockResolvedValue(undefined);
+  provider.axiosInstance = { post: jest.fn().mockResolvedValue({ data: { status: 'success', data: [
+    { logistic_name: 'Delhivery', logistic_service_type: 'Surface', cod: 'Y', rate: 102 },
+    { logistic_name: 'Delhivery', logistic_service_type: 'Air', cod: 'Y', rate: 110 },
+    { logistic_name: 'Shadowfax', logistic_service_type: 'Surface', cod: 'Y', rate: 66 },
+  ] } }) };
+  jest.spyOn(provider, 'checkServiceability')
+    .mockResolvedValueOnce({ data: { 313027: { Shadowfax: { Surface: { cod: 'Y' } } } } })
+    .mockResolvedValueOnce({ data: { 363641: { Shadowfax: { Surface: { pickup: 'Y' } } } } });
+  const book = jest.spyOn(shipping, 'enhancedSyncSingleOrder').mockResolvedValue({ success: true, waybill: 'AWB-NEW' });
+  await expect(shipping.autoSelectCourierWithFallback(retryOrder, provider, null, null, {
+    bookingError: reviewedError, skipCourier: 'delhivery/surface',
+  })).resolves.toMatchObject({ success: true, selection: { courier: 'delhivery/air', source: 'forward shipment quote' } });
+  expect(book).toHaveBeenCalledTimes(1);
+  expect(book).toHaveBeenCalledWith(retryOrder, null, provider, 'ithink', 'delhivery', 'air', reviewedError);
+});
+
+test.each([
+  { rate: { service_type: 'Surface', cod: 'Y', rate: 102 }, triesPreviouslyRejected: true },
+  { rate: { cod: 'Y', rate: 102 }, triesPreviouslyRejected: false },
+  { rate: { service_type: 'Surface', cod: 'N', rate: 102 }, triesPreviouslyRejected: false },
+  { rate: { service_type: 'Surface', cod: 'Y', pickup: 'N', rate: 102 }, triesPreviouslyRejected: false },
+  { rate: { service_type: 'Surface', cod: 'Y', rate: 0 }, triesPreviouslyRejected: false },
+])('a reviewed retry reuses the previously rejected service only with a usable quote ($rate)', async ({ rate, triesPreviouslyRejected }) => {
+  const provider = providerWith([{ logistics: 'Delhivery', ...rate }]);
+  const book = jest.spyOn(shipping, 'enhancedSyncSingleOrder').mockImplementation(async (_order, _transaction, _provider, _name, logistics, serviceType) =>
+    logistics === 'delhivery' && serviceType === 'surface'
+      ? { success: true, waybill: 'AWB-NEW' }
+      : rejected);
+  const result = await shipping.autoSelectCourierWithFallback(order, provider, null, null, {
+    bookingError: reviewedError, skipCourier: 'delhivery/surface',
+  });
+
+  const tried = book.mock.calls.map(call => call.slice(4, 6).join('/'));
+  expect(tried).toEqual(triesPreviouslyRejected
+    ? ['delhivery/air', 'xpressbees/surface', 'delhivery/surface']
+    : ['delhivery/air', 'xpressbees/surface']);
+  expect(result.success).toBe(triesPreviouslyRejected);
+});
+
+test('a reviewed retry stops when a quoted alternative has an uncertain booking outcome', async () => {
+  const provider = providerWith([
+    { logistics: 'Delhivery', service_type: 'Surface', cod: 'Y', rate: 102 },
+    { logistics: 'Xpressbees', service_type: 'Surface', cod: 'Y', rate: 80 },
+  ]);
+  const book = jest.spyOn(shipping, 'enhancedSyncSingleOrder')
+    .mockResolvedValue({ success: false, requiresReview: true, error: 'iThink did not confirm an AWB.' });
+
+  await expect(shipping.autoSelectCourierWithFallback(order, provider, null, null, {
+    bookingError: reviewedError, skipCourier: 'delhivery/surface',
+  })).resolves.toMatchObject({ success: false, requiresReview: true });
   expect(book).toHaveBeenCalledTimes(1);
   expect(book).toHaveBeenCalledWith(order, null, provider, 'ithink', 'xpressbees', 'surface', reviewedError);
 });

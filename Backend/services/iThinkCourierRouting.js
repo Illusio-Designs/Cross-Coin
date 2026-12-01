@@ -72,6 +72,8 @@ function eligibleCouriers(rows, route, useMatrix) {
       ...c.raw,
       logistics: c.code.toLowerCase(),
       s_type: c.s_type.trim().toLowerCase(),
+      serviceType: c.serviceType,
+      pickup: c.pickup,
       cod: c.cod,
       prepaid: c.prepaid,
     }];
@@ -108,15 +110,23 @@ async function discoverIThinkCouriers(provider, route, useMatrix = false) {
   return eligibleCouriers(matching, route, true);
 }
 
+function courierQuote(courier) {
+  const raw = courier.raw || courier;
+  const amount = raw.total_charges ?? raw.total_amount ?? raw.freight_charges ?? raw.shipping_charge ?? raw.rate;
+  const value = Number(amount);
+  return amount != null && amount !== '' && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function isQuotedIThinkService(courier, route) {
+  const payment = route.paymentMode === 'COD' ? courier.cod : courier.prepaid;
+  return Boolean(courier.serviceType) && yes(payment) &&
+    (courier.pickup == null || courier.pickup === '' || yes(courier.pickup)) && courierQuote(courier) > 0;
+}
+
 function orderIThinkOptions(options, route) {
   const preferredIndex = (courier) => route.preferred.findIndex((name) =>
     courier.logistics.toLowerCase().includes(name));
-  const quote = (courier) => {
-    const raw = courier.raw || courier;
-    const amount = raw.total_charges ?? raw.total_amount ?? raw.freight_charges ?? raw.shipping_charge ?? raw.rate;
-    const value = Number(amount);
-    return amount != null && amount !== '' && Number.isFinite(value) && value >= 0 ? value : Infinity;
-  };
+  const quote = (courier) => courierQuote(courier) ?? Infinity;
   // First choose an eligible courier from the configured top three. A lower
   // quoted charge wins; the admin's order breaks ties or missing-rate cases.
   // Other couriers are safety fallbacks when all three cannot take the route.
@@ -130,4 +140,4 @@ function orderIThinkOptions(options, route) {
   });
 }
 
-module.exports = { getIThinkRoute, describeIThinkRoute, isCourierExcluded, courierKey, discoverIThinkCouriers, orderIThinkOptions, isCourierRouteRejection, isUnconfirmedIThinkBooking, ITHINK_RECOVERY_ORDER_STATES, canRecoverIThinkBooking, isActiveIThinkRecovery, reviewedCourierKey, makeRecoveryStatus, isIThinkCod, calculateIThinkShipmentDimensions };
+module.exports = { getIThinkRoute, describeIThinkRoute, isCourierExcluded, courierKey, discoverIThinkCouriers, orderIThinkOptions, isQuotedIThinkService, isCourierRouteRejection, isUnconfirmedIThinkBooking, ITHINK_RECOVERY_ORDER_STATES, canRecoverIThinkBooking, isActiveIThinkRecovery, reviewedCourierKey, makeRecoveryStatus, isIThinkCod, calculateIThinkShipmentDimensions };

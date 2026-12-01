@@ -192,7 +192,7 @@ class IThinkService {
       const couriers = extractIThinkCouriers(raw).map((courier) => ({
         ...courier.raw,
         logistics: courier.code,
-        s_type: courier.s_type,
+        s_type: courier.serviceType,
       }));
 
       logger.debug(`Found ${couriers.length} courier options`);

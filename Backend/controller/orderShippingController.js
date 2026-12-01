@@ -106,7 +106,7 @@ module.exports.autoSelectCourierWithFallback = autoSelectCourierWithFallback;
 
 const {
   getIThinkRoute, describeIThinkRoute, isCourierExcluded, courierKey,
-  discoverIThinkCouriers, orderIThinkOptions, isCourierRouteRejection, isUnconfirmedIThinkBooking, ITHINK_RECOVERY_ORDER_STATES, canRecoverIThinkBooking, isActiveIThinkRecovery, makeRecoveryStatus, isIThinkCod,
+  discoverIThinkCouriers, orderIThinkOptions, isQuotedIThinkService, isCourierRouteRejection, isUnconfirmedIThinkBooking, ITHINK_RECOVERY_ORDER_STATES, canRecoverIThinkBooking, isActiveIThinkRecovery, makeRecoveryStatus, isIThinkCod,
 } = require('../services/iThinkCourierRouting.js');
 
 // Try an explicit pick first. Use rate results and then the domestic courier
@@ -138,7 +138,7 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
   const tried = new Set();
   const tryCourier = async (courier, source) => {
     const key = courierKey(courier);
-    if (key === recovery?.skipCourier || tried.has(key) || isCourierExcluded(route, courier.logistics)) return null;
+    if (tried.has(key) || isCourierExcluded(route, courier.logistics)) return null;
     tried.add(key);
 
     const args = [order, transaction, provider, 'ithink', courier.logistics, courier.s_type];
@@ -155,9 +155,8 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
     return null;
   };
 
-  // Check both ends of the route and the order's payment mode before ANY
-  // booking attempt. The rate quote also checks that exact route and supplies
-  // a price. Use it as a fallback only when the pincode matrix is unavailable.
+  // Get the exact forward shipment quote and the general pincode matrix.
+  // Reviewed retries use explicit quoted services even if the matrix omits them.
   const [rateReply, matrixReply] = await Promise.allSettled([
     discoverIThinkCouriers(provider, route, false),
     discoverIThinkCouriers(provider, route, true),
@@ -176,7 +175,13 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
     logistics: String(selected.logistics || '').trim().toLowerCase(),
     s_type: String(selected.s_type || 'surface').trim().toLowerCase(),
   }) : null;
-  const ranked = orderIThinkOptions(candidates, route);
+  const quotedServices = recovery ? orderIThinkOptions(rates.filter(courier => isQuotedIThinkService(courier, route)), route) : [];
+  const ranked = orderIThinkOptions(candidates, route).filter(courier => courierKey(courier) !== recovery?.skipCourier);
+  for (const courier of quotedServices) {
+    if (courierKey(courier) === recovery.skipCourier) continue;
+    const result = await tryCourier(courier, 'forward shipment quote');
+    if (result) return result;
+  }
   if (selectedKey) {
     const chosen = ranked.find((courier) => courierKey(courier) === selectedKey);
     if (chosen) {
@@ -186,6 +191,15 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
   }
   for (const courier of ranked) {
     const result = await tryCourier(courier, source);
+    if (result) return result;
+  }
+
+  // The operator already confirmed there was no shipment. Give the previously
+  // rejected service one last opportunity only with a fresh, exact quote and
+  // only after every other candidate gave a definitive route rejection.
+  const previouslyRejected = quotedServices.find(courier => courierKey(courier) === recovery?.skipCourier);
+  if (previouslyRejected) {
+    const result = await tryCourier(previouslyRejected, 'forward shipment quote');
     if (result) return result;
   }
 
