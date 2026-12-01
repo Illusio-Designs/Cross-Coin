@@ -98,7 +98,7 @@ test('checks the matrix when the rate endpoint lists carriers that cannot carry 
   expect(book).toHaveBeenCalledWith(order, null, provider, 'ithink', 'delhivery', 'surface');
 });
 
-test('chooses the lowest quoted charge among the three preferred couriers', async () => {
+test('tries eligible Delhivery before a cheaper courier in automatic booking', async () => {
   const provider = providerWith([
     { logistics: 'Delhivery', service_type: 'Surface', cod: 'Y', rate: 108 },
     { logistics: 'Xpressbees', service_type: 'Surface', cod: 'Y', rate: 79 },
@@ -106,8 +106,8 @@ test('chooses the lowest quoted charge among the three preferred couriers', asyn
   const book = jest.spyOn(shipping, 'enhancedSyncSingleOrder').mockResolvedValue({ success: true, waybill: 'AWB-CHEAP' });
   const result = await shipping.autoSelectCourierWithFallback(order, provider);
   expect(book).toHaveBeenCalledTimes(1);
-  expect(book).toHaveBeenCalledWith(order, null, provider, 'ithink', 'xpressbees', 'surface');
-  expect(result.selection).toMatchObject({ courier: 'xpressbees/surface', paymentMode: 'COD', deliveryPincode: '422010' });
+  expect(book).toHaveBeenCalledWith(order, null, provider, 'ithink', 'delhivery', 'surface');
+  expect(result.selection).toMatchObject({ courier: 'delhivery/surface', paymentMode: 'COD', deliveryPincode: '422010' });
 });
 
 test('never books a COD order when delivery couriers only support prepaid', async () => {
@@ -141,6 +141,24 @@ test('stops on an uncertain booking rather than asking another courier to create
   expect(provider.checkServiceability).toHaveBeenCalledTimes(2);
 });
 
+test('prechecks both carriers and tries Shadowfax only after Delhivery rejects the route', async () => {
+  const provider = providerWith([
+    { logistics: 'Shadowfax', service_type: 'Surface', cod: 'Y', rate: 66 },
+  ]);
+  const book = jest.spyOn(shipping, 'enhancedSyncSingleOrder')
+    .mockImplementationOnce(async () => {
+      expect(provider.getAvailableCouriers).toHaveBeenCalledTimes(1);
+      expect(provider.checkServiceability).toHaveBeenCalledTimes(2);
+      return rejected;
+    })
+    .mockResolvedValueOnce({ success: true, waybill: 'AWB-SHADOWFAX1' });
+  await expect(shipping.autoSelectCourierWithFallback(order, provider))
+    .resolves.toMatchObject({ success: true, selection: { courier: 'shadowfax/surface' }, result: { waybill: 'AWB-SHADOWFAX1' } });
+  expect(book.mock.calls.map(call => call.slice(4, 6))).toEqual([
+    ['delhivery', 'surface'], ['shadowfax', 'surface'],
+  ]);
+});
+
 test('an unavailable matrix is retryable and names both ends of the route', async () => {
   await expect(shipping.autoSelectCourierWithFallback(order, providerWith([], { message: 'Temporarily unavailable' })))
     .resolves.toMatchObject({ success: false, permanent: false, error: expect.stringContaining('pickup 363641 → delivery 422010 (COD)') });
@@ -172,6 +190,32 @@ test('an accepted response without an AWB is flagged for review', async () => {
   }) };
   await expect(provider.createForwardOrder({ orderId: 'ORDER-TEST', logistics: 'xpressbees', customer_PinCode: '422010' }))
     .resolves.toMatchObject({ success: false, courierRejected: false, requiresReview: true });
+});
+
+test.each([
+  { shipment: { order: 'ORDER-TEST', awb_no: '1234567890', latest_courier_status: 'Manifested' }, confirmed: true },
+  { shipment: { order: 'OTHER-ORDER', awb_no: '1234567890', latest_courier_status: 'Manifested' }, confirmed: false },
+  { shipment: { order: 'ORDER-TEST', awb_no: '1234567890', latest_courier_status: 'Cancelled' }, confirmed: false },
+  { shipment: null, confirmed: false },
+])('looks up an unconfirmed booking by its exact order number ($confirmed)', async ({ shipment, confirmed }) => {
+  const provider = new IThinkService();
+  jest.spyOn(provider, 'initialize').mockResolvedValue(undefined);
+  jest.spyOn(provider, 'validateOrderData').mockImplementation(() => {});
+  jest.spyOn(provider, 'formatOrderDataForIThink').mockReturnValue({ data: { shipments: [{ order_date: '01-12-2026 15:00:00' }] } });
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  const post = jest.fn().mockResolvedValueOnce({
+    status: 200,
+    data: { status: 'error', data: { 1: { status: 'error', remark: 'Pincode not serviceable. Shipment might have been partially saved.' } } },
+  }).mockResolvedValueOnce({ data: { status: 'success', data: shipment ? { 1234567890: shipment } : {} } });
+  provider.axiosInstance = { post };
+
+  const result = await provider.createForwardOrder({ orderId: 'ORDER-TEST', logistics: 'delhivery' });
+  expect(post).toHaveBeenNthCalledWith(2, '/api_v3/order/get_details.json', {
+    data: expect.objectContaining({ order_no: 'ORDER-TEST', awb_number_list: '', start_date: '2026-12-01', end_date: '2026-12-01' }),
+  }, { timeout: 8000 });
+  expect(result).toMatchObject(confirmed
+    ? { success: true, waybill: '1234567890' }
+    : { success: false, requiresReview: true, courierRejected: false });
 });
 
 test('the actual queue processor runs manual selections through iThink fallback', async () => {

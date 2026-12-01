@@ -109,9 +109,8 @@ const {
   discoverIThinkCouriers, orderIThinkOptions, isQuotedIThinkService, isCourierRouteRejection, isUnconfirmedIThinkBooking, ITHINK_RECOVERY_ORDER_STATES, canRecoverIThinkBooking, isActiveIThinkRecovery, makeRecoveryStatus, isIThinkCod,
 } = require('../services/iThinkCourierRouting.js');
 
-// Try an explicit pick first. Use rate results and then the domestic courier
-// matrix, including options the rate endpoint omitted. Advance to another
-// carrier only after a definitive route rejection from the booking endpoint.
+// Build the eligible courier list before booking. An explicit pick takes priority,
+// followed by Delhivery and Shadowfax. Advance only on a definitive rejection.
 async function autoSelectCourierWithFallback(order, provider, transaction = null, selected = null, recovery = null) {
   if (!order.ShippingAddress || !order.OrderItems) {
     const reloaded = await Order.findByPk(order.id, {
@@ -150,7 +149,7 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
         selection: { courier: key, source, paymentMode: route.paymentMode, pickupPincode: route.from, deliveryPincode: route.to },
         result: { ...result, selection: { courier: key, source } } };
     }
-    if (!result.courierRejected) return result;
+    if (result.requiresReview || !result.courierRejected) return result;
     logger.info(`[auto-courier] ${order.order_number}: ${key} rejected ${describeIThinkRoute(route)}`);
     return null;
   };
@@ -175,22 +174,32 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
     logistics: String(selected.logistics || '').trim().toLowerCase(),
     s_type: String(selected.s_type || 'surface').trim().toLowerCase(),
   }) : null;
-  const quotedServices = recovery ? orderIThinkOptions(rates.filter(courier => isQuotedIThinkService(courier, route)), route) : [];
-  const ranked = orderIThinkOptions(candidates, route).filter(courier => courierKey(courier) !== recovery?.skipCourier);
-  for (const courier of quotedServices) {
-    if (courierKey(courier) === recovery.skipCourier) continue;
-    const result = await tryCourier(courier, 'forward shipment quote');
-    if (result) return result;
+  const firstCarriers = ['delhivery', 'shadowfax'];
+  const quotedServices = orderIThinkOptions(rates.filter(courier =>
+    (recovery || firstCarriers.includes(courier.logistics)) && isQuotedIThinkService(courier, route)), route);
+  const eligible = new Map();
+  for (const [options, eligibilitySource] of [
+    [quotedServices, 'forward shipment quote'],
+    [orderIThinkOptions(candidates, route), source],
+  ]) {
+    for (const courier of options) {
+      const key = courierKey(courier);
+      if (key !== recovery?.skipCourier && !eligible.has(key)) {
+        eligible.set(key, { courier, source: eligibilitySource });
+      }
+    }
   }
-  if (selectedKey) {
-    const chosen = ranked.find((courier) => courierKey(courier) === selectedKey);
-    if (chosen) {
-      const result = await tryCourier(chosen, source);
-      if (result) return result;
-    } else logger.info(`[auto-courier] ${order.order_number}: selected ${selectedKey} cannot carry ${describeIThinkRoute(route)}; choosing a serviceable courier`);
+
+  const selectedOption = selectedKey ? eligible.get(selectedKey) : null;
+  if (selectedKey && !selectedOption) {
+    logger.info(`[auto-courier] ${order.order_number}: selected ${selectedKey} cannot carry ${describeIThinkRoute(route)}; choosing a serviceable courier`);
   }
-  for (const courier of ranked) {
-    const result = await tryCourier(courier, source);
+  const options = [...eligible.values()];
+  const preferred = firstCarriers.map(carrier => options.find(option =>
+    option.courier.logistics === carrier && (!recovery || option.source === 'forward shipment quote')));
+  for (const option of new Set([selectedOption, ...preferred, ...options])) {
+    if (!option) continue;
+    const result = await tryCourier(option.courier, option.source);
     if (result) return result;
   }
 

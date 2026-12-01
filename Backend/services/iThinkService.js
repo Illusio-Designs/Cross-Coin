@@ -4,6 +4,10 @@ const settingsHelper = require('./settingsHelper');
 const { extractIThinkCouriers } = require('../utils/serviceability.js');
 const { isCourierRouteRejection, isUnconfirmedIThinkBooking, calculateIThinkShipmentDimensions } = require('./iThinkCourierRouting.js');
 
+const reportedWaybill = (value) => {
+  const awb = String(value || '').trim();
+  return /^[a-z0-9-]*[1-9][a-z0-9-]*$/i.test(awb) ? awb : null;
+};
 const AWB_REVIEW_MESSAGE = 'iThink did not confirm an AWB. Check the order in iThink before booking again.';
 
 const ITHINK_STAGING_URL = 'https://pre-alpha.ithinklogistics.com';
@@ -342,9 +346,10 @@ class IThinkService {
           : null) ||
         {};
 
-      const topStatus   = String(responseData?.status || '').toLowerCase();
-      const orderStatus = String(result.status || '').toLowerCase();
-      const waybill     = String(result.waybill || result.awb_number || result.AWB || '').trim() || null;
+      const topStatus = String(responseData?.status ?? '').trim().toLowerCase();
+      const orderStatus = String(result.status ?? '').trim().toLowerCase();
+      const waybill = reportedWaybill(result.waybill || result.awb_number || result.AWB);
+      const explicitlyRejected = /^(error|failed|failure|rejected|false)$/.test(orderStatus || topStatus);
 
       const messages = [
         result.remark, result.message, result.error, result.reason,
@@ -352,7 +357,8 @@ class IThinkService {
         responseData?.error, responseData?.html_message, typeof dataRoot === 'string' ? dataRoot : null,
       ].filter((value) => typeof value === 'string' && value.trim());
       const partialBooking = messages.some(isUnconfirmedIThinkBooking);
-      const success = (!!waybill && !partialBooking) || (!!options.reverse && orderStatus === 'success');
+      const success = (!!waybill && !partialBooking && !explicitlyRejected) ||
+        (!!options.reverse && orderStatus === 'success');
 
       // When we couldn't confirm success, extract the most useful reason
       // iThink gave us. Different failure modes use different keys.
@@ -364,13 +370,19 @@ class IThinkService {
         const routeRejected = messages.some(isCourierRouteRejection);
         const pin = String(orderData.customer_PinCode || '').trim();
 
-        requiresReview = !options.reverse && (partialBooking || orderStatus === 'success' || !remark);
-        courierRejected = !partialBooking && !requiresReview && orderStatus !== 'success' && routeRejected;
+        requiresReview = !options.reverse && (partialBooking || Boolean(waybill) || !explicitlyRejected || !remark);
+        courierRejected = !partialBooking && !requiresReview && explicitlyRejected && routeRejected;
         if (requiresReview) {
+          const confirmed = await this.findBookedShipment(orderKey, payload.data.shipments?.[0]?.order_date);
+          if (confirmed) return confirmed;
           const service = [orderData.logistics, orderData.s_type].filter(Boolean).join(' ');
-          message = partialBooking && routeRejected
-            ? `iThink did not confirm an AWB. ${service || 'The courier'} reported a pincode serviceability error while booking delivery to ${pin} and may have saved part of the shipment. Check the order in iThink before booking again.`
-            : AWB_REVIEW_MESSAGE;
+          if (waybill) {
+            message = `iThink issued AWB ${waybill} but reported an unclear booking status. Verify it in iThink before booking again.`;
+          } else {
+            message = partialBooking && routeRejected
+              ? `iThink did not confirm an AWB. ${service || 'The courier'} reported a pincode serviceability error while booking delivery to ${pin} and may have saved part of the shipment. Check the order in iThink before booking again.`
+              : AWB_REVIEW_MESSAGE;
+          }
         } else if (courierRejected) {
           message = `iThink rejected ${orderData.logistics} for the route to delivery pincode ${pin}.`;
         } else if (remark) {
@@ -439,6 +451,32 @@ class IThinkService {
         return { success: false, requiresReview: true, message: AWB_REVIEW_MESSAGE };
       }
       this.handleApiError(error, 'Create Forward Order');
+    }
+  }
+
+  async findBookedShipment(orderNumber, orderDate) {
+    const date = /^(\d{2})-(\d{2})-(\d{4})\b/.exec(orderDate || '');
+    if (!date || !orderNumber) return null;
+    const [, day, month, year] = date;
+    const shipmentDate = `${year}-${month}-${day}`;
+    try {
+      const { data: response } = await this.axiosInstance.post('/api_v3/order/get_details.json', {
+        data: {
+          ...this._authData(), order_no: orderNumber, awb_number_list: '',
+          start_date: shipmentDate, end_date: shipmentDate, current_page: '1',
+        },
+      }, { timeout: 8000 });
+      if (String(response?.status).toLowerCase() !== 'success') return null;
+      const matches = Object.values(response.data || {}).filter(row => String(row?.order) === String(orderNumber));
+      if (matches.length !== 1) return null;
+      const [shipment] = matches;
+      const waybill = reportedWaybill(shipment.awb_no);
+      if (!waybill ||
+          !/^(booked|manifested|pending pickup|not picked|pickup scheduled|picked up|in transit|out for delivery|delivered)$/i.test(String(shipment.latest_courier_status || '').trim())) return null;
+      return { success: true, orderId: orderNumber, waybill, status: 'booked', courierName: shipment.logistic || null };
+    } catch {
+      logger.warn(`iThink shipment lookup unavailable for order ${orderNumber}`);
+      return null;
     }
   }
 

@@ -11,7 +11,7 @@ const isActiveIThinkRecovery = (message, now = Date.now()) => {
   const state = recoveryState(message);
   return !!state && state[1] !== 'failed' && now - Date.parse(state[2]) < 30 * 60_000;
 };
-const isUnconfirmedIThinkBooking = (message) => /partially saved|^iThink (?:did not confirm an AWB|issued AWB|booking retry )|^iThink returned no other eligible courier service/i.test(String(message || ''));
+const isUnconfirmedIThinkBooking = (message) => /partially saved|saved part of the shipment|^iThink (?:did not confirm an AWB|issued AWB|booking retry )|^iThink returned no other eligible courier service/i.test(String(message || ''));
 const canRecoverIThinkBooking = (message) =>
   isUnconfirmedIThinkBooking(message) && !/^iThink issued AWB /i.test(recoveryState(message)?.[4] || String(message));
 const reviewedCourierKey = (message) => {
