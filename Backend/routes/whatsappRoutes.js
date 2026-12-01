@@ -62,6 +62,7 @@ router.get('/conversations/:id/context',        isAuthenticated, isWhatsappManag
   }
 });
 router.post('/conversations/:id/reply',         isAuthenticated, isWhatsappManager, ctrl.sendReply);
+router.post('/conversations/:id/messages/:messageId/retry-reply', isAuthenticated, isWhatsappManager, ctrl.retryReply);
 
 // Approved template in a chat — the only thing allowed after the 24 h window.
 router.get('/conversations/:id/template-options', isAuthenticated, isWhatsappManager, ctrl.getTemplateOptions);

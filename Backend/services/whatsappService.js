@@ -28,13 +28,15 @@ const WA_HTTP_MEDIA = axios.create({
 });
 
 // POST to Meta with a conservative retry. We ONLY retry pre-flight connection
-// failures (DNS / refused / reset-on-connect) where the request provably never
+// failures (DNS / refused) where the request provably never
 // reached Meta — never on a timeout or a 5xx, because a WhatsApp send is NOT
 // idempotent and a retry there could deliver the message twice. This soaks up
 // the momentary network blips that were surfacing to the agent as a "failed"
 // send, without any duplicate-message risk.
 async function waPostWithRetry(url, payload, config, attempts = 2) {
-  const RETRYABLE = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNRESET']);
+  // ECONNRESET can happen after the request reached Meta. Retrying it can
+  // deliver a duplicate message, so only retry failures before connection.
+  const RETRYABLE = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
   let lastErr;
   for (let i = 0; i <= attempts; i++) {
     try {

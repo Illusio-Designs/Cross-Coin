@@ -730,7 +730,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
         message: msg.body,
         brandId: msg._brandId,
         ...(msg._quotedWaId ? { quotedWaMessageId: msg._quotedWaId } : {}),
-      });
+      }, { timeout: 45000 });
       if (!data?.success) throw new Error(data?.message || 'Could not send the message');
       setMessages((prev) => prev.map((m) => (m.id === tempId ? { ...data.message, _quotedMsg: msg._quotedMsg || null } : m)));
       setConversations((prev) => prev.map((c) => (c.id === msg.conversation_id ? { ...c, last_message: msg.body, last_message_at: new Date().toISOString(), waiting_since: null } : c)));
@@ -740,13 +740,20 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
         if (!document.hidden && activeRef.current?.id === msg.conversation_id) refreshActiveMessages(msg.conversation_id);
       }, ms));
     } catch (e) {
-      setMessages((prev) => prev.map((m) => (m.id === tempId ? { ...m, status: 'failed' } : m)));
+      // A browser timeout can happen after the server saved the message. Keep
+      // the bubble pending and reconcile with the server before allowing retry.
+      const uncertain = !e?.response || e.response.status >= 500;
+      setMessages((prev) => prev.map((m) => (m.id === tempId ? {
+        ...m, status: uncertain ? 'sending' : 'failed',
+        error_reason: uncertain ? 'Delivery unconfirmed; refresh this chat before sending again' : errMsg(e, 'Could not send'),
+      } : m)));
+      if (uncertain) refreshActiveMessages(msg.conversation_id);
       if (e?.response?.status === 409 && e.response.data?.code === 'WINDOW_CLOSED') {
         setClosedOverride(msg.conversation_id);
         showError('sendFailed', 'The 24-hour reply window has closed. Send an approved template instead.');
         if (openReqRef.current === msg.conversation_id) loadCtx(msg.conversation_id);
       } else {
-        showError('sendFailed', errMsg(e, 'Could not send the message'));
+        showError('sendFailed', uncertain ? 'Delivery is unconfirmed. Refresh this chat before sending again.' : errMsg(e, 'Could not send the message'));
       }
     }
   };
@@ -785,12 +792,24 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
       }
       return;
     }
-    await deliverReply({
-      ...msg,
-      status: 'sending',
-      conversation_id: msg.conversation_id || activeConv?.id,
-      _brandId: msg._brandId || activeConv?.brand_id || brandId || 1,
-    });
+    const convId = msg.conversation_id || activeConv?.id;
+    if (typeof msg.id !== 'number') {
+      setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, status: 'failed' } : m)));
+      refreshActiveMessages(convId);
+      showError('sendFailed', 'Check this chat for the saved message before retrying.');
+      return;
+    }
+    try {
+      const { data } = await adminApi.post(`${W}/conversations/${convId}/messages/${msg.id}/retry-reply`, {}, { timeout: 45000 });
+      if (!data?.success) throw new Error(data?.message || 'Could not retry the message');
+      if (openReqRef.current === convId) setMessages((prev) => mergeMessages(prev, [data.message]));
+      [1000, 3000].forEach((ms) => setTimeout(() => {
+        if (!document.hidden && openReqRef.current === convId) refreshActiveMessages(convId);
+      }, ms));
+    } catch (e) {
+      if (openReqRef.current === convId) refreshActiveMessages(convId);
+      showError('sendFailed', errMsg(e, 'Could not retry the message'));
+    }
   };
 
   const sendMediaFile = async (file) => {
@@ -1272,8 +1291,8 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
                               <div className="wib-meta">
                                 {msgTime(m.sent_at || m.createdAt)}
                                 {out && (
-                                  m.status === 'sending' ? <HugeiconsIcon icon={Clock01Icon} size={11} strokeWidth={2} aria-label="Sending" />
-                                    : m.status === 'failed' && ['text', 'image', 'video', 'audio', 'document'].includes(m.type) ? (
+                                  m.status === 'sending' ? <span title={m.error_reason || 'Sending'}><HugeiconsIcon icon={Clock01Icon} size={11} strokeWidth={2} aria-label={m.error_reason || 'Sending'} />{m.error_reason ? ' Unconfirmed' : ''}</span>
+                                    : m.status === 'failed' && typeof m.id === 'number' && ['text', 'image', 'video', 'audio', 'document'].includes(m.type) ? (
                                       <button type="button" className="wib-retry" onClick={() => retryReply(m)} title="Not sent — tap to send again">
                                         Not sent · Retry
                                       </button>

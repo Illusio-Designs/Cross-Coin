@@ -674,7 +674,42 @@ exports.streamUpdates = async (req, res) => {
 };
 
 // ─── Send reply ───────────────────────────────────────────────────────────────
+// A timeout, reset connection or upstream 5xx does not establish whether Meta
+// accepted a send. Keep it pending so staff cannot accidentally send it twice.
+function sendDefinitelyFailed(err) {
+  return !!(err?.response && err.response.status < 500)
+    || ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'].includes(err?.code);
+}
+
+function dispatchStaffReply(saved, conv, text, quotedWaMessageId, brandId) {
+  setImmediate(async () => {
+    const startedAt = Date.now();
+    try {
+      const result = await whatsappService.sendTextMessage(conv.customer_phone, text, conv.brand_id || brandId, quotedWaMessageId || null, { staff: true });
+      if (result?.rate_limited) throw new Error('Hourly message limit for this number reached');
+      const waId = result?.messages?.[0]?.id;
+      if (!waId) throw new Error('WhatsApp did not return a message ID');
+      await WhatsappMessage.update(
+        { wa_message_id: waId, status: 'sent', error_reason: null, sent_at: new Date() },
+        { where: { id: saved.id, status: 'sending' } }
+      );
+      await conv.update(staffReplyUpdate(conv, text)).catch(() => {});
+      logger.info(`[WhatsApp] staff reply ${saved.id} accepted by Meta in ${Date.now() - startedAt}ms`);
+    } catch (err) {
+      const definite = sendDefinitelyFailed(err);
+      await WhatsappMessage.update(
+        { status: definite ? 'failed' : 'sending', error_reason: definite ? whatsappService.sendFailureReason(err) : 'Delivery unconfirmed; do not retry until checked in WhatsApp Manager' },
+        { where: { id: saved.id, status: 'sending' } }
+      ).catch(() => {});
+      logger.error(`[WhatsApp] reply ${definite ? 'failed' : 'unconfirmed'} for conversation ${conv.id} after ${Date.now() - startedAt}ms: ${whatsappService.sendFailureReason(err)}`);
+    } finally {
+      require('../services/notificationService.js').notifyWhatsAppChanged('status');
+    }
+  });
+}
+
 exports.sendReply = async (req, res) => {
+  const startedAt = Date.now();
   try {
     const { id } = req.params;
     const { message, brandId = 1, quotedWaMessageId } = req.body;
@@ -717,33 +752,33 @@ exports.sendReply = async (req, res) => {
     });
 
     res.json({ success: true, message: saved });
+    logger.info(`[WhatsApp] staff reply ${saved.id} queued in ${Date.now() - startedAt}ms`);
 
-    setImmediate(async () => {
-      try {
-        const result = await whatsappService.sendTextMessage(conv.customer_phone, text, conv.brand_id || brandId, quotedWaMessageId || null, { staff: true });
-        if (result?.rate_limited) {
-          await saved.update({ status: 'failed', error_reason: 'Hourly message limit for this number reached' }).catch(() => {});
-          logger.warn(`[WhatsApp] reply to ${conv.customer_phone} hit the hourly rate limit (10/hour) — marked failed`);
-          return;
-        }
-        // Store Meta's message id so sent/delivered/read status webhooks match this row.
-        const waId = result?.messages?.[0]?.id || null;
-        // Only move a still-pending row to sent. A fast status webhook may
-        // already have advanced it to delivered/read while this callback runs.
-        await WhatsappMessage.update(
-          { ...(waId ? { wa_message_id: waId } : {}), status: 'sent' },
-          { where: { id: saved.id, status: 'sending' } }
-        ).catch(() => {});
+    dispatchStaffReply(saved, conv, text, quotedWaMessageId, brandId);
+  } catch (err) {
+    res.status(500).json({ success: false, message: errMsg(err) });
+  }
+};
 
-        // Conversation metadata + SLA first-response stamp (genuine agent reply).
-        await conv.update(staffReplyUpdate(conv, text)).catch(() => {});
-      } catch (err) {
-        await saved.update({ status: 'failed', error_reason: String(errMsg(err)).slice(0, 255) }).catch(() => {});
-        logger.error(`[WhatsApp] background reply send failed for ${conv.customer_phone}: ${errMsg(err)}`);
-      } finally {
-        require('../services/notificationService.js').notifyWhatsAppChanged('status');
-      }
-    });
+exports.retryReply = async (req, res) => {
+  try {
+    const { id, messageId } = req.params;
+    const [conv, message] = await Promise.all([
+      WhatsappConversation.findByPk(id),
+      WhatsappMessage.findOne({ where: { id: messageId, conversation_id: id, direction: 'outbound', type: 'text' } }),
+    ]);
+    if (!conv || !message) return res.status(404).json({ success: false, message: 'Message not found' });
+    const win = await replyWindow(conv);
+    if (!win.open) return windowClosedResponse(res, win);
+    const quoted = message.quoted_message_id
+      ? await WhatsappMessage.findByPk(message.quoted_message_id, { attributes: ['wa_message_id'] }) : null;
+    const [claimed] = await WhatsappMessage.update(
+      { status: 'sending', error_reason: null },
+      { where: { id: message.id, conversation_id: id, status: 'failed', wa_message_id: null } }
+    );
+    if (!claimed) return res.status(409).json({ success: false, message: 'This message is no longer awaiting retry' });
+    res.json({ success: true, message: { ...message.toJSON(), status: 'sending', error_reason: null } });
+    dispatchStaffReply(message, conv, message.body, quoted?.wa_message_id, conv.brand_id);
   } catch (err) {
     res.status(500).json({ success: false, message: errMsg(err) });
   }
