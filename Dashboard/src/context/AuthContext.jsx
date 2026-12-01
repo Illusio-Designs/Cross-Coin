@@ -73,6 +73,13 @@ function AuthProvider({ children }) {
                     const userData = await userService.getCurrentUser();
                     setUser(userData);
                 } catch {
+                    // Staff dashboard sessions belong to the admin API. Trying
+                    // the storefront API after an admin failure adds another
+                    // full timeout to every hard refresh.
+                    if (window.location.pathname.startsWith('/dashboard')) {
+                        setUser(null);
+                        return;
+                    }
                     try {
                         const userData = await getPublicCurrentUser();
                         setUser(userData);
