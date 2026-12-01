@@ -1150,6 +1150,10 @@ export const paymentService = {
     try { return (await adminApi.get('/api/payments/admin/cod/remittance', { params: { date }, timeout: 25000 })).data; }
     catch (error) { throw payErr(error); }
   },
+  checkCodRemittanceCsv: async (date, shipments) => {
+    try { return (await adminApi.post('/api/payments/admin/cod/remittance', { date, shipments }, { timeout: 25000 })).data; }
+    catch (error) { throw payErr(error); }
+  },
   findMissingRazorpayOrders: async (date, signal) => {
     try {
       return (await adminApi.get('/api/payments/admin/razorpay/missing-orders', { params: { date }, signal, timeout: 60000 })).data;

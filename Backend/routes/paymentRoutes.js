@@ -26,6 +26,7 @@ router.get('/admin/summary',      isAuthenticated, isOrderManager, adminPayments
 router.get('/admin/mismatches',   isAuthenticated, isOrderManager, adminPaymentMismatches);
 router.get('/admin/razorpay/missing-orders', isAuthenticated, isOrderManager, adminMissingRazorpayOrders);
 router.get('/admin/cod/remittance', isAuthenticated, isOrderManager, adminCodRemittance);
+router.post('/admin/cod/remittance', isAuthenticated, isOrderManager, adminCodRemittance);
 router.get('/admin/razorpay/:paymentRef', isAuthenticated, isOrderManager, adminLookupRazorpayPayment);
 router.post('/admin/razorpay/:paymentRef/recover', isAuthenticated, isAdmin, adminRecoverRazorpayPayment);
 router.post('/admin/mismatches/fix', isAuthenticated, isAdmin, adminFixPaymentMismatch);

@@ -56,12 +56,17 @@ module.exports.adminMissingRazorpayOrders = async (req, res) => {
 };
 
 module.exports.adminCodRemittance = async (req, res) => {
-    const { date } = req.query;
+    const date = req.method === 'POST' ? req.body?.date : req.query.date;
+    const shipments = req.method === 'POST' ? req.body?.shipments : undefined;
+    if (req.method === 'POST' && !Array.isArray(shipments)) {
+        return res.status(400).json({ message: 'Select an iThink remittance CSV.' });
+    }
     if (!istPaymentDay(date)) return res.status(400).json({ message: 'Choose one valid remittance date.' });
     try {
-        const result = await require('../services/codRemittanceService.js').reconcileCod(date);
+        const result = await require('../services/codRemittanceService.js').reconcileCod(date, shipments);
         return res.json({ success: true, ...result, date });
     } catch (error) {
+        if (error.status === 400) return res.status(400).json({ message: error.message });
         return adminFail(res, error, 'the iThink COD remittance');
     }
 };

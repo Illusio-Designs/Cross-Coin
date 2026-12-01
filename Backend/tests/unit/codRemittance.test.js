@@ -134,3 +134,45 @@ test('preserves available shipment results if another account cannot initialize'
     status: 'partial', matched: 1, netRemittedPaise: null, issues: ['account_setup_failed'],
   });
 });
+
+test('fills missing courier amounts only for an exact live AWB and website order', async () => {
+  Brand.findAll.mockResolvedValue([{ id: 1 }]);
+  getShippingProvider.mockResolvedValue({
+    initialize: async () => {}, env: 'production', accessToken: 'fixture', secretKey: 'fixture',
+    getCodRemittance: async () => ({
+      summary: [{ cod_remitted: '10.00' }],
+      shipments: [
+        { airway_bill_no: 'AWB1' },
+        { airway_bill_no: 'AWB2', price: '2.00' },
+        { airway_bill_no: 'AWB3' },
+        { airway_bill_no: 'AWB4' },
+      ],
+    }),
+  });
+  sequelize.query.mockResolvedValue([1, 2, 3, 4].map((n) => ({
+    waybill: `AWB${n}`, order_number: `MX-${n}`, payment_type: 'cod', final_amount: '2.00',
+    delivery_confirmed: n === 4 ? 0 : 1,
+  })));
+  const result = await reconcileCod('2026-11-03', [
+    { awb: 'awb1', orderNumber: '#MX-1', price: '2.00' },
+    { awb: 'AWB2', orderNumber: 'MX-2', price: '7.00' },
+    { awb: 'AWB3', orderNumber: 'Wrong-order', price: '2.00' },
+    { awb: 'AWB4', orderNumber: 'MX-4', price: '2.00' },
+    { awb: 'AWB5', orderNumber: 'MX-5', price: '2.00' },
+  ]);
+  expect(result).toMatchObject({ netRemittedPaise: 1000, matched: 2, csvApplied: 2 });
+  expect(result.rows.map(({ awb, amountPaise, amountSource, status }) => [awb, amountPaise, amountSource, status]))
+    .toEqual([
+      ['AWB1', 200, 'csv', 'matched'],
+      ['AWB2', 200, undefined, 'matched'],
+      ['AWB3', null, undefined, 'courier_amount_unavailable'],
+      ['AWB4', 200, 'csv', 'delivery_not_confirmed'],
+    ]);
+});
+
+test('rejects conflicting amounts in the same export before contacting iThink', async () => {
+  await expect(reconcileCod('2026-11-03', [
+    { awb: 'AWB1', orderNumber: 'MX-1', price: '2.00' },
+    { awb: ' awb1 ', orderNumber: 'MX-1', price: '3.00' },
+  ])).rejects.toMatchObject({ status: 400, message: expect.stringContaining('conflicting') });
+});

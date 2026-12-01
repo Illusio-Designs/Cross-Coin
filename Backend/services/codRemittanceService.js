@@ -10,6 +10,34 @@ function parseRupees(value) {
   return Number.isSafeInteger(paise) ? paise : null;
 }
 
+const awbOf = (value) => String(value ?? '').trim().toUpperCase();
+const orderNumberOf = (value) => String(value ?? '').trim().replace(/^#/, '').toUpperCase();
+
+function csvAmountsByAwb(rows) {
+  const bad = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
+  if (!Array.isArray(rows) || !rows.length || rows.length > 20000) {
+    bad('The iThink export must contain 1 to 20,000 rows for this date.');
+  }
+  const byAwb = new Map();
+  for (const row of rows) {
+    if (![row?.awb, row?.orderNumber, row?.price].every((value) => typeof value === 'string')) {
+      bad('An export row has an invalid AWB, order number, or price.');
+    }
+    const awb = awbOf(row.awb);
+    const orderNumber = orderNumberOf(row.orderNumber);
+    const amountPaise = parseRupees(row.price);
+    if (!/^[A-Z0-9_-]{1,100}$/.test(awb) || !/^[A-Z0-9_-]{1,100}$/.test(orderNumber) || amountPaise == null || amountPaise < 0) {
+      bad('An export row has an invalid AWB, order number, or price.');
+    }
+    const previous = byAwb.get(awb);
+    if (previous && (previous.orderNumber !== orderNumber || previous.amountPaise !== amountPaise)) {
+      bad('The export contains conflicting rows for the same AWB.');
+    }
+    byAwb.set(awb, { orderNumber, amountPaise });
+  }
+  return byAwb;
+}
+
 async function configuredAccounts() {
   const Brand = require('../model/brandModel.js');
   const brands = await Brand.findAll({ where: { status: 'active' }, attributes: ['id'] });
@@ -31,7 +59,8 @@ async function configuredAccounts() {
   return { accounts: [...accounts.values()], setupFailed: providers.some((result) => result.status === 'rejected') };
 }
 
-async function reconcileCod(date) {
+async function reconcileCod(date, csvRows) {
+  const csvByAwb = csvRows === undefined ? null : csvAmountsByAwb(csvRows);
   const { accounts, setupFailed } = await configuredAccounts();
   if (!accounts.length) return setupFailed
     ? { status: 'unavailable', rows: [], issues: ['account_setup_failed'] }
@@ -50,7 +79,7 @@ async function reconcileCod(date) {
 
   const byAwb = new Map();
   for (const entry of reports.flatMap((report) => report.shipments || [])) {
-    const awb = String(entry?.airway_bill_no || '').trim().toUpperCase();
+    const awb = awbOf(entry?.airway_bill_no);
     if (!/^[A-Z0-9_-]{1,100}$/.test(awb)) continue;
     const amountPaise = parseRupees(entry.price);
     const saved = byAwb.get(awb);
@@ -86,17 +115,24 @@ async function reconcileCod(date) {
     }
   }
 
-  const rows = [...byAwb.values()].map(({ awb, amountPaise, conflict }) => {
+  const rows = [...byAwb.values()].map(({ awb, amountPaise: apiAmount, conflict }) => {
     const orders = matches.get(awb);
     const order = orders?.size === 1 ? orders.values().next().value : null;
     const expectedPaise = order ? parseRupees(order.final_amount) : null;
+    const exported = csvByAwb?.get(awb);
+    // The courier API must report the AWB for this payout date. A CSV can
+    // supply the missing amount only for the same unambiguous website order.
+    const fromCsv = apiAmount == null && !conflict && order &&
+      exported && exported.orderNumber === orderNumberOf(order.order_number);
+    const amountPaise = fromCsv ? exported.amountPaise : apiAmount;
     const status = conflict || orders?.size > 1 ? 'conflict' : !order ? 'missing'
       : String(order.payment_type).toLowerCase() !== 'cod' ? 'not_cod'
       : amountPaise == null ? 'courier_amount_unavailable'
       : expectedPaise == null ? 'order_amount_unavailable'
       : !Number(order.delivery_confirmed) ? 'delivery_not_confirmed'
       : amountPaise === expectedPaise ? 'matched' : 'amount_mismatch';
-    return { awb, amountPaise, status, orderNumber: order?.order_number || null, expectedPaise };
+    return { awb, amountPaise, status, orderNumber: order?.order_number || null, expectedPaise,
+      ...(fromCsv ? { amountSource: 'csv' } : {}) };
   });
   const amounts = reports.flatMap((report) => (report.summary || []).map((entry) => parseRupees(entry?.cod_remitted)));
   const payoutUnknown = reports.some((report) => Array.isArray(report.summary) && !report.summary.length && report.shipments?.length)
@@ -107,7 +143,8 @@ async function reconcileCod(date) {
     ? amounts.reduce((sum, value) => sum + value, 0) : null;
   return { status: complete ? 'ok' : 'partial', netRemittedPaise, rows, shipmentsAvailable,
     ...(issues.size ? { issues: [...issues] } : {}),
-    matched: rows.filter((row) => row.status === 'matched').length };
+    matched: rows.filter((row) => row.status === 'matched').length,
+    ...(csvByAwb ? { csvApplied: rows.filter((row) => row.amountSource === 'csv').length } : {}) };
 }
 
 module.exports = { reconcileCod, parseRupees };

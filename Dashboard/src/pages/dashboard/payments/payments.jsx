@@ -412,14 +412,23 @@ function CodRemittance() {
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState(null);
   const [error, setError] = useState("");
-  const check = async (event) => {
-    event.preventDefault();
+  const csvInput = useRef(null);
+
+  const check = async (file) => {
     if (!date || busy) return;
     setBusy(true);
-    setReport(null);
     setError("");
+    if (!file) setReport(null);
     try {
-      const result = await paymentService.getCodRemittance(date);
+      let result;
+      if (file) {
+        if (file.size > 3 * 1024 * 1024) throw new Error("Choose an iThink remittance CSV smaller than 3 MB.");
+        const { remittanceShipments } = await import("../../../utils/codRemittanceCsv.mjs");
+        const shipments = remittanceShipments(await file.text(), date);
+        result = await paymentService.checkCodRemittanceCsv(date, shipments);
+      } else {
+        result = await paymentService.getCodRemittance(date);
+      }
       if (result.date !== date) throw new Error("The API did not confirm the remittance date.");
       setReport(result);
     } catch (e) { setError(e.message); }
@@ -432,12 +441,23 @@ function CodRemittance() {
         <h2 id="cod-remittance-title">COD reconciliation</h2>
         <p className="pl-faint pl-small">Match iThink remittance shipments to delivered COD orders by AWB across all brands.</p>
       </header>
-      <form className="pl-rzp__form" onSubmit={check}>
+      <form className="pl-rzp__form" onSubmit={(event) => { event.preventDefault(); check(); }}>
         <DateRangePicker label="Remittance date (IST)" className="pl-rzp__date" inline single showIcon={false}
           startDate={date} maxDate={istDay(Date.now())} disabled={busy}
           onStartChange={(value) => { if (value !== date) { setDate(value); setReport(null); setError(""); } }} />
         <Button type="submit" variant="secondary" loading={busy} loadingText="Checking iThink…" disabled={!date}>Check remittance</Button>
       </form>
+      {report?.rows?.some((row) => row.status === "courier_amount_unavailable") && (
+        <>
+          <input ref={csvInput} type="file" accept=".csv,text/csv" hidden onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) check(file);
+          }} />
+          <Button type="button" variant="secondary" disabled={busy} onClick={() => csvInput.current?.click()}>Use iThink CSV</Button>
+          <p className="pl-faint pl-small">Use the courier export to fill missing amounts for this date.</p>
+        </>
+      )}
       {error && <p role="alert" className="pl-rzp__error">{error}</p>}
       {report?.status === "not_configured" && <p role="status">Connect iThink credentials in Brand settings to check remittances.</p>}
       {report?.status === "unavailable" && <p role="alert">{codRemittanceIssue(report) || "iThink could not load this remittance. Try again."}</p>}
@@ -451,6 +471,9 @@ function CodRemittance() {
               : `${plural(report.rows.length, "shipment")} · ${num(report.matched)} matched · ${num(report.rows.length - report.matched)} need review`}
             {report.netRemittedPaise != null && ` · Net remitted ${rupees.format(report.netRemittedPaise / 100)}`}
           </p>
+          {report.csvApplied != null && <p className="pl-small" role="status">
+            {report.csvApplied > 0 ? `iThink CSV supplied the amount for ${plural(report.csvApplied, "shipment")}.` : "No missing shipment amounts could be filled from this CSV."}
+          </p>}
           {!report.rows.length && report.status === "ok" && <p className="pl-small">No shipments reported for this remittance date. Select the courier’s payout date.</p>}
           {report.rows.length > 0 && (
             <div className="pl-scroll pl-rzp__scan-table">
@@ -460,7 +483,10 @@ function CodRemittance() {
                   <tr key={row.awb}>
                     <td><code>{row.awb}</code></td>
                     <td>{row.orderNumber ? <Button size="sm" variant="quiet" onClick={() => openOrder(row.orderNumber)}>{row.orderNumber}</Button> : "—"}</td>
-                    <td>{row.amountPaise == null ? "—" : rupees.format(row.amountPaise / 100)}</td>
+                    <td>
+                      {row.amountPaise == null ? "—" : rupees.format(row.amountPaise / 100)}
+                      {row.amountSource === "csv" && <div className="pl-faint pl-small">iThink CSV</div>}
+                    </td>
                     <td>{row.expectedPaise == null ? "—" : inr(row.expectedPaise / 100)}</td>
                     <td>{row.status === "amount_mismatch" && row.amountPaise == null
                       ? COD_REMITTANCE_LABEL.courier_amount_unavailable
