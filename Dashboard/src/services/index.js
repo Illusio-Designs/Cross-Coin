@@ -706,6 +706,16 @@ export const orderService = {
     }
   },
 
+  recoverIThinkBooking: async (orderId, reviewedError) => {
+    try {
+      return (await adminApi.post(`/api/orders/${orderId}/shipping/recover`, {
+        confirmedNoShipment: true, reviewedError,
+      })).data;
+    } catch (error) {
+      throw error.response?.data || error;
+    }
+  },
+
   // Courier updates log — params: { page, pageSize, filter: all|problems|unmatched, q, brandId }.
   getShippingWebhookEvents: async (params = {}) => {
     try {

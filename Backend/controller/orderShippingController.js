@@ -106,13 +106,13 @@ module.exports.autoSelectCourierWithFallback = autoSelectCourierWithFallback;
 
 const {
   getIThinkRoute, describeIThinkRoute, isCourierExcluded, courierKey,
-  discoverIThinkCouriers, orderIThinkOptions, isCourierRouteRejection, isUnconfirmedIThinkBooking, isIThinkCod,
+  discoverIThinkCouriers, orderIThinkOptions, isCourierRouteRejection, isUnconfirmedIThinkBooking, ITHINK_RECOVERY_ORDER_STATES, canRecoverIThinkBooking, isIThinkCod,
 } = require('../services/iThinkCourierRouting.js');
 
 // Try an explicit pick first. Use rate results and then the domestic courier
 // matrix, including options the rate endpoint omitted. Advance to another
 // carrier only after a definitive route rejection from the booking endpoint.
-async function autoSelectCourierWithFallback(order, provider, transaction = null, selected = null) {
+async function autoSelectCourierWithFallback(order, provider, transaction = null, selected = null, recovery = null) {
   if (!order.ShippingAddress || !order.OrderItems) {
     const reloaded = await Order.findByPk(order.id, {
       transaction,
@@ -138,12 +138,12 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
   const tried = new Set();
   const tryCourier = async (courier, source) => {
     const key = courierKey(courier);
-    if (tried.has(key) || isCourierExcluded(route, courier.logistics)) return null;
+    if (key === recovery?.skipCourier || tried.has(key) || isCourierExcluded(route, courier.logistics)) return null;
     tried.add(key);
 
-    const result = await module.exports.enhancedSyncSingleOrder(
-      order, transaction, provider, 'ithink', courier.logistics, courier.s_type
-    );
+    const args = [order, transaction, provider, 'ithink', courier.logistics, courier.s_type];
+    if (recovery) args.push(recovery.bookingError);
+    const result = await module.exports.enhancedSyncSingleOrder(...args);
     if (result.success) {
       logger.info(`[auto-courier] ${order.order_number}: booked with ${key}`);
       return { success: true, courier: result.courier || courier.logistics,
@@ -200,7 +200,9 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
     notServiceable: true,
     error: attempted
       ? `No eligible iThink courier accepted ${shippingRoute}. Tried: ${attempted}.`
-      : `iThink returned no eligible courier for ${shippingRoute}.`,
+      : recovery?.skipCourier
+        ? `iThink returned no other eligible courier service for ${shippingRoute}.`
+        : `iThink returned no eligible courier for ${shippingRoute}.`,
   };
 }
 
@@ -821,7 +823,7 @@ module.exports.cancelOrdersInShipping = async (req, res) => {
 // Enhanced sync functions with comprehensive order management
 
 // Enhanced single order sync with comprehensive logic
-module.exports.enhancedSyncSingleOrder = async (order, transaction = null, provider = null, providerName = null, selectedLogistics = null, serviceType = null) => {
+module.exports.enhancedSyncSingleOrder = async (order, transaction = null, provider = null, providerName = null, selectedLogistics = null, serviceType = null, reviewedBookingError = null) => {
   const localTransaction = transaction || await sequelize.transaction();
   const shouldCommit = !transaction;
   let bookedWaybill;
@@ -873,6 +875,10 @@ module.exports.enhancedSyncSingleOrder = async (order, transaction = null, provi
       // A failed save/commit is not a failed schedule lookup: never continue
       // into courier booking after failing to persist an intentional hold.
       if (holdUntil) {
+        if (reviewedBookingError) {
+          if (shouldCommit) await rollbackTransaction(localTransaction);
+          return { success: false, requiresReview: true, error: `${reviewedBookingError} Pickup is blocked on ${holdUntil}.` };
+        }
         await order.update({
           shipping_sync_status: 'pending',
           pickup_hold_until: holdUntil,
@@ -912,7 +918,7 @@ module.exports.enhancedSyncSingleOrder = async (order, transaction = null, provi
 
       logger.debug(`📝 Order ${order.order_number} not synced. Creating in ${providerName}...`);
 
-      const createResult = await module.exports.createOrderInShipping(order, localTransaction, provider, providerName, selectedLogistics, serviceType);
+      const createResult = await module.exports.createOrderInShipping(order, localTransaction, provider, providerName, selectedLogistics, serviceType, reviewedBookingError);
 
       if (createResult.success) {
         if (providerName === 'ithink') bookedWaybill = createResult.waybill;
@@ -1026,7 +1032,7 @@ module.exports.validateOrderForShipping = (order) => {
 // Create order at the active shipping provider for the order's brand.
 // Method name kept for backward compatibility; despite "Shipping" in the name it
 // dispatches to whichever provider is currently configured (Shipping or iThink).
-module.exports.createOrderInShipping = async (order, transaction, provider = null, providerName = null, selectedLogistics = null, serviceType = null) => {
+module.exports.createOrderInShipping = async (order, transaction, provider = null, providerName = null, selectedLogistics = null, serviceType = null, reviewedBookingError = null) => {
   let bookedWaybill;
   try {
     if (!provider) {
@@ -1038,7 +1044,18 @@ module.exports.createOrderInShipping = async (order, transaction, provider = nul
     logger.debug(`🚀 Creating order ${order.order_number} in ${providerName}...${selectedLogistics ? ` with courier: ${selectedLogistics}` : ''}`);
 
     // Reload order to get latest data and prevent race conditions
-    await order.reload({ transaction });
+    await order.reload({ transaction, ...(reviewedBookingError ? { lock: true } : {}) });
+
+    if (reviewedBookingError) {
+      const existingShipment = await OrderShipment.findOne({
+        where: { order_id: order.id },
+        attributes: ['waybill', 'tracking_number'],
+        transaction,
+      });
+      if (order.shipping_waybill || order.tracking_number || existingShipment?.waybill || existingShipment?.tracking_number) {
+        return { success: false, action: 'skipped', error: 'This order already has an AWB or tracking number.' };
+      }
+    }
 
     // Double-check if order was already synced by another process
     if (order.shipping_waybill) {
@@ -1052,8 +1069,13 @@ module.exports.createOrderInShipping = async (order, transaction, provider = nul
       };
     }
 
-    if (providerName === 'ithink' && isUnconfirmedIThinkBooking(order.shipping_sync_error)) {
+    if (providerName === 'ithink' && isUnconfirmedIThinkBooking(order.shipping_sync_error) &&
+        (!reviewedBookingError || reviewedBookingError !== order.shipping_sync_error || !canRecoverIThinkBooking(order.shipping_sync_error))) {
       return { success: false, requiresReview: true, error: order.shipping_sync_error };
+    }
+    if (reviewedBookingError && (reviewedBookingError !== order.shipping_sync_error ||
+        !ITHINK_RECOVERY_ORDER_STATES.includes(order.status))) {
+      return { success: false, action: 'skipped', error: 'The reviewed booking changed. Check this order again.' };
     }
 
     // Validate order data before sending to Shipping
@@ -1072,7 +1094,7 @@ module.exports.createOrderInShipping = async (order, transaction, provider = nul
     }
 
     // Clear any previous sync error on retry
-    if (order.shipping_sync_error) {
+    if (order.shipping_sync_error && !reviewedBookingError) {
       await order.update({ shipping_sync_error: null }, { transaction });
     }
 
@@ -1881,6 +1903,33 @@ async function queueManualBooking(orderId, selection = {}) {
   await enqueue('shipping:sync-order', { orderId, auto: false, ...selection },
     { attempts: 3, backoff: { type: 'exponential', delay: 8000 } });
 }
+
+// A review confirmation applies only to the currently displayed failure.
+module.exports.recoverIThinkBooking = async (req, res) => {
+  if (req.body?.confirmedNoShipment !== true) {
+    return res.status(400).json({ success: false, message: 'Confirm that iThink has no shipment for this order.' });
+  }
+  try {
+    const order = await Order.findByPk(req.params.id, {
+      attributes: ['id', 'status', 'shipping_waybill', 'tracking_number', 'shipping_sync_status', 'shipping_sync_error'],
+    });
+    if (!order) return res.status(404).json({ success: false, message: 'Order not found.' });
+    if (order.shipping_waybill || order.tracking_number || order.shipping_sync_status !== 'failed' ||
+        !ITHINK_RECOVERY_ORDER_STATES.includes(order.status) ||
+        !canRecoverIThinkBooking(order.shipping_sync_error) || req.body.reviewedError !== order.shipping_sync_error) {
+      return res.status(409).json({ success: false, message: 'The booking has changed or cannot be retried. Refresh the order and check iThink again.' });
+    }
+    const { enqueue } = require('../services/integrationQueue.js');
+    await enqueue('shipping:sync-order', {
+      orderId: order.id, auto: false,
+      recovery: { reviewedError: order.shipping_sync_error, reviewedBy: req.user?.id },
+    }, { attempts: 1 });
+    return res.status(202).json({ success: true, queued: true, message: 'Booking retry queued. OBZUS will check current courier availability.' });
+  } catch (error) {
+    logger.error('Failed to queue iThink booking recovery:', error.message);
+    return res.status(500).json({ success: false, message: 'Could not queue the booking retry.' });
+  }
+};
 
 // Enhanced single order sync endpoint
 module.exports.syncSingleOrderWithShipping = async (req, res) => {

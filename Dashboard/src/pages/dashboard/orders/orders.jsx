@@ -315,6 +315,7 @@ const Orders = ({ initialTab } = {}) => {
     const [sortOrder, setSortOrder] = useState("desc");
     const [cancelPrompt, setCancelPrompt] = useState(null);
     const [confirmPrompt, setConfirmPrompt] = useState(null);
+    const [bookingRetryPrompt, setBookingRetryPrompt] = useState(null);
     const [deletePrompt, setDeletePrompt] = useState(null);
     const [refundPrompt, setRefundPrompt] = useState(null);
     const [refunding, setRefunding] = useState(false);
@@ -542,11 +543,13 @@ const Orders = ({ initialTab } = {}) => {
         }
     };
 
-    const syncSingleOrder = async (orderId, orderNumber) => {
+    const syncSingleOrder = async (orderId, orderNumber, reviewedError) => {
         if (syncingOrders.has(orderId)) { showError('syncInProgress'); return; }
         try {
             setSyncingOrders(prev => new Set(prev).add(orderId));
-            const result = await orderService.syncSingleOrderWithShipping(orderId);
+            const result = reviewedError
+                ? await orderService.recoverIThinkBooking(orderId, reviewedError)
+                : await orderService.syncSingleOrderWithShipping(orderId);
             if (result.success) {
                 // Booking runs in the background queue now — the response is
                 // instant. The row shows "Pending sync" and flips to booked (AWB)
@@ -937,6 +940,10 @@ const Orders = ({ initialTab } = {}) => {
         const bookingNeedsReview = pendingSync && /partially saved|^iThink (?:did not confirm an AWB|issued AWB )/i.test(
             row.shipping_sync_error || row.Shipment?.sync_error || '',
         );
+        const canRetryReviewedBooking = bookingNeedsReview && ['confirmed', 'processing'].includes(st) &&
+            row.shipping_sync_status === 'failed' &&
+            /partially saved|^iThink did not confirm an AWB/i.test(row.shipping_sync_error || '') &&
+            !/^iThink issued AWB /i.test(row.shipping_sync_error || '');
         const ndr = row.ndr_case;
         const ret = row.open_return;
         const wa = row.last_whatsapp;
@@ -980,7 +987,7 @@ const Orders = ({ initialTab } = {}) => {
         else if (waybill && !row.shipping_label_url && !isFinal && !rtoReceived && st !== 'rto') primary = { label: generatingLabel.has(row.id) ? 'Getting…' : 'Get label', disabled: generatingLabel.has(row.id), onClick: () => generateLabelForOrder(row.id) };
         else if (st === 'delivered') primary = { label: 'Invoice', onClick: () => downloadInvoice(row.id, row.order_number) };
 
-        return { st, pmt, isPrepaid, waybill, syncError, canConfirm, pendingSync, canCancel, canRefund, issue, primary, wa };
+        return { bookingNeedsReview, canRetryReviewedBooking, st, pmt, isPrepaid, waybill, syncError, canConfirm, pendingSync, canCancel, canRefund, issue, primary, wa };
     };
 
     const allOnPageSelected = orders.length > 0 && orders.every((o) => selectedOrders.has(o.id));
@@ -1157,6 +1164,11 @@ const Orders = ({ initialTab } = {}) => {
                 const menu = [
                     { icon: <HugeiconsIcon icon={ViewIcon} size={16} strokeWidth={2} />, label: 'View full order', onClick: () => openOrderDetails(row) },
                     { icon: <HugeiconsIcon icon={Location01Icon} size={16} strokeWidth={2} />, label: 'Edit address', onClick: () => openAddressEditor(row) },
+                    ...(s.canRetryReviewedBooking ? [{
+                        icon: <HugeiconsIcon icon={RefreshIcon} size={16} strokeWidth={2} />,
+                        label: 'Retry after iThink check',
+                        onClick: () => setBookingRetryPrompt(row),
+                    }] : []),
                     ...(s.pendingSync ? [{ icon: <HugeiconsIcon icon={LinkSquare02Icon} size={16} strokeWidth={2} />, label: 'Enter AWB manually', onClick: () => handleAwbUpdate(row.id, s.waybill, row.Shipment?.courier_name || row.courier_name) }] : []),
                     ...(s.waybill ? [{ icon: <HugeiconsIcon icon={File01Icon} size={16} strokeWidth={2} />, label: 'Regenerate label', onClick: () => generateLabelForOrder(row.id) }] : []),
                     ...(s.wa ? [{ icon: <HugeiconsIcon icon={WhatsappIcon} size={16} strokeWidth={2} />, label: 'Open WhatsApp chat', onClick: () => openChat(s.wa.conversation_id) }] : []),
@@ -1199,6 +1211,18 @@ const Orders = ({ initialTab } = {}) => {
                 tone="primary"
                 onConfirm={handleConfirmOrder}
                 onCancel={() => setConfirmPrompt(null)}
+            />
+            <ConfirmModal
+                message={bookingRetryPrompt ? `Retry booking for ${bookingRetryPrompt.order_number} only if iThink confirmed there is no shipment or AWB for this order. If an AWB exists, use Enter AWB manually instead.` : null}
+                title="Retry iThink booking?"
+                confirmLabel="No shipment found. Retry booking"
+                tone="primary"
+                onConfirm={() => {
+                    const order = bookingRetryPrompt;
+                    setBookingRetryPrompt(null);
+                    if (order) syncSingleOrder(order.id, order.order_number, order.shipping_sync_error);
+                }}
+                onCancel={() => setBookingRetryPrompt(null)}
             />
             <ConfirmModal
                 message={deletePrompt ? `Permanently DELETE order ${deletePrompt.orderNumber}? This removes the order and all its data and cannot be undone.` : null}
@@ -1650,6 +1674,19 @@ const Orders = ({ initialTab } = {}) => {
                             </div>
 
                         </div>
+
+                        {rowState(selectedOrder).bookingNeedsReview && (
+                            <div className="odm-card">
+                                <div className="odm-card-title">Booking review</div>
+                                <p>{orderBookingError(selectedOrder)}</p>
+                                {rowState(selectedOrder).canRetryReviewedBooking && (
+                                    <Button variant="secondary" onClick={() => {
+                                        setIsViewModalOpen(false);
+                                        setBookingRetryPrompt(selectedOrder);
+                                    }}>Retry after iThink check</Button>
+                                )}
+                            </div>
+                        )}
 
                         {/* ── Products Ordered — card rows, no scroll ── */}
                         <div className="odm-card">

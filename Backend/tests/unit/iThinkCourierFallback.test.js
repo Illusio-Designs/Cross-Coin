@@ -9,7 +9,7 @@ jest.mock('../../services/settingsHelper.js', () => ({
 jest.mock('../../config/logging.js', () => ({
   logger: { warn: jest.fn(), info: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
-jest.mock('../../services/integrationQueue.js', () => ({ registerProcessor: jest.fn() }));
+jest.mock('../../services/integrationQueue.js', () => ({ registerProcessor: jest.fn(), enqueue: jest.fn() }));
 jest.mock('../../services/jobRunService.js', () => ({ acquireLock: jest.fn(async () => ({})), releaseLock: jest.fn() }));
 jest.mock('../../services/pickupScheduleService.js', () => ({ shouldHoldForPickup: jest.fn(async () => null) }));
 
@@ -299,4 +299,86 @@ test('the manual booking endpoint preserves a partial booking for AWB review', a
   await shipping.syncSingleOrderWithShipping({ params: { id: order.id } }, res);
   expect(res.status).toHaveBeenCalledWith(409);
   expect(update).not.toHaveBeenCalled();
+});
+
+const reviewedError = 'iThink did not confirm an AWB. delhivery surface reported a pincode serviceability error while booking delivery to 400078 and may have saved part of the shipment. Check the order in iThink before booking again.';
+
+test('a reviewed retry skips the rejected courier service and keeps normal eligibility checks', async () => {
+  const provider = providerWith([
+    { logistics: 'Delhivery', service_type: 'Surface', cod: 'Y', rate: 50 },
+    { logistics: 'Xpressbees', service_type: 'Surface', cod: 'Y', rate: 75 },
+  ]);
+  const book = jest.spyOn(shipping, 'enhancedSyncSingleOrder').mockResolvedValue({ success: true, waybill: 'AWB-NEW' });
+  await expect(shipping.autoSelectCourierWithFallback(order, provider, null, null, {
+    bookingError: reviewedError, skipCourier: 'delhivery/surface',
+  })).resolves.toMatchObject({ success: true, selection: { courier: 'xpressbees/surface' } });
+  expect(book).toHaveBeenCalledTimes(1);
+  expect(book).toHaveBeenCalledWith(order, null, provider, 'ithink', 'xpressbees', 'surface', reviewedError);
+});
+
+test('the recovery endpoint requires confirmation for the current failed booking', async () => {
+  const { Order } = require('../../model/orderModel.js');
+  const { enqueue } = require('../../services/integrationQueue.js');
+  enqueue.mockClear();
+  const current = { ...order, status: 'confirmed', shipping_sync_status: 'failed', shipping_sync_error: reviewedError };
+  jest.spyOn(Order, 'findByPk').mockResolvedValue(current);
+  const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+  const req = { params: { id: order.id }, user: { id: 7 } };
+  await shipping.recoverIThinkBooking({ ...req, body: { confirmedNoShipment: false } }, res);
+  expect(res.status).toHaveBeenLastCalledWith(400);
+  await shipping.recoverIThinkBooking({ ...req, body: { confirmedNoShipment: true, reviewedError: 'stale' } }, res);
+  expect(res.status).toHaveBeenLastCalledWith(409);
+  expect(enqueue).not.toHaveBeenCalled();
+  await shipping.recoverIThinkBooking({ ...req, body: { confirmedNoShipment: true, reviewedError } }, res);
+  expect(res.status).toHaveBeenLastCalledWith(202);
+  expect(enqueue).toHaveBeenCalledWith('shipping:sync-order', {
+    orderId: order.id, auto: false, recovery: { reviewedError, reviewedBy: 7 },
+  }, { attempts: 1 });
+  current.shipping_sync_error = 'iThink issued AWB 12345 but the booking could not be saved.';
+  await shipping.recoverIThinkBooking({ ...req, body: { confirmedNoShipment: true, reviewedError: current.shipping_sync_error } }, res);
+  expect(res.status).toHaveBeenLastCalledWith(409);
+  expect(enqueue).toHaveBeenCalledTimes(1);
+});
+
+test('the worker claims a recovery once and rejects replayed confirmations', async () => {
+  const { Order } = require('../../model/orderModel.js');
+  const { registerProcessor } = require('../../services/integrationQueue.js');
+  const { registerWorkers } = require('../../services/integrationQueueWorkers.js');
+  const state = { ...order, status: 'confirmed', shipping_sync_status: 'failed', shipping_sync_error: reviewedError };
+  jest.spyOn(Order, 'findByPk').mockImplementation(async () => ({ ...state }));
+  const provider = {};
+  jest.spyOn(shipping, 'resolveProviderForOrder').mockResolvedValue({ service: provider, name: 'ithink' });
+  jest.spyOn(Order, 'update').mockImplementation(async (values, { where }) => {
+    if (where.shipping_sync_error !== state.shipping_sync_error) return [0];
+    Object.assign(state, values);
+    return [1];
+  });
+  const book = jest.spyOn(shipping, 'autoSelectCourierWithFallback')
+    .mockResolvedValue({ success: false, requiresReview: true, error: reviewedError });
+  registerWorkers();
+  const processor = registerProcessor.mock.calls.find(([name]) => name === 'shipping:sync-order')[2];
+  const job = { data: { orderId: order.id, recovery: { reviewedError, reviewedBy: 7 } }, opts: { attempts: 1 } };
+  await expect(processor(job)).resolves.toMatchObject({ requiresReview: true });
+  expect(book).toHaveBeenCalledWith(expect.objectContaining({ id: order.id }), provider, null, null, {
+    bookingError: expect.stringContaining('Retry started at'), skipCourier: 'delhivery/surface',
+  });
+  expect(state.shipping_sync_error).toContain('Retry checked at');
+  await expect(processor(job)).resolves.toEqual({ skipped: true });
+  expect(book).toHaveBeenCalledTimes(1);
+});
+
+test('a reviewed retry never books when a shipment AWB exists only in the shipment record', async () => {
+  const { OrderShipment } = require('../../model/orderShipmentModel.js');
+  const shipment = jest.spyOn(OrderShipment, 'findOne').mockResolvedValue({ waybill: 'AWB-EXISTING' });
+  const bookingOrder = {
+    ...order, status: 'confirmed', shipping_sync_error: reviewedError,
+    reload: jest.fn().mockResolvedValue(undefined),
+  };
+  const provider = { createOrUpdateForwardOrder: jest.fn() };
+  const transaction = {};
+  await expect(shipping.createOrderInShipping(bookingOrder, transaction, provider, 'ithink', 'xpressbees', 'surface', reviewedError))
+    .resolves.toMatchObject({ success: false, action: 'skipped' });
+  expect(bookingOrder.reload).toHaveBeenCalledWith({ transaction, lock: true });
+  expect(shipment).toHaveBeenCalledWith(expect.objectContaining({ where: { order_id: order.id }, transaction }));
+  expect(provider.createOrUpdateForwardOrder).not.toHaveBeenCalled();
 });

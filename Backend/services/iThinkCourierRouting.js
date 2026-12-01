@@ -5,6 +5,13 @@ const tokens = (raw) => String(raw || '').toLowerCase().split(',').map((s) => s.
 const yes = (value) => ['yes', 'y', '1', 'true'].includes(String(value).trim().toLowerCase());
 const isCourierRouteRejection = (message) => /(?:not|non)[\s-]*(?:servic[e]?able|deliverable)|unserviceable|(?:route|pincode|courier|service|cod|prepaid)[^.;]{0,65}\b(?:not available|not supported)|does not (?:serve|support)/i.test(String(message || ''));
 const isUnconfirmedIThinkBooking = (message) => /partially saved|^iThink (?:did not confirm an AWB|issued AWB )/i.test(String(message || ''));
+const ITHINK_RECOVERY_ORDER_STATES = ['confirmed', 'processing'];
+const canRecoverIThinkBooking = (message) =>
+  isUnconfirmedIThinkBooking(message) && !/^iThink issued AWB /i.test(String(message));
+const reviewedCourierKey = (message) => {
+  const match = String(message || '').match(/^iThink did not confirm an AWB\. ([\w-]+) ([\w -]+) reported a pincode serviceability error/i);
+  return match ? `${match[1].toLowerCase()}/${match[2].trim().toLowerCase()}` : null;
+};
 const isIThinkCod = (order) => String(order.payment_type).trim().toLowerCase() === 'cod';
 
 function calculateIThinkShipmentDimensions(items) {
@@ -113,4 +120,4 @@ function orderIThinkOptions(options, route) {
   });
 }
 
-module.exports = { getIThinkRoute, describeIThinkRoute, isCourierExcluded, courierKey, discoverIThinkCouriers, orderIThinkOptions, isCourierRouteRejection, isUnconfirmedIThinkBooking, isIThinkCod, calculateIThinkShipmentDimensions };
+module.exports = { getIThinkRoute, describeIThinkRoute, isCourierExcluded, courierKey, discoverIThinkCouriers, orderIThinkOptions, isCourierRouteRejection, isUnconfirmedIThinkBooking, ITHINK_RECOVERY_ORDER_STATES, canRecoverIThinkBooking, reviewedCourierKey, isIThinkCod, calculateIThinkShipmentDimensions };

@@ -14,7 +14,7 @@ const {
     cancelOrdersInShipping,
     getShippingTrackingForOrder, getShippingLabelForOrder, getShippingCouriers,
     handleShippingWebhook, syncSingleOrderWithShipping, getShippingWebhookEvents,
-    getAvailableCouriers, syncWithCourier,
+    getAvailableCouriers, syncWithCourier, recoverIThinkBooking,
     generateLabelForOrder,
 } = require('../controller/orderShippingController.js');
 const {
@@ -108,6 +108,7 @@ router.post('/labels/bulk-download',    isAuthenticated, isOrderManager, bulkDow
 router.post('/labels/:orderId/downloaded', isAuthenticated, isOrderManager, markLabelDownloaded);
 router.get('/labels/:orderId/download', isAuthenticated, isOrderManager, downloadLabel);
 router.put('/:id/shipping/sync',       isAuthenticated, isOrderManager, syncSingleOrderWithShipping);
+router.post('/:id/shipping/recover',    isAuthenticated, isOrderManager, recoverIThinkBooking);
 router.get('/:id/shipping/couriers',   isAuthenticated, isOrderManager, getAvailableCouriers);
 router.post('/:id/sync-with-courier',  isAuthenticated, isOrderManager, syncWithCourier);
 router.put('/:id/confirm',             isAuthenticated, isOrderManager, confirmOrder);
