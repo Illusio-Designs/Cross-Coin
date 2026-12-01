@@ -129,4 +129,30 @@ async function campaignReport(brandId, startDate, endDate) {
   return { account: { name: account.descriptiveName || client.customerId, currency: account.currencyCode || 'INR', timeZone: account.timeZone || null }, totals, campaigns };
 }
 
-module.exports = { CUSTOMER_ID, SERVICE_ACCOUNT, LOGIN_CUSTOMER_ID, normaliseCustomerId, isCustomerId, parseServiceAccount, checkConnection, campaignReport };
+async function allCampaignReports(startDate, endDate) {
+  const { BrandSetting } = require('../model/brandSettingModel.js');
+  const configured = await BrandSetting.findAll({
+    attributes: ['brand_id', 'value'],
+    where: { key: CUSTOMER_ID },
+    order: [['brand_id', 'ASC']],
+  });
+  const advertisers = new Map();
+  for (const row of configured) {
+    if (!isCustomerId(row.value)) continue;
+    const id = normaliseCustomerId(row.value);
+    if (!advertisers.has(id)) advertisers.set(id, row.brand_id);
+  }
+  const reports = await Promise.all([...advertisers.values()].map(async (brandId) => {
+    try {
+      return { brandId, ...(await campaignReport(brandId, startDate, endDate)) };
+    } catch (error) {
+      return { brandId, error: error.message };
+    }
+  }));
+  return {
+    accounts: reports.filter(report => !report.error),
+    unavailable: reports.filter(report => report.error),
+  };
+}
+
+module.exports = { CUSTOMER_ID, SERVICE_ACCOUNT, LOGIN_CUSTOMER_ID, normaliseCustomerId, isCustomerId, parseServiceAccount, checkConnection, campaignReport, allCampaignReports };

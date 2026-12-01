@@ -14,7 +14,7 @@ const brandSettingsAdmin = require('../../services/brandSettingsAdminService.js'
 const brandSettingsService = require('../../services/brandSettingsService.js');
 const settingsAudit = require('../../services/settingsAuditService.js');
 const { encrypt } = require('../../utils/encryption.js');
-const { checkConnection, campaignReport, CUSTOMER_ID, SERVICE_ACCOUNT, LOGIN_CUSTOMER_ID } = require('../../services/googleAdsConnectionService.js');
+const { checkConnection, campaignReport, allCampaignReports, CUSTOMER_ID, SERVICE_ACCOUNT, LOGIN_CUSTOMER_ID } = require('../../services/googleAdsConnectionService.js');
 
 const email = 'obzus-reports@example-project.iam.gserviceaccount.com';
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -126,4 +126,32 @@ test('campaign report paginates and aggregates micros without mixing currencies'
   expect(result).toMatchObject({ account: { name: 'Crosscoin', currency: 'INR' }, totals: { spend: 2, clicks: 15, conversions: 3, conversionValue: 8000 } });
   expect(result.campaigns).toHaveLength(2);
   expect(axios.post.mock.calls[3][1].pageToken).toBe('page-2');
+});
+
+test('all brands report each configured advertiser once and retain available results when another account fails', async () => {
+  const rows = jest.spyOn(BrandSetting, 'findAll').mockResolvedValue([
+    { brand_id: 1, value: '123-456-7890' },
+    { brand_id: 2, value: '1234567890' },
+    { brand_id: 3, value: '0987654321' },
+    { brand_id: 4, value: 'invalid' },
+  ]);
+  settings.getSetting.mockImplementation(async (brandId, field) => field === CUSTOMER_ID
+    ? (brandId === 1 ? '1234567890' : '0987654321')
+    : field === SERVICE_ACCOUNT ? key : null);
+  axios.post.mockImplementation(async (url, body) => {
+    if (url.includes('oauth2')) return { data: { access_token: 'test-token' } };
+    if (url.includes('0987654321')) throw { response: { status: 403 } };
+    return { data: { results: body.query.includes('FROM customer')
+      ? [{ customer: { descriptiveName: 'Morbix', currencyCode: 'INR' } }]
+      : [{ campaign: { id: '1' }, metrics: { costMicros: '1600000' } }] } };
+  });
+  try {
+    await expect(allCampaignReports('2026-11-01', '2026-11-30')).resolves.toMatchObject({
+      accounts: [{ brandId: 1, account: { name: 'Morbix' }, totals: { spend: 1.6 } }],
+      unavailable: [{ brandId: 3, error: expect.stringContaining('Read-only access') }],
+    });
+    expect(settings.getSetting.mock.calls.map(([brandId]) => brandId)).not.toContain(2);
+  } finally {
+    rows.mockRestore();
+  }
 });

@@ -8,6 +8,7 @@ const { dayStartTZ, dayEndTZ, TZ_OFFSET } = require('../utils/dateRange.js');
 // pageview counter so the buckets never drift. Self-referrals → Direct.
 const { channelOf, hostOf } = require('../utils/channel');
 const { isOwnHost } = require('../utils/ownHosts');
+const { acquisitionReports, isPaidMedium } = require('../services/reports/trafficAcquisition.js');
 
 // Excludes bot/crawler user agents and Meta's own network (ad review, link
 // checks) from a utm_tracking scan (belt-and-suspenders for rows recorded
@@ -610,7 +611,6 @@ exports.getBrandTraffic = async (req, res) => {
     // no/own source. Everything else (organic search, social, referral, email,
     // sms) rolls into Organic. Untracked orders fold into Direct so the three
     // buckets reconcile with the headline Orders.
-    const isPaidMedium = (m) => /^(paid|cpc|ppc|paid[_-]?social|paidsocial|display|retargeting|remarketing|cpm|sem|ppe)$/i.test(String(m || '').trim());
     const splitBucket = (source, medium) => {
       const s = String(source || '').toLowerCase().trim();
       if (!s || s === 'direct' || s === '(direct)' || s === 'none' || s === '(none)' || s === '(untracked)' || isOwnHost(s, selfHosts)) return 'Direct';
@@ -647,34 +647,48 @@ exports.getBrandTraffic = async (req, res) => {
     const [vDays, sDays, oDays, lpRows] = await Promise.all([
       sequelize.query(`SELECT day, SUM(landings) AS landings, SUM(sessions) AS sessions FROM visit_hits
                         WHERE day BETWEEN :startDay AND :endDay${bFilt} GROUP BY day`, { ...T, replacements: dRepl }).catch(() => []),
-      sequelize.query(`SELECT ${istDayCol} AS day, COUNT(DISTINCT session_id) AS sessions FROM utm_tracking
-                        WHERE created_at BETWEEN :start AND :end AND ${NOT_BOT}${bFilt} GROUP BY day`, { ...T, replacements: dRepl }),
-      sequelize.query(`SELECT ${istDayCol} AS day, COUNT(*) AS orders, SUM(final_amount) AS value FROM orders
-                        WHERE created_at BETWEEN :start AND :end AND status NOT IN ('cancelled','order cancelled')${bFilt}
-                        GROUP BY day`, { ...T, replacements: dRepl }),
-      sequelize.query(`SELECT SUBSTRING_INDEX(SUBSTRING_INDEX(landing_page, '?', 1), '#', 1) AS url, COUNT(DISTINCT session_id) AS sessions
+      sequelize.query(`SELECT ${istDayCol} AS day, utm_source AS source, utm_medium AS medium,
+                               COUNT(DISTINCT session_id) AS sessions FROM utm_tracking
+                        WHERE created_at BETWEEN :start AND :end AND ${NOT_BOT}${bFilt}
+                        GROUP BY day, source, medium`, { ...T, replacements: dRepl }),
+      sequelize.query(`SELECT DATE(CONVERT_TZ(o.created_at, '+00:00', '+05:30')) AS day,
+                               u.utm_source AS source, u.utm_medium AS medium,
+                               COUNT(*) AS orders, SUM(o.final_amount) AS revenue
+                          FROM orders o LEFT JOIN utm_tracking u ON u.id = o.utm_tracking_id
+                         WHERE o.created_at BETWEEN :start AND :end
+                           AND (o.status IS NULL OR LOWER(o.status) NOT IN ('cancelled','order cancelled'))
+                           ${hasBrand ? 'AND o.brand_id = :brandId' : ''}
+                         GROUP BY day, source, medium`, { ...T, replacements: dRepl }),
+      sequelize.query(`SELECT SUBSTRING_INDEX(SUBSTRING_INDEX(landing_page, '?', 1), '#', 1) AS url,
+                               utm_source AS source, utm_medium AS medium, COUNT(DISTINCT session_id) AS sessions
                          FROM utm_tracking
-                        WHERE created_at BETWEEN :start AND :end AND landing_page IS NOT NULL AND landing_page <> ''${bFilt}
-                        GROUP BY url ORDER BY sessions DESC LIMIT 200`, { ...T, replacements: dRepl }),
+                        WHERE created_at BETWEEN :start AND :end AND landing_page IS NOT NULL AND landing_page <> ''
+                          AND ${NOT_BOT}${bFilt}
+                        GROUP BY url, source, medium`, { ...T, replacements: dRepl }),
     ]);
     const dKey = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10));
     const dayMap = new Map();
     const at = (d) => { const k = dKey(d); if (!dayMap.has(k)) dayMap.set(k, { day: k, visits: 0, landings: 0, trackedSessions: 0, orders: 0, value: 0 }); return dayMap.get(k); };
     for (const r of vDays) { const x = at(r.day); x.visits = Number(r.sessions) || 0; x.landings = Number(r.landings) || 0; }
-    for (const r of sDays) at(r.day).trackedSessions = Number(r.sessions) || 0;
-    for (const r of oDays) { const x = at(r.day); x.orders = Number(r.orders) || 0; x.value = Math.round((Number(r.value) || 0) * 100) / 100; }
+    for (const r of sDays) at(r.day).trackedSessions += Number(r.sessions) || 0;
+    for (const r of oDays) {
+      const x = at(r.day);
+      x.orders += Number(r.orders) || 0;
+      x.value += Number(r.revenue) || 0;
+    }
     const daily = [...dayMap.values()].sort((a, b) => a.day.localeCompare(b.day)).map((x) => {
       const base = x.visits || x.trackedSessions;
       return { ...x, conversion: base > 0 ? Number(((x.orders / base) * 100).toFixed(2)) : null };
     });
     // Same page on different hosts / trailing slash → one row, by path.
     const lpMap = new Map();
-    for (const r of lpRows) {
+    const scopedLandingPages = lpRows.map((r) => {
       let path = String(r.url || '').trim();
       try { path = new URL(path, 'https://x.invalid').pathname; } catch (_) { /* keep raw */ }
       path = (path.replace(/\/+$/, '') || '/').slice(0, 200);
       lpMap.set(path, (lpMap.get(path) || 0) + (Number(r.sessions) || 0));
-    }
+      return { ...r, path };
+    });
     const lpTotal = [...lpMap.values()].reduce((a, v) => a + v, 0);
     const landingPages = [...lpMap.entries()].map(([path, sessions]) => ({
       path, sessions, share: lpTotal > 0 ? Number(((sessions / lpTotal) * 100).toFixed(2)) : 0,
@@ -686,12 +700,15 @@ exports.getBrandTraffic = async (req, res) => {
     // (the store-counted figures may not exist for a store).
     let hourly = [];
     let trackedDevices = [];
+    let scopedDevices = [];
+    let scopedHours = [];
     try {
       const [h, d] = await Promise.all([
         sequelize.query(
-          `SELECT HOUR(CONVERT_TZ(created_at, '+00:00', '+05:30')) AS hour, COUNT(DISTINCT session_id) AS visits
+          `SELECT HOUR(CONVERT_TZ(created_at, '+00:00', '+05:30')) AS hour, utm_source AS source, utm_medium AS medium,
+                   COUNT(DISTINCT session_id) AS sessions
              FROM utm_tracking WHERE created_at BETWEEN :start AND :end AND ${NOT_BOT}${bFilt}
-            GROUP BY hour`,
+            GROUP BY hour, source, medium`,
           { replacements: repl, type: QueryTypes.SELECT }),
         sequelize.query(
           `SELECT CASE
@@ -700,17 +717,27 @@ exports.getBrandTraffic = async (req, res) => {
                     WHEN LOWER(user_agent) LIKE '%mobi%' OR LOWER(user_agent) LIKE '%iphone%' OR LOWER(user_agent) LIKE '%android%' THEN 'mobile'
                     WHEN user_agent IS NULL OR user_agent = '' THEN 'unknown'
                     ELSE 'desktop' END AS device,
-                  COUNT(DISTINCT session_id) AS visits
+                  utm_source AS source, utm_medium AS medium, COUNT(DISTINCT session_id) AS sessions
              FROM utm_tracking WHERE created_at BETWEEN :start AND :end AND ${NOT_BOT}${bFilt}
-            GROUP BY device ORDER BY visits DESC`,
+            GROUP BY device, source, medium`,
           { replacements: repl, type: QueryTypes.SELECT }),
       ]);
-      const byHour = new Map(h.map((r) => [Number(r.hour), Number(r.visits) || 0]));
+      scopedHours = h;
+      const byHour = new Map();
+      for (const r of h) byHour.set(Number(r.hour), (byHour.get(Number(r.hour)) || 0) + (Number(r.sessions) || 0));
       hourly = Array.from({ length: 24 }, (_, i) => ({ hour: i, visits: byHour.get(i) || 0 }));
-      trackedDevices = d.map((r) => ({ device: r.device, visits: Number(r.visits) || 0 }));
+      scopedDevices = d;
+      const deviceTotals = new Map();
+      for (const r of d) deviceTotals.set(r.device, (deviceTotals.get(r.device) || 0) + (Number(r.sessions) || 0));
+      trackedDevices = [...deviceTotals].map(([device, visits]) => ({ device, visits })).sort((a, b) => b.visits - a.visits);
     } catch (e) {
       logger.warn && logger.warn('hourly/device breakdown skipped: ' + e.message);
     }
+
+    const acquisition = acquisitionReports({
+      campaigns: campaignRows, funnel: funnelRows, visitDays: sDays, orderDays: oDays,
+      landingPages: scopedLandingPages, devices: scopedDevices, hours: scopedHours, selfHosts,
+    });
 
     // The latest 10 tracked visits, one by one, plus a check across all of them —
     // to see what the Visits number is made of (an ad tap, someone browsing,
@@ -879,6 +906,7 @@ exports.getBrandTraffic = async (req, res) => {
       channels: channelGroups,
       sources,
       trafficSplit,
+      acquisition,
       campaigns,
       dropOff: { channels: dropOff, totals: dropTotals },
       otherSites,

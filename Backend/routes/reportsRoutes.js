@@ -39,15 +39,18 @@ router.get('/coupons', isAuthenticated, isOrderManager, report('couponReport'));
 // Admin only — Meta ad spend joined to our orders by campaign / ad set / ad name.
 router.get('/ads', isAuthenticated, isAdmin, report('adsReport'));
 router.get('/google-ads', isAuthenticated, isAdmin, async (req, res) => {
-  const brandId = Number(req.query.brandId);
-  const { startDate, endDate } = req.query;
+  const { brandId: brand, startDate, endDate } = req.query;
+  const brandId = brand == null || brand === '' ? null : Number(brand);
   const day = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
-  if (!Number.isSafeInteger(brandId) || brandId < 1 || !day(startDate) || !day(endDate)
+  if ((brandId !== null && (!Number.isSafeInteger(brandId) || brandId < 1)) || !day(startDate) || !day(endDate)
       || startDate > endDate || Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`) > 366 * 86400000) {
-    return res.status(400).json({ success: false, message: 'Select a store and a valid date range of at most 366 days.' });
+    return res.status(400).json({ success: false, message: 'Select a valid store filter and a date range of at most 366 days.' });
   }
   try {
-    const data = await require('../services/googleAdsConnectionService.js').campaignReport(brandId, startDate, endDate);
+    const googleAds = require('../services/googleAdsConnectionService.js');
+    const data = brandId === null
+      ? await googleAds.allCampaignReports(startDate, endDate)
+      : await googleAds.campaignReport(brandId, startDate, endDate);
     res.json({ success: true, ...data });
   } catch (error) {
     require('../config/logging.js').logger.warn(`[Google Ads] report for brand ${brandId}: ${error.message}`);

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { reportPagesService, brandService, metaAdsService } from '../../../services';
+import { reportPagesService, brandService, metaAdsService, googleAdsReportService } from '../../../services';
 import { Button, DateRangePicker, ErrorState, FilterChips, Input, Select, Table, SkeletonKpis, Skeleton, StatusPill } from '../../../components/ui';
 import { PageHeader, Panel, StatGrid, StatTile } from '../../../components/Dashboard/primitives';
 import { useReportState } from '../../../lib/reportFilters';
@@ -348,6 +348,45 @@ function DiagnosisPanel({ diagnosis, showSpend }) {
   );
 }
 
+function GoogleCampaigns({ accounts, from, to, showStore }) {
+  const [search, setSearch] = useState('');
+  const rows = accounts.flatMap(({ account, brandId, campaigns }) =>
+    campaigns.map(row => ({ ...row, id: `${brandId}:${row.id}`, store: account.name, currency: account.currency })))
+    .sort((a, b) => a.currency.localeCompare(b.currency) || b.spend - a.spend);
+  const term = search.trim().toLowerCase();
+  const visible = rows.filter(row => [row.name, row.store].some(value => String(value || '').toLowerCase().includes(term)));
+  const roas = (row) => row.spend > 0 ? row.conversionValue / row.spend : null;
+  const columns = [
+    { header: 'Campaign', accessor: 'name', cell: (row) => <b>{row.name}</b> },
+    ...(showStore ? [{ header: 'Account', accessor: 'store' }] : []),
+    { header: 'Status', accessor: 'status', cell: (row) => row.status?.toLowerCase() || '—' },
+    { header: 'Spend', accessor: 'spend', align: 'right', cell: (row) => adMoney(row.spend, row.currency, true) },
+    { header: 'Impressions', accessor: 'impressions', align: 'right', cell: (row) => num(row.impressions) },
+    { header: 'Clicks', accessor: 'clicks', align: 'right', cell: (row) => num(row.clicks) },
+    { header: 'Conversions', accessor: 'conversions', align: 'right', cell: (row) => num(row.conversions) },
+    { header: 'Conversion value', accessor: 'conversionValue', align: 'right', cell: (row) => adMoney(row.conversionValue, row.currency, true) },
+    { header: 'Google ROAS', accessor: 'roas', align: 'right', cell: (row) => xr(roas(row)) },
+  ];
+  const exportCampaigns = () => exportCsv(`ads_google_${from}_to_${to}.csv`, [
+    { label: 'Account', value: (row) => row.store },
+    ...columns.filter(column => column.accessor !== 'store').map(column => ({
+      label: column.header, value: (row) => column.accessor === 'roas' ? roas(row) : row[column.accessor],
+    })),
+    { label: 'Currency', value: (row) => row.currency },
+  ], visible);
+
+  return <Panel title="Google Ads campaigns" subtitle="Conversions and ROAS use the actions configured in Google Ads." className={styles.campaigns}>
+    <div className={styles.tableControls}>
+      <div className={styles.search}>
+        <Input label="Search Google Ads campaigns" type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+      </div>
+      <Button variant="secondary" onClick={exportCampaigns} disabled={!visible.length}>Export CSV</Button>
+    </div>
+    <Table columns={columns} data={visible} cardOnMobile size="sm"
+      emptyMessage={term ? 'No results for this search.' : 'No Google Ads campaigns in this period.'} />
+  </Panel>;
+}
+
 export default function AdsReport() {
   const qc = useQueryClient();
   const [from, setFrom] = useReportState('from', shiftDay(istDate(), -29));
@@ -355,6 +394,9 @@ export default function AdsReport() {
   const [brandId, setBrandId] = useReportState('brandId', '');
   const [path, setPath] = useState([]); // [{ campaign, brandId }, { adset }]
   const [section, setSection] = useState('overview');
+  const [platform, setPlatform] = useState('all');
+  const showMeta = platform !== 'google';
+  const showGoogle = platform !== 'meta';
   const [metrics, setMetrics] = useState('sales');
   const [search, setSearch] = useState('');
   const { data: brands } = useQuery({
@@ -373,9 +415,25 @@ export default function AdsReport() {
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ['reports', 'ads', params],
     queryFn: () => reportPagesService.get('ads', params),
-    enabled: hasRange && section !== 'connection',
+    enabled: hasRange && showMeta && section !== 'connection',
     staleTime: 60 * 1000,
   });
+
+  const google = useQuery({
+    queryKey: ['reports', 'google-ads', brandId, from, to],
+    queryFn: () => googleAdsReportService.get(brandId || undefined, from, to),
+    enabled: hasRange && showGoogle && ['overview', 'campaigns'].includes(section),
+    staleTime: 60 * 1000,
+    retry: false,
+  });
+  const googleAccounts = google.data?.accounts || (google.data?.account ? [{ ...google.data, brandId }] : []);
+  const googleTotals = googleAccounts.reduce((total, item) => {
+    for (const key of Object.keys(total)) total[key] += Number(item.totals[key]) || 0;
+    return total;
+  }, { spend: 0, impressions: 0, clicks: 0, conversions: 0, conversionValue: 0 });
+  const googleCurrencies = [...new Set(googleAccounts.map(({ account }) => account.currency))];
+  const googleAvailable = googleAccounts.length > 0;
+  const googleSpend = googleCurrencies.length === 1 ? adMoney(googleTotals.spend, googleCurrencies[0], true) : '—';
 
   const rows = useMemo(() => (data?.rows || []).map((r) => ({ ...r, id: r.key })), [data]);
   const term = search.trim().toLowerCase();
@@ -498,7 +556,7 @@ export default function AdsReport() {
 
   return (
     <div className={`dashboard-sections obz-rep ${styles.page}`}>
-      <PageHeader title="Ads" subtitle={`Meta performance · ${brandName}`} />
+      <PageHeader title="Ads" subtitle={`Advertising performance · ${brandName}`} />
 
       <div className={styles.toolbar}>
         <div className={styles.filters}>
@@ -506,22 +564,47 @@ export default function AdsReport() {
             options={[{ value: '', label: 'All brands' }, ...brandList.map((b) => ({ value: String(b.id), label: b.display_name || b.name }))]} />
           <DateRangePicker label="Date range" startDate={from} endDate={to}
             onStartChange={setFrom} onEndChange={setTo} maxDate={istDate()} />
+          <Select label="Platform" value={platform} onChange={(value) => {
+            setPlatform(value);
+            goTo([]);
+            if (value === 'google' && section === 'tracking') setSection('overview');
+          }} options={[
+            { value: 'all', label: 'All platforms' }, { value: 'meta', label: 'Meta' }, { value: 'google', label: 'Google Ads' },
+          ]} />
         </div>
-        {data?.sync?.lastSyncedAt && section !== 'connection'
+        {showMeta && data?.sync?.lastSyncedAt && section !== 'connection'
           ? <span className={styles.sync}>Last Meta sync {when(data.sync.lastSyncedAt)} IST</span> : null}
       </div>
 
       <FilterChips ariaLabel="Ads report sections" value={section} onChange={setSection} controls="ads-report-section"
-        items={SECTIONS.map((item) => item.value === 'tracking' && trackingCount > 0 ? { ...item, count: trackingCount } : item)} />
+        items={SECTIONS.filter((item) => showMeta || item.value !== 'tracking').map((item) => item.value === 'tracking' && trackingCount > 0 ? { ...item, count: trackingCount } : item)} />
 
       <div id="ads-report-section" role="tabpanel" aria-label={SECTIONS.find((item) => item.value === section)?.label} className={styles.section}>
-        {section === 'connection' ? <ConnectionPanel onSynced={() => qc.invalidateQueries({ queryKey: ['reports', 'ads'] })} />
-          : !hasRange ? <Panel title="Select a date range" subtitle="Choose a start date and an end date to load the report." />
-          : error ? <Panel><ErrorState message={error.response?.data?.message || error.message || 'Could not load the Ads report'} onRetry={() => refetch()} /></Panel>
-          : <>
+        {section === 'connection' ? <>
+          {showMeta ? <ConnectionPanel onSynced={() => qc.invalidateQueries({ queryKey: ['reports', 'ads'] })} /> : null}
+          {showGoogle ? <Panel title="Google Ads connection">
+            <p className={styles.notice}>Manage the shared service account in Brands → General · all stores. Set and check each advertiser’s Customer ID in its Tracking tab.</p>
+          </Panel> : null}
+        </> : !hasRange ? <Panel title="Select a date range" subtitle="Choose a start date and an end date to load the report." /> : <>
+          {platform === 'all' && section === 'overview' ? <Panel title="Platform performance">
+            <Table size="sm" cardOnMobile sortable={false} columns={[
+              { header: 'Platform', accessor: 'name' },
+              { header: 'Spend', accessor: 'spend', align: 'right' },
+              { header: 'Impressions', accessor: 'impressions', align: 'right' },
+              { header: 'Clicks', accessor: 'clicks', align: 'right' },
+            ]} data={[
+              { id: 'meta', name: 'Meta', spend: data ? formatSpend(k.spend) : '—',
+                impressions: data ? num(k.impressions) : '—', clicks: data ? num(k.clicks) : '—' },
+              { id: 'google', name: 'Google Ads', spend: googleSpend,
+                impressions: googleAvailable ? num(googleTotals.impressions) : '—', clicks: googleAvailable ? num(googleTotals.clicks) : '—' },
+            ]} loading={!data && !google.data && (first || google.isLoading)} />
+          </Panel> : null}
+          {showMeta && error ? <Panel title="Meta report unavailable"><ErrorState message={error.response?.data?.message || error.message || 'Could not load Meta ads'} onRetry={() => refetch()} /></Panel> : null}
+          {showMeta && !error ? <>
             {foreign.length ? <p className={styles.notice} role="note">Spend includes {foreign.join(', ')}. Totals across currencies and comparisons with INR sales are unavailable.</p> : null}
 
             {section === 'overview' ? <>
+              {platform === 'all' ? <h2 className={styles.platformHeading}>Meta</h2> : null}
               {summary}
               <Panel title="Spend and delivered sales" subtitle="Spend by Meta reporting day. Sales by the date the order was placed.">
                 {chart}
@@ -542,7 +625,7 @@ export default function AdsReport() {
 
             {section === 'campaigns' ? <>
               {scope.length ? summary : null}
-              <Panel title={level === 'campaign' ? 'Campaign performance' : level === 'adset' ? 'Ad set performance' : 'Ad performance'} className={styles.campaigns}>
+              <Panel title={level === 'campaign' ? 'Meta campaign performance' : level === 'adset' ? 'Meta ad set performance' : 'Meta ad performance'} className={styles.campaigns}>
                 <nav aria-label="Campaign breakdown" className={styles.breadcrumbs}>
                   {crumbs.map((crumb, index) => (
                     <span key={index}>
@@ -615,7 +698,29 @@ export default function AdsReport() {
               </Panel>
               {data?.diagnosis ? <DiagnosisPanel diagnosis={data.diagnosis} showSpend={comparable} /> : null}
             </> : null}
-          </>}
+          </> : null}
+          {showGoogle && ['overview', 'campaigns'].includes(section) ? <>
+            {google.isLoading ? <SkeletonKpis count={4} label="Loading Google Ads…" /> : null}
+            {google.error ? <Panel title="Google Ads report unavailable"><ErrorState message={google.error.response?.data?.message || google.error.message} onRetry={() => google.refetch()} /></Panel> : null}
+            {google.data?.unavailable?.length ? <Panel title="Some Google Ads accounts are unavailable" actions={<Button variant="secondary" size="sm" disabled={google.isFetching} onClick={() => google.refetch()}>Retry</Button>}>
+              <ul className={styles.notice}>{google.data.unavailable.map(({ brandId: id, error: message }) => {
+                const brand = brandList.find((item) => String(item.id) === String(id));
+                return <li key={id}><b>{brand?.display_name || brand?.name || `Store ${id}`}</b> · {message}</li>;
+              })}</ul>
+            </Panel> : null}
+            {google.data && !googleAvailable && !google.data.unavailable?.length ? <Panel title="No Google Ads accounts configured" subtitle="Add the advertiser’s Customer ID in Brands → Tracking." /> : null}
+            {googleAvailable && section === 'overview' ? <Panel title="Google Ads" subtitle={googleCurrencies.length > 1 ? 'Spend and ROAS are shown by currency in Campaigns.' : 'Conversion value and ROAS are reported by Google Ads.'}>
+              <StatGrid>
+                <StatTile label="Ad spend" value={googleSpend} />
+                <StatTile label="Impressions" value={num(googleTotals.impressions)} />
+                <StatTile label="Clicks" value={num(googleTotals.clicks)} />
+                <StatTile label="Conversions" value={num(googleTotals.conversions)} />
+                <StatTile label="Google ROAS" value={googleCurrencies.length === 1 && googleTotals.spend > 0 ? xr(googleTotals.conversionValue / googleTotals.spend) : '—'} />
+              </StatGrid>
+            </Panel> : null}
+            {googleAvailable && section === 'campaigns' ? <GoogleCampaigns accounts={googleAccounts} from={from} to={to} showStore={allStores} /> : null}
+          </> : null}
+        </>}
       </div>
     </div>
   );

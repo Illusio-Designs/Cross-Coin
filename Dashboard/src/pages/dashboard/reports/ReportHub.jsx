@@ -11,7 +11,6 @@ import InventoryReport from './inventoryReport';
 import LocationReport from './locationReport';
 import TrafficReport from './trafficReport';
 import AdsReport from './adsReport';
-import GoogleAdsReport from './googleAdsReport';
 import CouponReport from './couponReport';
 import CustomerReport from './customerReport';
 
@@ -42,7 +41,6 @@ export const REPORT_GROUPS = {
     tabs: [
       { key: 'traffic', label: 'Traffic', view: 'traffic-report', Component: TrafficReport },
       { key: 'ads', label: 'Ads', view: 'report-ads', Component: AdsReport },
-      { key: 'google-ads', label: 'Google Ads', view: 'report-ads', Component: GoogleAdsReport },
       { key: 'marketing-orders', label: 'Marketing Orders', view: 'report-marketing-orders', Component: MarketingOrdersReport },
       { key: 'coupons', label: 'Coupons', view: 'report-coupons', Component: CouponReport },
       { key: 'customers', label: 'Customers', view: 'report-customers', Component: CustomerReport },
@@ -65,7 +63,10 @@ export default function ReportHub({ group = 'sales', initialTab = null }) {
   const filters = useReportFiltersProvider();
   const g = REPORT_GROUPS[group] || REPORT_GROUPS.sales;
   const tabs = useMemo(() => g.tabs.filter((t) => canAccessView(t.view)), [g, canAccessView]);
-  const pick = (key) => (tabs.some((t) => t.key === key) ? key : tabs[0]?.key);
+  const pick = (key) => {
+    const requested = group === 'marketing' && key === 'google-ads' ? 'ads' : key;
+    return tabs.some((t) => t.key === requested) ? requested : tabs[0]?.key;
+  };
   const [tab, setTab] = useState(() => pick(hashTab() || initialTab));
 
   // Keep the address in step with the tab (no history entry per click),
@@ -78,8 +79,11 @@ export default function ReportHub({ group = 'sales', initialTab = null }) {
   useEffect(() => {
     const onHash = () => {
       if (window.location.pathname !== `/dashboard/${g.view}`) return;
-      const key = hashTab();
-      if (tabs.some((t) => t.key === key)) setTab(key);
+      const hash = hashTab();
+      const key = group === 'marketing' && hash === 'google-ads' ? 'ads' : hash;
+      if (!tabs.some((t) => t.key === key)) return;
+      setTab(key);
+      if (key !== hash) window.history.replaceState(window.history.state, '', `/dashboard/${g.view}#${key}`);
     };
     window.addEventListener('hashchange', onHash);
     window.addEventListener('popstate', onHash);
@@ -87,7 +91,7 @@ export default function ReportHub({ group = 'sales', initialTab = null }) {
       window.removeEventListener('hashchange', onHash);
       window.removeEventListener('popstate', onHash);
     };
-  }, [g.view, tabs]);
+  }, [g.view, group, tabs]);
 
   const current = tabs.find((t) => t.key === tab) || tabs[0];
   if (!current) return null;
