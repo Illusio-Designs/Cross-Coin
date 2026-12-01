@@ -7,7 +7,6 @@ const settings = require('./settingsHelper.js');
 
 const CUSTOMER_ID = 'GOOGLE_ADS_CUSTOMER_ID';
 const SERVICE_ACCOUNT = 'GOOGLE_ADS_SERVICE_ACCOUNT_SECRET';
-const DEVELOPER_TOKEN = 'GOOGLE_ADS_DEVELOPER_TOKEN';
 const LOGIN_CUSTOMER_ID = 'GOOGLE_ADS_LOGIN_CUSTOMER_ID';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const API_URL = 'https://googleads.googleapis.com/v26';
@@ -34,15 +33,13 @@ function parseServiceAccount(value) {
 const failed = (message) => ({ ok: false, message });
 
 async function credentials(brandId) {
-  const [customerValue, secret, developerToken, loginCustomer] = await Promise.all([
+  const [customerValue, secret, loginCustomer] = await Promise.all([
     settings.getSetting(brandId, CUSTOMER_ID, null, { brandOnly: true }),
     settings.getSetting(brandId, SERVICE_ACCOUNT, null, { brandOnly: true }),
-    settings.getSetting(brandId, DEVELOPER_TOKEN, null, { brandOnly: true }),
     settings.getSetting(brandId, LOGIN_CUSTOMER_ID, null, { brandOnly: true }),
   ]);
   if (!isCustomerId(customerValue)) throw new Error('Save the 10-digit Google Ads customer ID in Brands → Tracking.');
-  if (!secret) throw new Error('Save the Google Ads service account JSON key in Brands → Tracking.');
-  if (!developerToken) throw new Error('Save the Google Ads developer token in Brands → Tracking. It is required to read campaign reports.');
+  if (!secret) throw new Error('Upload the Google Ads service account JSON in Brands → General · all stores.');
   if (loginCustomer && !isCustomerId(loginCustomer)) throw new Error('Google Ads manager ID must be a 10-digit customer ID.');
   const account = parseServiceAccount(secret);
   if (!account) throw new Error('The stored key is invalid. Add a Google Cloud service account JSON key.');
@@ -63,21 +60,22 @@ async function credentials(brandId) {
       ? 'Google OAuth could not be reached. Try again shortly.'
       : 'Google OAuth rejected this key. Check that the service account and key are active.');
   }
-  return { customerId: normaliseCustomerId(customerValue), token, developerToken, loginCustomerId: loginCustomer ? normaliseCustomerId(loginCustomer) : null };
+  return { customerId: normaliseCustomerId(customerValue), token, loginCustomerId: loginCustomer ? normaliseCustomerId(loginCustomer) : null };
 }
 
 function apiError(error) {
-  if ([401, 403].includes(error.response?.status)) return 'Google Ads denied access. Check developer token approval and the service account’s Read-only access to this Ads account.';
+  if (error.response?.status === 401) return 'Google Ads could not authenticate the service account. Check that its JSON key is active.';
+  if (error.response?.status === 403) return 'Google Ads denied access. Check the Google Cloud project’s API access level and the service account’s Read-only access to this advertiser.';
   if (error.response?.status === 404) return 'Google Ads could not find that customer. Check the 10-digit ID.';
   if (error.response?.status === 429) return 'Google Ads API limit reached. Try again later.';
   return 'Google Ads could not load this account. Try again shortly.';
 }
 
-async function search({ customerId, token, developerToken, loginCustomerId }, query, pageToken) {
+async function search({ customerId, token, loginCustomerId }, query, pageToken) {
   try {
     const { data } = await axios.post(`${API_URL}/customers/${customerId}/googleAds:search`, {
       query, ...(pageToken ? { pageToken } : {}),
-    }, { ...requestOptions, headers: { Authorization: `Bearer ${token}`, 'developer-token': developerToken,
+    }, { ...requestOptions, headers: { Authorization: `Bearer ${token}`,
       ...(loginCustomerId ? { 'login-customer-id': loginCustomerId } : {}) } });
     return data;
   } catch (error) { throw new Error(apiError(error)); }
@@ -93,7 +91,7 @@ async function checkConnection(brandId) {
     const customer = data?.results?.[0]?.customer;
     if (!customer) return failed('Google returned no account details. Check the customer ID and account access.');
     if (customer.manager) return failed('Enter the Morbix or other brand’s advertiser account ID. The saved ID belongs to a manager account.');
-    const label = customer.descriptiveName || normaliseCustomerId(customerValue);
+    const label = customer.descriptiveName || client.customerId;
     const details = [customer.currencyCode, customer.timeZone, customer.testAccount ? 'test account' : null].filter(Boolean).join(' · ');
     return { ok: true, message: `Connected to ${label}${details ? ` (${details})` : ''}.` };
   } catch (error) {
@@ -131,4 +129,4 @@ async function campaignReport(brandId, startDate, endDate) {
   return { account: { name: account.descriptiveName || client.customerId, currency: account.currencyCode || 'INR', timeZone: account.timeZone || null }, totals, campaigns };
 }
 
-module.exports = { CUSTOMER_ID, SERVICE_ACCOUNT, DEVELOPER_TOKEN, LOGIN_CUSTOMER_ID, normaliseCustomerId, isCustomerId, parseServiceAccount, checkConnection, campaignReport };
+module.exports = { CUSTOMER_ID, SERVICE_ACCOUNT, LOGIN_CUSTOMER_ID, normaliseCustomerId, isCustomerId, parseServiceAccount, checkConnection, campaignReport };

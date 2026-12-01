@@ -433,7 +433,10 @@ function GeneralSettings({ onDirty }) {
                 <div key={f.key} className="oss-general-field">
                   <FieldInput f={fv} value={f.key in draft ? draft[f.key] : (f.isSet && !f.secret ? f.value : '')}
                     onChange={(v) => setDraft((d) => ({ ...d, [f.key]: v }))}
-                    secretState={secrets[f.key]} onSecret={(st) => setSecrets((s) => ({ ...s, [f.key]: st }))}
+                    secretState={secrets[f.key]} onSecret={(st) => {
+                      setSecrets((s) => ({ ...s, [f.key]: st }));
+                      if (st !== 'replace') setDraft((d) => { const n = { ...d }; delete n[f.key]; return n; });
+                    }}
                     error={errors[f.key]} disabled={!!copying} />
                   {from ? (
                     <small className="oss-general-note is-on">{from.name}’s value will be used for all stores when you save. <button type="button" className="oss-link" onClick={() => setCopyFrom((c) => { const n = { ...c }; delete n[f.key]; return n; })}>Undo</button></small>

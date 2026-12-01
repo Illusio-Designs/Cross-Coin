@@ -109,7 +109,7 @@ router.get('/brand-settings/:key', brandSettingsController.getSingleSetting);
 // encryption checks. Generic settings endpoints let clients choose encryption.
 const requireAdsForm = (req, res, next) => {
   const key = String(req.params.key || req.body?.key || '').trim().toUpperCase();
-  if (key === googleAds.SERVICE_ACCOUNT || key === googleAds.CUSTOMER_ID) {
+  if (key === googleAds.SERVICE_ACCOUNT || key === `ALL_${googleAds.SERVICE_ACCOUNT}` || key === googleAds.CUSTOMER_ID) {
     return res.status(400).json({ success: false, message: 'Use the Google Ads reporting section in Brand Settings.' });
   }
   return next();

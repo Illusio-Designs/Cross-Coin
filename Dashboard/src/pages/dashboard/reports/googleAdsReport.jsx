@@ -52,7 +52,7 @@ export default function GoogleAdsReport() {
     </Panel>
     {!brandId ? <Panel title="Choose a store" subtitle="Select a store to see the Google Ads account linked in Brands → Tracking." /> : null}
     {report.isLoading ? <SkeletonKpis count={5} label="Loading Google Ads campaigns…" /> : null}
-    {report.error ? <Panel title="Google Ads report unavailable"><p role="alert">{report.error.response?.data?.message || report.error.message}</p><p>Check the customer ID, service account key and developer token in Brands → Tracking, then use “Check Google Ads reporting”.</p></Panel> : null}
+    {report.error ? <Panel title="Google Ads report unavailable"><p role="alert">{report.error.response?.data?.message || report.error.message}</p><p>Check the service account JSON in Brands → General · all stores and the customer ID in the brand’s Tracking tab. Then select “Check Google Ads reporting”.</p></Panel> : null}
     {data ? <>
       <StatGrid>
         <StatTile label="Spend" value={money(t.spend, currency)} sub={data.account.name} />

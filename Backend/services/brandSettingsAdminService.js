@@ -96,8 +96,7 @@ const FIELDS = [
   F('GTM_ID', 'tracking', 'Google Tag Manager ID', { brandOnly: true, rule: 'gtm', category: 'analytics', group: 'Google' }),
   F(googleAds.CUSTOMER_ID, 'tracking', 'Google Ads customer ID', { brandOnly: true, rule: 'googleAdsCustomer', category: 'analytics', group: 'Google Ads reporting' }),
   F(googleAds.LOGIN_CUSTOMER_ID, 'tracking', 'Google Ads manager ID (if used)', { brandOnly: true, rule: 'googleAdsCustomer', category: 'analytics', group: 'Google Ads reporting', hint: 'Only needed when the service account accesses this advertiser through a manager account.' }),
-  F(googleAds.SERVICE_ACCOUNT, 'tracking', 'Google Ads service account JSON', { brandOnly: true, rule: 'googleAdsServiceAccount', type: 'secret-file', category: 'analytics', group: 'Google Ads reporting', hint: 'The JSON file is encrypted on save.' }),
-  F(googleAds.DEVELOPER_TOKEN, 'tracking', 'Google Ads developer token', { brandOnly: true, type: 'secret', category: 'analytics', group: 'Google Ads reporting', hint: 'Required by the Google Ads API to read campaign performance.' }),
+  F(googleAds.SERVICE_ACCOUNT, 'general', 'Google Ads service account JSON', { rule: 'googleAdsServiceAccount', type: 'secret-file', category: 'analytics', group: 'Google Ads reporting', hint: 'Encrypted on save. Grant this service account Read-only access to each advertiser you want to report on.' }),
   F('GOOGLE_ADS_ID', 'tracking', 'Google Ads ID', { brandOnly: true, rule: 'aw', category: 'analytics', group: 'Google Ads' }),
   F('GOOGLE_ADS_CONVERSION_LABEL', 'tracking', 'Purchase label (old single label)', { brandOnly: true, category: 'analytics', group: 'Google Ads', hint: 'Used only when the purchase label below is empty.' }),
   ...ADS_EVENTS.map(([ev, what]) => F(`GOOGLE_ADS_LABEL_${ev}`, 'tracking', `Conversion label — ${what}`, { brandOnly: true, category: 'analytics', group: 'Google Ads' })),
@@ -143,8 +142,7 @@ const GUIDES = {
   GA_API_SECRET: 'Google Analytics → Admin → Data streams → your stream → Measurement Protocol API secrets → Create.',
   GTM_ID: 'tagmanager.google.com → your container: the ID at the top of the page (GTM-…).',
   [googleAds.CUSTOMER_ID]: 'Open the brand’s advertiser account in Google Ads and copy the 10-digit customer ID next to the account name.',
-  [googleAds.SERVICE_ACCOUNT]: 'Google Cloud Console → IAM & Admin → Service Accounts → select the service account → Keys → Add key → Create new key → JSON. Grant the service account email Read-only access in the brand’s Google Ads account.',
-  [googleAds.DEVELOPER_TOKEN]: 'Google Ads manager account → Tools → API Center → Developer token. The token must have access to production accounts.',
+  [googleAds.SERVICE_ACCOUNT]: 'Enable the Google Ads API and apply for Explorer access in the service account’s Google Cloud project. To download the JSON, open IAM & Admin → Service Accounts → select the account → Keys → Add key → Create new key → JSON.',
   [googleAds.LOGIN_CUSTOMER_ID]: 'The manager account ID that grants this service account access to the advertiser account. Leave blank if it has direct access.',
   GOOGLE_ADS_ID: 'Google Ads → Goals → Conversions → open any conversion → Tag setup → “Use Google tag”: the AW-… number.',
   GOOGLE_ADS_CONVERSION_LABEL: GOOGLE_ADS_LABEL_GUIDE,
@@ -238,7 +236,7 @@ const WA_KEY = /^WHATSAPP_(API_TOKEN|PHONE_NUMBER_ID|BUSINESS_ACCOUNT_ID|CATALOG
 // Settings managed elsewhere and retired fields stay out of both brand forms.
 const OWNED_ELSEWHERE = (key, category) =>
   category === 'seo' || /^SEO_/i.test(key) || key === 'company_gstin' || key === 'PICKUP_SCHEDULE'
-  || /^(COD_MAX_ORDER_VALUE|SHIPROCKET_CHECKOUT_PACK_TIERS)$/i.test(key)
+  || /^(COD_MAX_ORDER_VALUE|SHIPROCKET_CHECKOUT_PACK_TIERS|(?:ALL_)?GOOGLE_ADS_DEVELOPER_TOKEN)$/i.test(key)
   || /cleanup_done|^dpdp_|_seed(_|$)|schema[_-]?version|_migrated|seo-init/i.test(key);
 
 // Brand record fields edited in the Store tab (brands table, not brand_settings).
@@ -525,8 +523,8 @@ async function save(brandId, body, userId) {
     const err = field ? validate(field, input) : null;
     if (err) { errors[key] = err; continue; }
     const v = key === googleAds.CUSTOMER_ID ? googleAds.normaliseCustomerId(input) : input;
-    if ([googleAds.SERVICE_ACCOUNT, googleAds.DEVELOPER_TOKEN].includes(key) && v && !canEncrypt()) {
-      errors[key] = 'Server encryption must be configured before storing this key.';
+    if ([googleAds.SERVICE_ACCOUNT, ALL_KEY(googleAds.SERVICE_ACCOUNT)].includes(key.toUpperCase())) {
+      errors[key] = 'Upload the Google Ads service account JSON in Brands → General · all stores.';
       continue;
     }
     if (rowValue(row) === v) continue;
@@ -721,10 +719,15 @@ async function saveGeneral(body, userId) {
     const other = after.get(a) ? a : b;
     errors[missing] = `Set this too — “${GENERAL_BY_KEY.get(other).label}” is set for all stores, so this one must be as well (the two belong to one account).`;
   }
+  const encOk = canEncrypt();
+  for (const w of writes) {
+    if (w.f.key !== googleAds.SERVICE_ACCOUNT || w.remove) continue;
+    const err = validate(w.f, w.value);
+    if (err || !encOk) errors[w.f.key] = err || 'Server encryption must be configured before storing this key.';
+  }
   if (Object.keys(errors).length) return { errors };
 
   const settingsService = require('./brandSettingsService.js');
-  const encOk = canEncrypt();
   for (const w of writes) {
     const key = ALL_KEY(w.f.key);
     const secret = !!w.f.secret;
