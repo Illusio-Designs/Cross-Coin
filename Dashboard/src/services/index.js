@@ -71,6 +71,7 @@ api.interceptors.request.use(
     config.timeout = timeout;
 
     const token = localStorage.getItem("token");
+    config.authTokenAtRequest = token;
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -124,7 +125,8 @@ api.interceptors.response.use(
       return Promise.reject(new Error(userMessage));
     }
 
-    if (error.response?.status === 401) {
+    if (error.response?.status === 401 && error.config?.authTokenAtRequest
+        && localStorage.getItem("token") === error.config.authTokenAtRequest) {
       localStorage.removeItem("token");
       if (typeof window !== "undefined" &&
           !window.location.pathname.includes("/login") &&
@@ -168,6 +170,7 @@ adminApi.interceptors.request.use(
     config.timeout = timeout;
 
     const token = localStorage.getItem("token");
+    config.authTokenAtRequest = token;
     if (token) config.headers.Authorization = `Bearer ${token}`;
     if (config.data instanceof FormData) config.headers["Content-Type"] = "multipart/form-data";
     return config;
@@ -213,7 +216,8 @@ adminApi.interceptors.response.use(
       error.message = userMessage;
       return Promise.reject(error);
     }
-    if (error.response?.status === 401) {
+    if (error.response?.status === 401 && error.config?.authTokenAtRequest
+        && localStorage.getItem("token") === error.config.authTokenAtRequest) {
       localStorage.removeItem("token");
       // Only bounce to the admin login when the user is actually inside the
       // admin dashboard. A stale/expired admin token must NOT redirect public

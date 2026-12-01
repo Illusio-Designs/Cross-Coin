@@ -226,6 +226,8 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
   const lastReceiptCheckRef = useRef(0);
   const cacheRef = useRef(new Map());
   const prefetchRef = useRef(null);
+  const warmingRef = useRef(new Map());
+  const warmListRef = useRef('');
   const openingRef = useRef(null);
   const ctxAbortRef = useRef(null);
   const messagesBoxRef = useRef(null);
@@ -401,24 +403,56 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
     const pending = prefetchRef.current;
     if (!pending || (id != null && id !== pending.id)) return;
     clearTimeout(pending.timer);
-    pending.controller.abort();
     prefetchRef.current = null;
   };
 
+  const warmChat = (id) => {
+    if (!previewSupported.current || openReqRef.current === id || cacheRef.current.has(id)) return Promise.resolve(cacheRef.current.get(id));
+    if (warmingRef.current.has(id)) return warmingRef.current.get(id);
+    const pending = adminApi.get(`${W}/conversations/${id}/messages`, { params: { preview: 1 } })
+      .then(({ data }) => {
+        if (!data?.success) return null;
+        const msgs = data.messages || [];
+        // A full fetch or a live update may have arrived while warming.
+        if (!cacheRef.current.has(id)) touchCache(id, msgs);
+        return msgs;
+      })
+      .catch(() => null)
+      .finally(() => warmingRef.current.delete(id));
+    warmingRef.current.set(id, pending);
+    return pending;
+  };
+
   const prefetchChat = (id) => {
-    if (!previewSupported.current || openReqRef.current === id || cacheRef.current.has(id) || prefetchRef.current?.id === id) return;
+    if (!previewSupported.current || openReqRef.current === id || cacheRef.current.has(id) || warmingRef.current.has(id) || prefetchRef.current?.id === id) return;
     cancelPrefetch();
-    const controller = new AbortController();
-    const pending = { id, controller, timer: null };
-    pending.timer = setTimeout(async () => {
-      try {
-        const { data } = await adminApi.get(`${W}/conversations/${id}/messages`, { params: { preview: 1 }, signal: controller.signal });
-        if (data?.success && !controller.signal.aborted) touchCache(id, data.messages || []);
-      } catch { /* opening the chat still loads it normally */ }
-      finally { if (prefetchRef.current === pending) prefetchRef.current = null; }
-    }, 150);
+    const pending = { id, timer: null };
+    pending.timer = setTimeout(() => {
+      prefetchRef.current = null;
+      warmChat(id);
+    }, 100);
     prefetchRef.current = pending;
   };
+
+  // Warm the chats most likely to be tapped, including on touch devices where
+  // hover never fires. Keep concurrency low so the list and active chat win.
+  const warmKey = conversations.slice(0, 8).map((chat) => chat.id).join(',');
+  useEffect(() => {
+    if (!previewSupported.current || !conversations.length) return;
+    const ids = conversations.slice(0, 8).map((chat) => chat.id);
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (warmKey === warmListRef.current) return;
+      warmListRef.current = warmKey;
+      let next = 0;
+      const worker = async () => {
+        while (!cancelled && next < ids.length) await warmChat(ids[next++]);
+      };
+      await Promise.all([worker(), worker()]);
+    }, 350);
+    return () => { cancelled = true; clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [warmKey]);
 
   const saveDraft = () => {
     const id = openReqRef.current;
@@ -455,6 +489,13 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
     setHasMoreMsgs((cached?.length || 0) >= MESSAGE_PAGE_SIZE);
     nearBottomRef.current = true;
     if (cached) { setMessages(cached); setMsgLoading(false); } else { setMessages([]); setMsgLoading(true); }
+    if (!cached) warmingRef.current.get(conv.id)?.then((preview) => {
+      if (preview && openingRef.current === request && cacheRef.current.get(conv.id) === preview) {
+        setMessages(preview);
+        setHasMoreMsgs(preview.length >= MESSAGE_PAGE_SIZE);
+        setMsgLoading(false);
+      }
+    });
     try {
       const { data } = await loadChatMessages(adminApi, `${W}/conversations/${conv.id}/messages`, { signal: ac.signal });
       if (openReqRef.current !== conv.id || openingRef.current !== request) return;

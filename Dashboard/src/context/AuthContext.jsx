@@ -61,39 +61,40 @@ function AuthProvider({ children }) {
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
     const apiCalledRef = useRef(false);
+    const authEpochRef = useRef(0);
 
     // Meta Pixel — feed the signed-in user's data into Advanced Matching.
     useEffect(() => { fbAdvancedMatching(user); }, [user]);
 
     const checkAuth = useCallback(async () => {
+        const epoch = ++authEpochRef.current;
+        const token = localStorage.getItem('token');
+        const current = () => authEpochRef.current === epoch && localStorage.getItem('token') === token;
         try {
-            const token = localStorage.getItem('token');
             if (token) {
                 try {
                     const userData = await userService.getCurrentUser();
-                    setUser(userData);
+                    if (current()) setUser(userData);
                 } catch {
                     // Staff dashboard sessions belong to the admin API. Trying
                     // the storefront API after an admin failure adds another
                     // full timeout to every hard refresh.
                     if (window.location.pathname.startsWith('/dashboard')) {
-                        setUser(null);
+                        if (current()) setUser(null);
                         return;
                     }
                     try {
                         const userData = await getPublicCurrentUser();
-                        setUser(userData);
+                        if (current()) setUser(userData);
                     } catch {
-                        localStorage.removeItem('token');
-                        setUser(null);
+                        if (current()) { localStorage.removeItem('token'); setUser(null); }
                     }
                 }
             }
         } catch (error) {
-            localStorage.removeItem('token');
-            setUser(null);
+            if (current()) { localStorage.removeItem('token'); setUser(null); }
         } finally {
-            setLoading(false);
+            if (authEpochRef.current === epoch) setLoading(false);
         }
     }, []);
 
@@ -115,6 +116,7 @@ function AuthProvider({ children }) {
     }, [user, checkAuth]);
 
     const login = useCallback(async (credentials) => {
+        ++authEpochRef.current;
         try {
             const response = await loginUser(credentials);
             if (response.user.role !== 'consumer' && response.user.role !== 'customer') {
@@ -122,15 +124,18 @@ function AuthProvider({ children }) {
             }
             localStorage.setItem('token', response.token);
             setUser(response.user);
+            setLoading(false);
             showLoginSuccessToast();
             return response;
         } catch (error) {
+            setLoading(false);
             showLoginErrorToast(error.message);
             throw error;
         }
     }, []);
 
     const adminLogin = useCallback(async (credentials) => {
+        ++authEpochRef.current;
         try {
             const response = await authService.login(credentials);
             // Allow any staff role (primary role or any additional role)
@@ -139,9 +144,11 @@ function AuthProvider({ children }) {
             }
             localStorage.setItem('token', response.token);
             setUser(response.user);
+            setLoading(false);
             showLoginSuccessToast();
             return response;
         } catch (error) {
+            setLoading(false);
             showLoginErrorToast(error.message);
             throw error;
         }
@@ -159,6 +166,7 @@ function AuthProvider({ children }) {
     }, []);
 
     const logout = useCallback(async () => {
+        ++authEpochRef.current;
         try {
             await publicLogout();
         } catch (error) {
