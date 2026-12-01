@@ -650,11 +650,10 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId]);
   useEffect(() => {
-    // Message history has priority over the heavier customer/order lookup.
-    if (activeId && !msgLoading && !msgError) loadCtx(activeId);
+    if (activeId) loadCtx(activeId);
     return () => ctxAbortRef.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeId, msgLoading, msgError]);
+  }, [activeId]);
   useEffect(() => () => {
     msgAbortRef.current?.abort();
     ctxAbortRef.current?.abort();

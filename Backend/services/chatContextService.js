@@ -33,7 +33,7 @@ function stageOf(status, paymentType) {
 
 async function getChatContext(conversationId) {
   const [conv] = await sequelize.query(
-    `SELECT id, customer_phone, customer_name, brand_id FROM whatsapp_conversations WHERE id = :id`,
+    `SELECT id, customer_phone, customer_name, brand_id, last_inbound_at FROM whatsapp_conversations WHERE id = :id`,
     { replacements: { id: conversationId }, type: QueryTypes.SELECT });
   if (!conv) return null;
 
@@ -41,30 +41,44 @@ async function getChatContext(conversationId) {
   const h = phoneHash(p10);
 
   // 24-hour customer-service window from the customer's last message.
-  const [last] = await sequelize.query(
-    `SELECT MAX(createdAt) AS at FROM whatsapp_messages WHERE conversation_id = :id AND direction = 'inbound'`,
-    { replacements: { id: conv.id }, type: QueryTypes.SELECT });
-  const lastInbound = last?.at ? new Date(last.at) : null;
+  let lastInbound = conv.last_inbound_at ? new Date(conv.last_inbound_at) : null;
+  if (!lastInbound) {
+    const [last] = await sequelize.query(
+      `SELECT MAX(COALESCE(sent_at, createdAt)) AS at FROM whatsapp_messages WHERE conversation_id = :id AND direction = 'inbound'`,
+      { replacements: { id: conv.id }, type: QueryTypes.SELECT });
+    lastInbound = last?.at ? new Date(last.at) : null;
+  }
   const closesAt = lastInbound ? new Date(lastInbound.getTime() + 24 * 3600 * 1000) : null;
   const replyWindow = { open: !!closesAt && closesAt > new Date(), closesAt, lastInboundAt: lastInbound };
 
   if (p10.length !== 10) return { conversationId: conv.id, replyWindow, customer: null, orders: [], stats: null };
 
-  // Orders for this phone: account phone, guest phone, or the shipping phone.
+  // Start from each customer's indexed phone/hash lookup. A single OR across
+  // three joined tables made MySQL scan the entire orders table for every chat.
+  const accountPhones = [p10, `91${p10}`, `+91${p10}`];
+  const matches = [
+    `SELECT o.id FROM users u JOIN orders o ON o.user_id = u.id
+      WHERE u.phone IN (:accountPhones) ORDER BY o.created_at DESC LIMIT 20`,
+  ];
+  if (h) {
+    matches.push(`SELECT o.id FROM shipping_addresses a JOIN orders o ON o.shipping_address_id = a.id
+      WHERE a.phone_hash = :h ORDER BY o.created_at DESC LIMIT 20`);
+    matches.push(`SELECT o.id FROM guest_users g JOIN orders o ON o.guest_user_id = g.id
+      WHERE g.phone_hash = :h ORDER BY o.created_at DESC LIMIT 20`);
+  } else {
+    matches.push(`SELECT o.id FROM shipping_addresses a JOIN orders o ON o.shipping_address_id = a.id
+      WHERE a.phone IN (:accountPhones) ORDER BY o.created_at DESC LIMIT 20`);
+  }
   const orders = await sequelize.query(
-    `SELECT o.id, o.order_number, o.status, o.payment_type, o.payment_status, o.final_amount,
+    `SELECT DISTINCT o.id, o.order_number, o.status, o.payment_type, o.payment_status, o.final_amount,
             o.created_at, o.shipping_waybill, o.courier_name, o.shipping_label_url,
             o.user_id, o.guest_user_id, o.shipping_address_id, o.brand_id,
             COALESCE(b.display_name, b.name) AS brand
-       FROM orders o
+       FROM (${matches.map((sql) => `(${sql})`).join(' UNION ALL ')}) matched
+       JOIN orders o ON o.id = matched.id
        LEFT JOIN brands b ON b.id = o.brand_id
-       LEFT JOIN users u ON u.id = o.user_id
-       LEFT JOIN guest_users g ON g.id = o.guest_user_id
-       LEFT JOIN shipping_addresses a ON a.id = o.shipping_address_id
-      WHERE ${h ? 'a.phone_hash = :h OR g.phone_hash = :h OR ' : ''}RIGHT(u.phone, 10) = :p10
-      ORDER BY o.created_at DESC
-      LIMIT 20`,
-    { replacements: { h, p10 }, type: QueryTypes.SELECT });
+      ORDER BY o.created_at DESC LIMIT 20`,
+    { replacements: { h, accountPhones }, type: QueryTypes.SELECT });
 
   // Item lines for the newest few orders.
   const top = orders.slice(0, 5);
