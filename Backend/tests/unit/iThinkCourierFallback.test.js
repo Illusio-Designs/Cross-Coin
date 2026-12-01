@@ -216,18 +216,34 @@ test.each([
     .resolves.toMatchObject({ success: false, ...expected });
 });
 
+test('a malformed iThink booking reply requires AWB review', async () => {
+  const provider = new IThinkService();
+  jest.spyOn(provider, 'initialize').mockResolvedValue(undefined);
+  jest.spyOn(provider, 'validateOrderData').mockImplementation(() => {});
+  jest.spyOn(provider, 'formatOrderDataForIThink').mockReturnValue({ data: { shipments: [{ pin: '422010' }] } });
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  provider.axiosInstance = { post: jest.fn().mockResolvedValue({
+    status: 200, request: { response: '<html>Gateway response</html>' },
+  }) };
+  await expect(provider.createForwardOrder({ orderId: 'ORDER-TEST', logistics: 'delhivery' }))
+    .resolves.toMatchObject({ success: false, requiresReview: true });
+});
+
 test('the worker holds an already queued retry when the saved reply says the package might exist', async () => {
   const { Order } = require('../../model/orderModel.js');
   const { registerProcessor } = require('../../services/integrationQueue.js');
   const { registerWorkers } = require('../../services/integrationQueueWorkers.js');
   const previousError = '422010 is non serviceable pincode. Package might have been partially saved.';
-  const update = jest.fn().mockResolvedValue(undefined);
-  jest.spyOn(Order, 'findByPk').mockResolvedValue({ ...order, shipping_sync_error: previousError, update });
+  const update = jest.spyOn(Order, 'update').mockResolvedValue([1]);
+  jest.spyOn(Order, 'findByPk').mockResolvedValue({ ...order, shipping_sync_error: previousError });
   const resolve = jest.spyOn(shipping, 'resolveProviderForOrder');
   registerWorkers();
   const processor = registerProcessor.mock.calls.find(([name]) => name === 'shipping:sync-order')[2];
   await expect(processor({ data: { orderId: order.id } })).resolves.toMatchObject({ requiresReview: true });
-  expect(update).toHaveBeenCalledWith(expect.objectContaining({ shipping_sync_status: 'failed', pickup_hold_until: null }));
+  expect(update).toHaveBeenCalledWith(
+    expect.objectContaining({ shipping_sync_status: 'failed', pickup_hold_until: null }),
+    { where: { id: order.id, shipping_waybill: null, shipping_sync_error: previousError } },
+  );
   expect(resolve).not.toHaveBeenCalled();
 });
 
@@ -322,6 +338,7 @@ test('the recovery endpoint requires confirmation for the current failed booking
   enqueue.mockClear();
   const current = { ...order, status: 'confirmed', shipping_sync_status: 'failed', shipping_sync_error: reviewedError };
   jest.spyOn(Order, 'findByPk').mockResolvedValue(current);
+  const update = jest.spyOn(Order, 'update').mockResolvedValue([1]);
   const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
   const req = { params: { id: order.id }, user: { id: 7 } };
   await shipping.recoverIThinkBooking({ ...req, body: { confirmedNoShipment: false } }, res);
@@ -331,20 +348,31 @@ test('the recovery endpoint requires confirmation for the current failed booking
   expect(enqueue).not.toHaveBeenCalled();
   await shipping.recoverIThinkBooking({ ...req, body: { confirmedNoShipment: true, reviewedError } }, res);
   expect(res.status).toHaveBeenLastCalledWith(202);
+  const queuedError = update.mock.calls[0][0].shipping_sync_error;
+  expect(queuedError).toMatch(/^iThink booking retry queued at .*Skipped service: delhivery\/surface\./);
+  expect(update.mock.invocationCallOrder[0]).toBeLessThan(enqueue.mock.invocationCallOrder[0]);
   expect(enqueue).toHaveBeenCalledWith('shipping:sync-order', {
-    orderId: order.id, auto: false, recovery: { reviewedError, reviewedBy: 7 },
-  }, { attempts: 1 });
+    orderId: order.id, auto: false, recovery: { reviewedError: queuedError, reviewedBy: 7 },
+  }, expect.objectContaining({ requireProcessor: true }));
+  current.shipping_sync_error = queuedError;
+  await shipping.recoverIThinkBooking({ ...req, body: { confirmedNoShipment: true, reviewedError: queuedError } }, res);
+  expect(res.status).toHaveBeenLastCalledWith(409);
   current.shipping_sync_error = 'iThink issued AWB 12345 but the booking could not be saved.';
   await shipping.recoverIThinkBooking({ ...req, body: { confirmedNoShipment: true, reviewedError: current.shipping_sync_error } }, res);
   expect(res.status).toHaveBeenLastCalledWith(409);
   expect(enqueue).toHaveBeenCalledTimes(1);
 });
 
-test('the worker claims a recovery once and rejects replayed confirmations', async () => {
+test.each([
+  { success: false, requiresReview: true, error: reviewedError },
+  { success: false, permanent: true, error: 'No eligible iThink courier accepted 363641 to 400078. Tried: xpressbees/surface.' },
+])('the worker persists a failed reviewed retry and rejects replayed confirmations ($error)', async (outcome) => {
   const { Order } = require('../../model/orderModel.js');
   const { registerProcessor } = require('../../services/integrationQueue.js');
   const { registerWorkers } = require('../../services/integrationQueueWorkers.js');
-  const state = { ...order, status: 'confirmed', shipping_sync_status: 'failed', shipping_sync_error: reviewedError };
+  const { isUnconfirmedIThinkBooking, makeRecoveryStatus, reviewedCourierKey } = require('../../services/iThinkCourierRouting.js');
+  const queuedError = makeRecoveryStatus('queued', reviewedError, 'Waiting for a booking worker.');
+  const state = { ...order, status: 'confirmed', shipping_sync_status: 'failed', shipping_sync_error: queuedError };
   jest.spyOn(Order, 'findByPk').mockImplementation(async () => ({ ...state }));
   const provider = {};
   jest.spyOn(shipping, 'resolveProviderForOrder').mockResolvedValue({ service: provider, name: 'ithink' });
@@ -354,15 +382,22 @@ test('the worker claims a recovery once and rejects replayed confirmations', asy
     return [1];
   });
   const book = jest.spyOn(shipping, 'autoSelectCourierWithFallback')
-    .mockResolvedValue({ success: false, requiresReview: true, error: reviewedError });
+    .mockImplementation(async (workingOrder) => {
+      // Sequelize can retain values in memory after the attempted booking rolls back.
+      workingOrder.shipping_sync_error = 'Changed within the booking transaction';
+      return outcome;
+    });
   registerWorkers();
   const processor = registerProcessor.mock.calls.find(([name]) => name === 'shipping:sync-order')[2];
-  const job = { data: { orderId: order.id, recovery: { reviewedError, reviewedBy: 7 } }, opts: { attempts: 1 } };
-  await expect(processor(job)).resolves.toMatchObject({ requiresReview: true });
+  const job = { data: { orderId: order.id, recovery: { reviewedError: queuedError, reviewedBy: 7 } }, opts: { attempts: 1 } };
+  await expect(processor(job)).resolves.toMatchObject(outcome);
   expect(book).toHaveBeenCalledWith(expect.objectContaining({ id: order.id }), provider, null, null, {
-    bookingError: expect.stringContaining('Retry started at'), skipCourier: 'delhivery/surface',
+    bookingError: expect.stringContaining('iThink booking retry running at'), skipCourier: 'delhivery/surface',
   });
-  expect(state.shipping_sync_error).toContain('Retry checked at');
+  expect(state.shipping_sync_error).toMatch(/^iThink booking retry failed at /);
+  expect(state.shipping_sync_error).toContain(outcome.error);
+  expect(isUnconfirmedIThinkBooking(state.shipping_sync_error)).toBe(true);
+  expect(reviewedCourierKey(state.shipping_sync_error)).toBe('delhivery/surface');
   await expect(processor(job)).resolves.toEqual({ skipped: true });
   expect(book).toHaveBeenCalledTimes(1);
 });

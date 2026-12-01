@@ -106,12 +106,13 @@ orderEmitter.on('order.confirmed', async (order) => {
     // re-checks the pickup schedule and defers further if that day is blocked.
     try {
       const { Order } = require('../model/orderModel.js');
+      if (require('./iThinkCourierRouting.js').isUnconfirmedIThinkBooking(order.shipping_sync_error)) return;
       const batchDate = require('./pickupScheduleService.js').nextBatchDate();
-      await Order.update(
+      const [queued] = await Order.update(
         { pickup_hold_until: batchDate, shipping_sync_status: 'pending' },
-        { where: { id: order.id, shipping_waybill: null } }
+        { where: { id: order.id, shipping_waybill: null, shipping_sync_error: order.shipping_sync_error ?? null } }
       );
-      logger.info(`[Event] ${order.order_number} queued for the ${batchDate} 11:00 IST booking batch`);
+      if (queued) logger.info(`[Event] ${order.order_number} queued for the ${batchDate} 11:00 IST booking batch`);
     } catch (syncErr) {
       logger.warn(`[Event] queue-for-batch failed for ${order.order_number}: ${syncErr.message}`);
     }

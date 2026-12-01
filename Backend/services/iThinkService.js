@@ -435,7 +435,7 @@ class IThinkService {
       const providerReply = typeof error.response?.data === 'string'
         ? error.response.data : JSON.stringify(error.response?.data) || '';
       if (!options.reverse && (isUnconfirmedIThinkBooking(providerReply) || (error.request && !error.response) || error.response?.status >= 500 ||
-          /returned null response/i.test(error.message))) {
+          /returned null response|invalid JSON/i.test(error.message))) {
         return { success: false, requiresReview: true, message: AWB_REVIEW_MESSAGE };
       }
       this.handleApiError(error, 'Create Forward Order');

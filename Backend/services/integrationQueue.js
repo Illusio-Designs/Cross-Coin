@@ -111,6 +111,7 @@ async function enqueue(jobName, payload = {}, opts = {}) {
   // Inline fallback — best effort, no retries.
   const fn = inlineProcessors.get(jobName);
   if (!fn) {
+    if (opts.requireProcessor) throw new Error(`No processor registered for ${jobName}`);
     logger.warn(`[integrationQueue] No processor registered for "${jobName}" — payload dropped`);
     return null;
   }

@@ -74,15 +74,32 @@ function parseTab(v) {
 
 const orderWaybill = (row) => String(row.Shipment?.waybill || '').trim() || String(row.shipping_waybill || '').trim();
 
+const needsIThinkBookingReview = (error) => /partially saved|^iThink (?:did not confirm an AWB|issued AWB|booking retry )|^iThink returned no other eligible courier service/i.test(error || '');
+
+function bookingRecoveryStatus(error) {
+    const match = String(error || '').match(/^iThink booking retry (queued|running|failed) at ([^ ]+)\. Skipped service: ([\w /-]+)\. (.*)$/is);
+    if (!match) return null;
+    const [, stage, time, skipped, reason] = match;
+    const active = stage !== 'failed' && Date.now() - Date.parse(time) < 30 * 60_000;
+    return { stage, active, skipped: skipped === '-' ? null : skipped, reason };
+}
+
 function orderBookingError(order) {
     const error = order.shipping_sync_error || order.Shipment?.sync_error;
+    const recovery = bookingRecoveryStatus(error);
+    if (recovery) {
+        if (recovery.stage !== 'failed' && !recovery.active) {
+            return 'The booking retry did not finish. Check iThink for an AWB before retrying.';
+        }
+        return recovery.skipped ? `${recovery.reason} Skipped courier service: ${recovery.skipped}.` : recovery.reason;
+    }
     if (/partially saved/i.test(error || '')) {
         return 'The courier may have saved part of this shipment. Check the order in iThink for an AWB before booking again.';
     }
     const previousPin = typeof error === 'string' && error.match(/^Delivery pincode (\d{6}) is not serviceable by any courier/i)?.[1];
     const deliveryPin = String(order.ShippingAddress?.pincode || '').trim();
     if (previousPin && /^\d{6}$/.test(deliveryPin) && previousPin !== deliveryPin) {
-        return `The previous booking error references pincode ${previousPin}. The delivery address uses ${deliveryPin}. Use Book now to check courier availability again.`;
+        return `The previous booking error references pincode ${previousPin}. The delivery address uses ${deliveryPin}. Retry booking to check courier availability again.`;
     }
     return error;
 }
@@ -551,10 +568,13 @@ const Orders = ({ initialTab } = {}) => {
                 ? await orderService.recoverIThinkBooking(orderId, reviewedError)
                 : await orderService.syncSingleOrderWithShipping(orderId);
             if (result.success) {
-                // Booking runs in the background queue now — the response is
-                // instant. The row shows "Pending sync" and flips to booked (AWB)
-                // as the live poll refreshes, so no more long spinner / hang.
-                showSuccess('orderSynced', result.message || `Booking started for ${orderNumber} — the AWB will appear shortly.`);
+                if (reviewedError && result.bookingStatus) {
+                    setOrders(prev => prev.map(row => row.id === orderId && !orderWaybill(row) &&
+                        row.shipping_sync_error === reviewedError
+                        ? { ...row, shipping_sync_error: result.bookingStatus }
+                        : row));
+                }
+                showSuccess('orderSynced', result.message || `Booking requested for ${orderNumber}.`);
                 fetchOrders(currentPage, { silent: true }); fetchAllOrdersForStats();
             } else { showError('syncFailed', result.message || 'Failed to sync order'); }
         } catch (error) { showError('syncFailed', error.message || error.error || 'Failed to sync order');
@@ -801,6 +821,15 @@ const Orders = ({ initialTab } = {}) => {
         return () => clearInterval(timer);
     }, [currentPage, loading, liveUpdates, fetchLabelStats, fetchOrders]);
 
+    const hasActiveBookingRetry = orders.some(row => !orderWaybill(row) && bookingRecoveryStatus(row.shipping_sync_error)?.active);
+    useEffect(() => {
+        if (!liveUpdates || loading || !hasActiveBookingRetry) return;
+        const timer = setInterval(() => {
+            if (!document.hidden) fetchOrders(currentPage, { silent: true });
+        }, 4000);
+        return () => clearInterval(timer);
+    }, [currentPage, loading, liveUpdates, hasActiveBookingRetry, fetchOrders]);
+
     const orderRefreshPending = useRef(false);
     useEffect(() => {
         if (!liveUpdates || statusFilter === 'problems') return;
@@ -937,13 +966,12 @@ const Orders = ({ initialTab } = {}) => {
         const canRefund = isPrepaid && refundableStatus && !row.refund_awaiting_provider && ['paid', 'refund_pending', 'partial_refund'].includes(pmt);
         const rtoReceived = Number(row.rto_receipt_eligible) === 1;
         const needsRtoVerification = rtoReceived && !row.rto_receipt_verified_at;
-        const bookingNeedsReview = pendingSync && /partially saved|^iThink (?:did not confirm an AWB|issued AWB )/i.test(
-            row.shipping_sync_error || row.Shipment?.sync_error || '',
-        );
+        const recovery = bookingRecoveryStatus(row.shipping_sync_error);
+        const bookingNeedsReview = pendingSync && needsIThinkBookingReview(row.shipping_sync_error || row.Shipment?.sync_error);
         const canRetryReviewedBooking = bookingNeedsReview && ['confirmed', 'processing'].includes(st) &&
-            row.shipping_sync_status === 'failed' &&
-            /partially saved|^iThink did not confirm an AWB/i.test(row.shipping_sync_error || '') &&
-            !/^iThink issued AWB /i.test(row.shipping_sync_error || '');
+            row.shipping_sync_status === 'failed' && needsIThinkBookingReview(row.shipping_sync_error) &&
+            !row.tracking_number && !row.Shipment?.tracking_number && !recovery?.active &&
+            !/^iThink issued AWB /i.test(recovery?.reason || row.shipping_sync_error);
         const ndr = row.ndr_case;
         const ret = row.open_return;
         const wa = row.last_whatsapp;
@@ -951,7 +979,11 @@ const Orders = ({ initialTab } = {}) => {
         let issue = null;
         if (stockShortage) issue = { tone: 'warn', tag: 'Inventory', text: 'Replenish stock and confirm the order before shipping.' };
         else if (needsRtoVerification) issue = { tone: 'warn', tag: 'Verify receipt', text: 'Courier marked delivered back. Check the parcel and AWB.' };
-        else if (bookingNeedsReview) issue = { tone: 'warn', tag: 'Booking review', text: syncError };
+        else if (bookingNeedsReview) issue = {
+            tone: recovery?.active ? 'info' : 'warn',
+            tag: recovery?.active ? 'Booking retry' : 'Booking review',
+            text: syncError,
+        };
         else if (syncError && pendingSync) issue = { tone: 'bad', tag: 'Booking', text: `Booking failed: ${syncError}` };
         else if (ndr) {
             const a = ndr.customer_action;
@@ -979,8 +1011,15 @@ const Orders = ({ initialTab } = {}) => {
         let primary = { label: 'View', onClick: () => openOrderDetails(row) };
         if (needsRtoVerification) primary = { label: 'Verify receipt', onClick: () => setRtoReceiptPrompt(row) };
         else if (canConfirm) primary = { label: 'Confirm', onClick: () => confirmOrder(row.id, row.order_number) };
+        else if (pendingSync && (recovery?.active || syncingOrders.has(row.id))) primary = {
+            label: recovery?.active ? (recovery.stage === 'queued' ? 'Retry queued…' : 'Retry in progress…') : 'Booking…',
+            disabled: true,
+        };
         else if (bookingNeedsReview) primary = { label: 'Review booking', onClick: () => openOrderDetails(row) };
-        else if (pendingSync) primary = { label: syncingOrders.has(row.id) ? 'Booking…' : 'Book now', disabled: syncingOrders.has(row.id), onClick: () => syncSingleOrder(row.id, row.order_number) };
+        else if (pendingSync) primary = {
+            label: row.shipping_sync_status === 'failed' && syncError ? 'Retry booking' : 'Book now',
+            onClick: () => syncSingleOrder(row.id, row.order_number),
+        };
         else if (ndr) primary = { label: 'Resolve NDR', onClick: () => openDesk('ndr', row.order_number) };
         else if (ret) primary = { label: ret.status === 'received' ? 'Refund' : 'Open return', onClick: () => openDesk(ret.status === 'received' ? 'refund' : 'return', row.order_number) };
         else if (canRefund) primary = { label: pmt === 'refund_pending' ? 'Retry refund' : 'Refund', onClick: () => refundOrder(row) };

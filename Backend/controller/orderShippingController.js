@@ -106,7 +106,7 @@ module.exports.autoSelectCourierWithFallback = autoSelectCourierWithFallback;
 
 const {
   getIThinkRoute, describeIThinkRoute, isCourierExcluded, courierKey,
-  discoverIThinkCouriers, orderIThinkOptions, isCourierRouteRejection, isUnconfirmedIThinkBooking, ITHINK_RECOVERY_ORDER_STATES, canRecoverIThinkBooking, isIThinkCod,
+  discoverIThinkCouriers, orderIThinkOptions, isCourierRouteRejection, isUnconfirmedIThinkBooking, ITHINK_RECOVERY_ORDER_STATES, canRecoverIThinkBooking, isActiveIThinkRecovery, makeRecoveryStatus, isIThinkCod,
 } = require('../services/iThinkCourierRouting.js');
 
 // Try an explicit pick first. Use rate results and then the domestic courier
@@ -877,7 +877,7 @@ module.exports.enhancedSyncSingleOrder = async (order, transaction = null, provi
       if (holdUntil) {
         if (reviewedBookingError) {
           if (shouldCommit) await rollbackTransaction(localTransaction);
-          return { success: false, requiresReview: true, error: `${reviewedBookingError} Pickup is blocked on ${holdUntil}.` };
+          return { success: false, requiresReview: true, error: `Pickup is blocked on ${holdUntil}. Check iThink again when pickup is available.` };
         }
         await order.update({
           shipping_sync_status: 'pending',
@@ -1893,15 +1893,20 @@ module.exports.prepareShippingOrderData = async (order, providerName = 'ithink',
   }
 };
 
-async function queueManualBooking(orderId, selection = {}) {
+async function queueManualBooking(order, selection = {}) {
   // Preserve the last provider response so the worker can detect a partial
   // booking even if it was recorded after the endpoint loaded the order.
-  await Order.update({ shipping_sync_status: 'pending', shipping_sync_attempts: 0 }, {
-    where: { id: orderId, shipping_waybill: null, shipping_sync_status: { [Op.notIn]: ['synced', 'syncing'] } },
+  const [updated] = await Order.update({ shipping_sync_status: 'pending', shipping_sync_attempts: 0 }, {
+    where: {
+      id: order.id, shipping_waybill: null, shipping_sync_error: order.shipping_sync_error ?? null,
+      shipping_sync_status: { [Op.notIn]: ['synced', 'syncing'] },
+    },
   });
+  if (!updated) return false;
   const { enqueue } = require('../services/integrationQueue.js');
-  await enqueue('shipping:sync-order', { orderId, auto: false, ...selection },
-    { attempts: 3, backoff: { type: 'exponential', delay: 8000 } });
+  await enqueue('shipping:sync-order', { orderId: order.id, auto: false, ...selection },
+    { attempts: 3, backoff: { type: 'exponential', delay: 8000 }, requireProcessor: true });
+  return true;
 }
 
 // A review confirmation applies only to the currently displayed failure.
@@ -1916,15 +1921,32 @@ module.exports.recoverIThinkBooking = async (req, res) => {
     if (!order) return res.status(404).json({ success: false, message: 'Order not found.' });
     if (order.shipping_waybill || order.tracking_number || order.shipping_sync_status !== 'failed' ||
         !ITHINK_RECOVERY_ORDER_STATES.includes(order.status) ||
-        !canRecoverIThinkBooking(order.shipping_sync_error) || req.body.reviewedError !== order.shipping_sync_error) {
+        !canRecoverIThinkBooking(order.shipping_sync_error) || isActiveIThinkRecovery(order.shipping_sync_error) || req.body.reviewedError !== order.shipping_sync_error) {
       return res.status(409).json({ success: false, message: 'The booking has changed or cannot be retried. Refresh the order and check iThink again.' });
     }
+    const queuedError = makeRecoveryStatus('queued', order.shipping_sync_error, 'Waiting for a booking worker.');
+    const [queued] = await Order.update({ shipping_sync_error: queuedError }, {
+      where: {
+        id: order.id, shipping_waybill: null,
+        [Op.or]: [{ tracking_number: null }, { tracking_number: '' }],
+        shipping_sync_status: 'failed', status: { [Op.in]: ITHINK_RECOVERY_ORDER_STATES },
+        shipping_sync_error: order.shipping_sync_error,
+      },
+    });
+    if (!queued) return res.status(409).json({ success: false, message: 'The booking changed. Refresh the order and check iThink again.' });
     const { enqueue } = require('../services/integrationQueue.js');
-    await enqueue('shipping:sync-order', {
-      orderId: order.id, auto: false,
-      recovery: { reviewedError: order.shipping_sync_error, reviewedBy: req.user?.id },
-    }, { attempts: 1 });
-    return res.status(202).json({ success: true, queued: true, message: 'Booking retry queued. OBZUS will check current courier availability.' });
+    try {
+      await enqueue('shipping:sync-order', {
+        orderId: order.id, auto: false,
+        recovery: { reviewedError: queuedError, reviewedBy: req.user?.id },
+      }, { attempts: 3, backoff: { type: 'fixed', delay: 5000 }, requireProcessor: true });
+    } catch (error) {
+      await Order.update({ shipping_sync_error: order.shipping_sync_error }, {
+        where: { id: order.id, shipping_waybill: null, shipping_sync_error: queuedError },
+      });
+      throw error;
+    }
+    return res.status(202).json({ success: true, queued: true, bookingStatus: queuedError, message: 'Booking retry queued. OBZUS will check current courier availability.' });
   } catch (error) {
     logger.error('Failed to queue iThink booking recovery:', error.message);
     return res.status(500).json({ success: false, message: 'Could not queue the booking retry.' });
@@ -1958,12 +1980,14 @@ module.exports.syncSingleOrderWithShipping = async (req, res) => {
     // Mark "booking in progress" so the row shows Pending Sync, then hand the
     // actual courier booking to the shipping:sync-order worker (auto-selects the
     // best courier, retries on transient failure, records the AWB / error).
-    await queueManualBooking(order.id);
+    if (!await queueManualBooking(order)) {
+      return res.status(409).json({ success: false, message: 'The booking changed. Refresh the order and check its current status.' });
+    }
 
     return res.json({
       success: true,
       queued: true,
-      message: `Booking started for ${order.order_number} — the AWB will appear here shortly.`,
+      message: `Booking queued for ${order.order_number}.`,
       data: { order: { id: order.id, order_number: order.order_number, status: order.status } },
     });
   } catch (error) {
@@ -2285,7 +2309,10 @@ module.exports.syncWithCourier = async (req, res) => {
         data: { order: { id: order.id, order_number: order.order_number, status: order.status, action: 'skipped' } },
       });
     }
-    if (!order.shipping_waybill && isUnconfirmedIThinkBooking(order.shipping_sync_error)) {
+    if (order.shipping_waybill || order.shipping_sync_status === 'synced') {
+      return res.json({ success: true, queued: false, message: `Order ${order.order_number} is already booked.` });
+    }
+    if (isUnconfirmedIThinkBooking(order.shipping_sync_error)) {
       return res.status(409).json({ success: false, message: 'Check the order in iThink for an AWB before booking again.' });
     }
 
@@ -2305,10 +2332,12 @@ module.exports.syncWithCourier = async (req, res) => {
     // concurrency caps how many syncs hold a DB connection at once. If Redis
     // is down, enqueue() runs the job inline AFTER this response is sent, so
     // the request still never holds a connection during the provider call.
-    await queueManualBooking(order.id, {
+    if (!await queueManualBooking(order, {
       logistics: (auto ? null : logistics) || null,
       serviceType: s_type,
-    });
+    })) {
+      return res.status(409).json({ success: false, message: 'The booking changed. Refresh the order and check its current status.' });
+    }
 
     // NOTE: we deliberately do NOT pre-set shipping_sync_status to 'syncing' here.
     // enhancedSyncSingleOrder treats 'syncing' as "already in flight" and would

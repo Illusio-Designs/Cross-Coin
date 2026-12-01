@@ -4,14 +4,24 @@ const settings = require('./settingsHelper.js');
 const tokens = (raw) => String(raw || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
 const yes = (value) => ['yes', 'y', '1', 'true'].includes(String(value).trim().toLowerCase());
 const isCourierRouteRejection = (message) => /(?:not|non)[\s-]*(?:servic[e]?able|deliverable)|unserviceable|(?:route|pincode|courier|service|cod|prepaid)[^.;]{0,65}\b(?:not available|not supported)|does not (?:serve|support)/i.test(String(message || ''));
-const isUnconfirmedIThinkBooking = (message) => /partially saved|^iThink (?:did not confirm an AWB|issued AWB )/i.test(String(message || ''));
 const ITHINK_RECOVERY_ORDER_STATES = ['confirmed', 'processing'];
+const recoveryPattern = /^iThink booking retry (queued|running|failed) at ([^ ]+)\. Skipped service: ([\w /-]+)\. (.*)$/is;
+const recoveryState = (message) => String(message || '').match(recoveryPattern);
+const isActiveIThinkRecovery = (message, now = Date.now()) => {
+  const state = recoveryState(message);
+  return !!state && state[1] !== 'failed' && now - Date.parse(state[2]) < 30 * 60_000;
+};
+const isUnconfirmedIThinkBooking = (message) => /partially saved|^iThink (?:did not confirm an AWB|issued AWB|booking retry )|^iThink returned no other eligible courier service/i.test(String(message || ''));
 const canRecoverIThinkBooking = (message) =>
-  isUnconfirmedIThinkBooking(message) && !/^iThink issued AWB /i.test(String(message));
+  isUnconfirmedIThinkBooking(message) && !/^iThink issued AWB /i.test(recoveryState(message)?.[4] || String(message));
 const reviewedCourierKey = (message) => {
+  const state = recoveryState(message);
+  if (state) return state[3] === '-' ? null : state[3];
   const match = String(message || '').match(/^iThink did not confirm an AWB\. ([\w-]+) ([\w -]+) reported a pincode serviceability error/i);
   return match ? `${match[1].toLowerCase()}/${match[2].trim().toLowerCase()}` : null;
 };
+const makeRecoveryStatus = (stage, previous, reason) =>
+  `iThink booking retry ${stage} at ${new Date().toISOString()}. Skipped service: ${reviewedCourierKey(reason) || reviewedCourierKey(previous) || '-'}. ${reason || ''}`.slice(0, 1000);
 const isIThinkCod = (order) => String(order.payment_type).trim().toLowerCase() === 'cod';
 
 function calculateIThinkShipmentDimensions(items) {
@@ -120,4 +130,4 @@ function orderIThinkOptions(options, route) {
   });
 }
 
-module.exports = { getIThinkRoute, describeIThinkRoute, isCourierExcluded, courierKey, discoverIThinkCouriers, orderIThinkOptions, isCourierRouteRejection, isUnconfirmedIThinkBooking, ITHINK_RECOVERY_ORDER_STATES, canRecoverIThinkBooking, reviewedCourierKey, isIThinkCod, calculateIThinkShipmentDimensions };
+module.exports = { getIThinkRoute, describeIThinkRoute, isCourierExcluded, courierKey, discoverIThinkCouriers, orderIThinkOptions, isCourierRouteRejection, isUnconfirmedIThinkBooking, ITHINK_RECOVERY_ORDER_STATES, canRecoverIThinkBooking, isActiveIThinkRecovery, reviewedCourierKey, makeRecoveryStatus, isIThinkCod, calculateIThinkShipmentDimensions };
