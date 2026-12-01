@@ -11,6 +11,7 @@ import InventoryReport from './inventoryReport';
 import LocationReport from './locationReport';
 import TrafficReport from './trafficReport';
 import AdsReport from './adsReport';
+import GoogleAdsReport from './googleAdsReport';
 import CouponReport from './couponReport';
 import CustomerReport from './customerReport';
 
@@ -41,6 +42,7 @@ export const REPORT_GROUPS = {
     tabs: [
       { key: 'traffic', label: 'Traffic', view: 'traffic-report', Component: TrafficReport },
       { key: 'ads', label: 'Ads', view: 'report-ads', Component: AdsReport },
+      { key: 'google-ads', label: 'Google Ads', view: 'report-ads', Component: GoogleAdsReport },
       { key: 'marketing-orders', label: 'Marketing Orders', view: 'report-marketing-orders', Component: MarketingOrdersReport },
       { key: 'coupons', label: 'Coupons', view: 'report-coupons', Component: CouponReport },
       { key: 'customers', label: 'Customers', view: 'report-customers', Component: CustomerReport },

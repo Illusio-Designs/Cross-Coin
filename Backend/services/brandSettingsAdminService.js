@@ -95,7 +95,9 @@ const FIELDS = [
   F('GA_API_SECRET', 'tracking', 'Google Analytics API secret', { brandOnly: true, type: 'secret', category: 'analytics', group: 'Google' }),
   F('GTM_ID', 'tracking', 'Google Tag Manager ID', { brandOnly: true, rule: 'gtm', category: 'analytics', group: 'Google' }),
   F(googleAds.CUSTOMER_ID, 'tracking', 'Google Ads customer ID', { brandOnly: true, rule: 'googleAdsCustomer', category: 'analytics', group: 'Google Ads reporting' }),
+  F(googleAds.LOGIN_CUSTOMER_ID, 'tracking', 'Google Ads manager ID (if used)', { brandOnly: true, rule: 'googleAdsCustomer', category: 'analytics', group: 'Google Ads reporting', hint: 'Only needed when the service account accesses this advertiser through a manager account.' }),
   F(googleAds.SERVICE_ACCOUNT, 'tracking', 'Google Ads service account JSON', { brandOnly: true, rule: 'googleAdsServiceAccount', type: 'secret-file', category: 'analytics', group: 'Google Ads reporting', hint: 'The JSON file is encrypted on save.' }),
+  F(googleAds.DEVELOPER_TOKEN, 'tracking', 'Google Ads developer token', { brandOnly: true, type: 'secret', category: 'analytics', group: 'Google Ads reporting', hint: 'Required by the Google Ads API to read campaign performance.' }),
   F('GOOGLE_ADS_ID', 'tracking', 'Google Ads ID', { brandOnly: true, rule: 'aw', category: 'analytics', group: 'Google Ads' }),
   F('GOOGLE_ADS_CONVERSION_LABEL', 'tracking', 'Purchase label (old single label)', { brandOnly: true, category: 'analytics', group: 'Google Ads', hint: 'Used only when the purchase label below is empty.' }),
   ...ADS_EVENTS.map(([ev, what]) => F(`GOOGLE_ADS_LABEL_${ev}`, 'tracking', `Conversion label — ${what}`, { brandOnly: true, category: 'analytics', group: 'Google Ads' })),
@@ -142,6 +144,8 @@ const GUIDES = {
   GTM_ID: 'tagmanager.google.com → your container: the ID at the top of the page (GTM-…).',
   [googleAds.CUSTOMER_ID]: 'Open the brand’s advertiser account in Google Ads and copy the 10-digit customer ID next to the account name.',
   [googleAds.SERVICE_ACCOUNT]: 'Google Cloud Console → IAM & Admin → Service Accounts → select the service account → Keys → Add key → Create new key → JSON. Grant the service account email Read-only access in the brand’s Google Ads account.',
+  [googleAds.DEVELOPER_TOKEN]: 'Google Ads manager account → Tools → API Center → Developer token. The token must have access to production accounts.',
+  [googleAds.LOGIN_CUSTOMER_ID]: 'The manager account ID that grants this service account access to the advertiser account. Leave blank if it has direct access.',
   GOOGLE_ADS_ID: 'Google Ads → Goals → Conversions → open any conversion → Tag setup → “Use Google tag”: the AW-… number.',
   GOOGLE_ADS_CONVERSION_LABEL: GOOGLE_ADS_LABEL_GUIDE,
   CLARITY_ID: 'clarity.microsoft.com → your project → Settings → Overview → Project ID (about 10 letters and numbers).',
@@ -521,7 +525,7 @@ async function save(brandId, body, userId) {
     const err = field ? validate(field, input) : null;
     if (err) { errors[key] = err; continue; }
     const v = key === googleAds.CUSTOMER_ID ? googleAds.normaliseCustomerId(input) : input;
-    if (key === googleAds.SERVICE_ACCOUNT && v && !canEncrypt()) {
+    if ([googleAds.SERVICE_ACCOUNT, googleAds.DEVELOPER_TOKEN].includes(key) && v && !canEncrypt()) {
       errors[key] = 'Server encryption must be configured before storing this key.';
       continue;
     }

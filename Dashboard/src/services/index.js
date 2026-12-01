@@ -386,6 +386,16 @@ export const metaAdsService = {
   },
 };
 
+export const googleAdsReportService = {
+  get: async (brandId, startDate, endDate) => {
+    const { data } = await adminApi.get('/api/reports/google-ads', {
+      params: { brandId, startDate, endDate }, timeout: 45000,
+    });
+    if (!data?.success) throw new Error(data?.message || 'Could not load Google Ads');
+    return data;
+  },
+};
+
 // System health (admin only) — server, job queue, webhooks, errors and the
 // scheduled jobs with their run log; "Run now" for one job.
 export const systemHealthService = {
