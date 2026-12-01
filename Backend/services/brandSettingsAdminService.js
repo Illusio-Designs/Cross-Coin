@@ -53,7 +53,7 @@ const FIELDS = [
   F('ITHINK_WAREHOUSE_PINCODE', 'shipping', 'Warehouse PIN code', { group: 'Courier account (iThink)', rule: 'pincode', category: 'shipping', hint: 'Used to check if a shopper’s PIN code can be delivered to.' }),
   F('DEFAULT_WAREHOUSE_PINCODE', 'shipping', 'Backup warehouse PIN code', { group: 'Courier account (iThink)', rule: 'pincode', category: 'shipping', hint: 'Only used when the PIN code above is empty.' }),
   F('ITHINK_ENVIRONMENT', 'shipping', 'iThink account type', { group: 'Courier account (iThink)', type: 'select', category: 'shipping', options: [['production', 'Live'], ['staging', 'Test (no real pickups)']], default: 'production' }),
-  F('COURIER_PRIORITY', 'shipping', 'Couriers to share orders between', { group: 'Courier account (iThink)', rule: 'list', category: 'shipping', default: 'delhivery, amazon, xpressbees, dtdc', hint: 'Comma-separated courier names.' }),
+  F('COURIER_PRIORITY', 'shipping', 'Top 3 courier choices', { group: 'Courier account (iThink)', rule: 'list', category: 'shipping', default: 'delhivery, amazon, xpressbees', hint: 'Enter your three preferred couriers in order. We check pickup and delivery PINs and COD/prepaid availability before booking.' }),
   F('COURIER_EXCLUDE', 'shipping', 'Couriers never to use', { group: 'Courier account (iThink)', rule: 'list', category: 'shipping', hint: 'Comma-separated. Empty = none blocked.' }),
 
   // Tax & invoices (invoiceService reads these brand-only)

@@ -136,7 +136,7 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
   }
 
   const tried = new Set();
-  const tryCourier = async (courier) => {
+  const tryCourier = async (courier, source) => {
     const key = courierKey(courier);
     if (tried.has(key) || isCourierExcluded(route, courier.logistics)) return null;
     tried.add(key);
@@ -146,39 +146,51 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
     );
     if (result.success) {
       logger.info(`[auto-courier] ${order.order_number}: booked with ${key}`);
-      return { success: true, courier: result.courier || courier.logistics, result };
+      return { success: true, courier: result.courier || courier.logistics,
+        selection: { courier: key, source, paymentMode: route.paymentMode, pickupPincode: route.from, deliveryPincode: route.to },
+        result: { ...result, selection: { courier: key, source } } };
     }
     if (!result.courierRejected) return result;
     logger.info(`[auto-courier] ${order.order_number}: ${key} rejected ${describeIThinkRoute(route)}`);
     return null;
   };
 
-  if (selected) {
-    const result = await tryCourier({
-      logistics: String(selected.logistics).trim().toLowerCase(),
-      s_type: String(selected.s_type || 'surface').trim().toLowerCase(),
-    });
+  // Check both ends of the route and the order's payment mode before ANY
+  // booking attempt. The rate quote also checks that exact route and supplies
+  // a price. Use it as a fallback only when the pincode matrix is unavailable.
+  const [rateReply, matrixReply] = await Promise.allSettled([
+    discoverIThinkCouriers(provider, route, false),
+    discoverIThinkCouriers(provider, route, true),
+  ]);
+  if (rateReply.status === 'rejected') logger.warn(`[auto-courier] ${order.order_number}: rate check failed: ${rateReply.reason.message}`);
+  if (matrixReply.status === 'rejected') logger.warn(`[auto-courier] ${order.order_number}: pincode check failed: ${matrixReply.reason.message}`);
+  const rates = rateReply.status === 'fulfilled' ? rateReply.value : [];
+  const matrix = matrixReply.status === 'fulfilled' ? matrixReply.value : null;
+  const rateByKey = new Map(rates.map((courier) => [courierKey(courier), courier]));
+  const candidates = matrix === null ? rates : matrix.map((courier) => {
+    const quoted = rateByKey.get(courierKey(courier));
+    return quoted ? { ...courier, raw: { ...courier.raw, ...quoted } } : courier;
+  });
+  const source = matrix === null ? 'rate check' : 'pickup and delivery pincode check';
+  const selectedKey = selected ? courierKey({
+    logistics: String(selected.logistics || '').trim().toLowerCase(),
+    s_type: String(selected.s_type || 'surface').trim().toLowerCase(),
+  }) : null;
+  const ranked = orderIThinkOptions(candidates, route);
+  if (selectedKey) {
+    const chosen = ranked.find((courier) => courierKey(courier) === selectedKey);
+    if (chosen) {
+      const result = await tryCourier(chosen, source);
+      if (result) return result;
+    } else logger.info(`[auto-courier] ${order.order_number}: selected ${selectedKey} cannot carry ${describeIThinkRoute(route)}; choosing a serviceable courier`);
+  }
+  for (const courier of ranked) {
+    const result = await tryCourier(courier, source);
     if (result) return result;
   }
 
-  let matrixUnavailable = false;
-  for (const useMatrix of [false, true]) {
-    let options;
-    try {
-      options = await discoverIThinkCouriers(provider, route, useMatrix);
-    } catch (error) {
-      if (useMatrix) matrixUnavailable = true;
-      logger.warn(`[auto-courier] ${order.order_number}: ${useMatrix ? 'pincode' : 'rate'} check failed: ${error.message}`);
-      continue;
-    }
-    for (const courier of orderIThinkOptions(options, route)) {
-      const result = await tryCourier(courier);
-      if (result) return result;
-    }
-  }
-
   const shippingRoute = describeIThinkRoute(route);
-  if (matrixUnavailable) {
+  if (matrix === null && !rates.length) {
     return { success: false, permanent: false, error: `iThink could not confirm courier availability for ${shippingRoute}. Try booking again.` };
   }
   const attempted = [...tried].join(', ');

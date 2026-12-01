@@ -21,7 +21,7 @@ async function getIThinkRoute(order) {
   const brand = order.brand_id || 1;
   const [from, preferred, excluded] = await Promise.all([
     settings.getSetting(brand, 'ITHINK_WAREHOUSE_PINCODE', '363641'),
-    settings.getSetting(brand, 'COURIER_PRIORITY', 'delhivery, amazon, xpressbees, dtdc'),
+    settings.getSetting(brand, 'COURIER_PRIORITY', 'delhivery, amazon, xpressbees'),
     settings.getSetting(brand, 'COURIER_EXCLUDE', ''),
   ]);
   const dims = calculateIThinkShipmentDimensions(order.OrderItems);
@@ -34,7 +34,7 @@ async function getIThinkRoute(order) {
     width: dims.shipment_Width,
     height: dims.shipment_Height,
     productMrp: Number(order.final_amount) || Number(order.total_amount) || 500,
-    preferred: tokens(preferred),
+    preferred: tokens(preferred).slice(0, 3),
     excluded: tokens(excluded),
   };
 }
@@ -92,14 +92,25 @@ async function discoverIThinkCouriers(provider, route, useMatrix = false) {
 }
 
 function orderIThinkOptions(options, route) {
-  const rank = (courier) => [
-    /econom|surface|ground|standard|deliver/i.test(courier.s_type) ? 0 : 1,
-    route.preferred.some((name) => courier.logistics.includes(name)) ? 0 : 1,
-  ];
-  // Spread work across eligible preferred carriers in the same service tier.
-  return options.map((courier) => ({ courier, rank: rank(courier), random: Math.random() }))
-    .sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.random - b.random)
-    .map(({ courier }) => courier);
+  const preferredIndex = (courier) => route.preferred.findIndex((name) =>
+    courier.logistics.toLowerCase().includes(name));
+  const quote = (courier) => {
+    const raw = courier.raw || courier;
+    const amount = raw.total_charges ?? raw.total_amount ?? raw.freight_charges ?? raw.shipping_charge ?? raw.rate;
+    const value = Number(amount);
+    return amount != null && amount !== '' && Number.isFinite(value) && value >= 0 ? value : Infinity;
+  };
+  // First choose an eligible courier from the configured top three. A lower
+  // quoted charge wins; the admin's order breaks ties or missing-rate cases.
+  // Other couriers are safety fallbacks when all three cannot take the route.
+  return [...options].sort((a, b) => {
+    const ai = preferredIndex(a); const bi = preferredIndex(b);
+    if ((ai >= 0) !== (bi >= 0)) return ai >= 0 ? -1 : 1;
+    return quote(a) - quote(b) || (ai < 0 ? Infinity : ai) - (bi < 0 ? Infinity : bi)
+      || String(a.logistics).localeCompare(String(b.logistics))
+      || (/surface|ground|standard|econom/i.test(a.s_type) ? 0 : 1) - (/surface|ground|standard|econom/i.test(b.s_type) ? 0 : 1)
+      || String(a.s_type).localeCompare(String(b.s_type));
+  });
 }
 
 module.exports = { getIThinkRoute, describeIThinkRoute, isCourierExcluded, courierKey, discoverIThinkCouriers, orderIThinkOptions, isCourierRouteRejection, isUnconfirmedIThinkBooking, isIThinkCod, calculateIThinkShipmentDimensions };

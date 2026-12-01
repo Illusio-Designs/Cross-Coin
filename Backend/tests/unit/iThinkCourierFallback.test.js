@@ -27,7 +27,7 @@ const rejected = { success: false, courierRejected: true, error: 'Route rejected
 const matrix = {
   data: {
     422010: {
-      Xpressbees: { mode: 'Surface', pickup: 'Y', cod: 'N', prepaid: 'N' },
+      Xpressbees: { mode: 'Surface', pickup: 'Y', cod: 'Y', prepaid: 'Y' },
       Delhivery: {
         Surface: { cod: 'Y', prepaid: 'Y', pickup: 'N' },
         Air: { cod: 'Y', prepaid: 'Y' },
@@ -57,16 +57,17 @@ function providerWith(rates = [], reply = matrix, pickup = pickupMatrix) {
 
 afterEach(() => jest.restoreAllMocks());
 
-test('keeps the manual selection when iThink books it and reports the assigned courier', async () => {
+test('checks the route before keeping a serviceable manual selection', async () => {
   const provider = providerWith();
   const book = jest.spyOn(shipping, 'enhancedSyncSingleOrder').mockResolvedValue({
     success: true, courier: 'iThink assigned courier', waybill: 'AWB1',
   });
   await expect(shipping.autoSelectCourierWithFallback(order, provider, null, {
-    logistics: 'Xpressbees', s_type: 'Surface',
+    logistics: 'Delhivery', s_type: 'Surface',
   })).resolves.toMatchObject({ success: true, courier: 'iThink assigned courier' });
-  expect(book).toHaveBeenCalledWith(order, null, provider, 'ithink', 'xpressbees', 'surface');
-  expect(provider.getAvailableCouriers).not.toHaveBeenCalled();
+  expect(book).toHaveBeenCalledWith(order, null, provider, 'ithink', 'delhivery', 'surface');
+  expect(provider.getAvailableCouriers).toHaveBeenCalledTimes(1);
+  expect(provider.checkServiceability).toHaveBeenCalledTimes(2);
 });
 
 test('checks both pincodes and books a matrix courier when the selected courier is rejected', async () => {
@@ -97,14 +98,47 @@ test('checks the matrix when the rate endpoint lists carriers that cannot carry 
   expect(book).toHaveBeenCalledWith(order, null, provider, 'ithink', 'delhivery', 'surface');
 });
 
+test('chooses the lowest quoted charge among the three preferred couriers', async () => {
+  const provider = providerWith([
+    { logistics: 'Delhivery', service_type: 'Surface', cod: 'Y', rate: 108 },
+    { logistics: 'Xpressbees', service_type: 'Surface', cod: 'Y', rate: 79 },
+  ]);
+  const book = jest.spyOn(shipping, 'enhancedSyncSingleOrder').mockResolvedValue({ success: true, waybill: 'AWB-CHEAP' });
+  const result = await shipping.autoSelectCourierWithFallback(order, provider);
+  expect(book).toHaveBeenCalledTimes(1);
+  expect(book).toHaveBeenCalledWith(order, null, provider, 'ithink', 'xpressbees', 'surface');
+  expect(result.selection).toMatchObject({ courier: 'xpressbees/surface', paymentMode: 'COD', deliveryPincode: '422010' });
+});
+
+test('never books a COD order when delivery couriers only support prepaid', async () => {
+  const provider = providerWith([
+    { logistics: 'Delhivery', service_type: 'Surface', cod: 'N', prepaid: 'Y', rate: 60 },
+  ], { data: { 422010: { Delhivery: { cod: 'N', prepaid: 'Y' } } } });
+  const book = jest.spyOn(shipping, 'enhancedSyncSingleOrder');
+  const result = await shipping.autoSelectCourierWithFallback(order, provider);
+  expect(result).toMatchObject({ success: false, permanent: true, notServiceable: true });
+  expect(book).not.toHaveBeenCalled();
+});
+
+test('uses prepaid availability for a prepaid order', async () => {
+  const provider = providerWith([], { data: { 422010: {
+    Delhivery: { mode: 'Surface', cod: 'Y', prepaid: 'N' },
+    Xpressbees: { mode: 'Surface', cod: 'N', prepaid: 'Y' },
+  } } });
+  const book = jest.spyOn(shipping, 'enhancedSyncSingleOrder').mockResolvedValue({ success: true, waybill: 'AWB-PAID' });
+  const result = await shipping.autoSelectCourierWithFallback({ ...order, payment_type: 'prepaid' }, provider);
+  expect(book).toHaveBeenCalledWith(expect.objectContaining({ payment_type: 'prepaid' }), null, provider, 'ithink', 'xpressbees', 'surface');
+  expect(result.selection.paymentMode).toBe('Prepaid');
+});
+
 test('stops on an uncertain booking rather than asking another courier to create a second shipment', async () => {
   const provider = providerWith();
   const result = { success: false, requiresReview: true, error: 'AWB unconfirmed' };
   const book = jest.spyOn(shipping, 'enhancedSyncSingleOrder').mockResolvedValue(result);
   await expect(shipping.autoSelectCourierWithFallback(order, provider, null, { logistics: 'Xpressbees' })).resolves.toEqual(result);
   expect(book).toHaveBeenCalledTimes(1);
-  expect(provider.getAvailableCouriers).not.toHaveBeenCalled();
-  expect(provider.checkServiceability).not.toHaveBeenCalled();
+  expect(provider.getAvailableCouriers).toHaveBeenCalledTimes(1);
+  expect(provider.checkServiceability).toHaveBeenCalledTimes(2);
 });
 
 test('an unavailable matrix is retryable and names both ends of the route', async () => {
@@ -197,14 +231,15 @@ test('the worker holds an already queued retry when the saved reply says the pac
   expect(resolve).not.toHaveBeenCalled();
 });
 
-test('preserves air service from the documented rate-check field when booking', async () => {
+test('preserves air service only when rate and both pincode checks allow it', async () => {
   const provider = providerWith([
     { logistic_name: 'BlueDart', logistic_service_type: 'Air', cod: 'Y', prepaid: 'Y', rate: 90 },
-  ]);
+  ], { data: { 422010: { BlueDart: { Air: { cod: 'Y', prepaid: 'Y' } } } } },
+  { data: { 363641: { BlueDart: { Air: { pickup: 'Y' } } } } });
   const book = jest.spyOn(shipping, 'enhancedSyncSingleOrder').mockResolvedValue({ success: true, waybill: 'AWB-AIR' });
   await expect(shipping.autoSelectCourierWithFallback(order, provider)).resolves.toMatchObject({ success: true });
   expect(book).toHaveBeenCalledWith(order, null, provider, 'ithink', 'bluedart', 'air');
-  expect(provider.checkServiceability).not.toHaveBeenCalled();
+  expect(provider.checkServiceability).toHaveBeenCalledTimes(2);
 });
 
 test('matches pickup and delivery before trying an eligible service when the rate is missing', async () => {
