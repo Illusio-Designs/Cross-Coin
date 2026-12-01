@@ -4,6 +4,7 @@ const multer = require('multer');
 const ctrl = require('../controller/whatsappController.js');
 const { isAuthenticated, isAdmin, isWhatsappManager } = require('../middleware/authMiddleware.js');
 const { verifyWebhookSignature } = require('../middleware/webhookSignature.js');
+const { logger } = require('../config/logging.js');
 
 // In-memory upload for outbound media (streamed straight to Meta, never disk).
 // 25 MB covers WhatsApp's image/video/audio limits with headroom.
@@ -56,6 +57,7 @@ router.get('/conversations/:id/context',        isAuthenticated, isWhatsappManag
     if (!ctx) return res.status(404).json({ success: false, message: 'Conversation not found' });
     res.json({ success: true, ...ctx });
   } catch (err) {
+    logger.error(`[WhatsApp] conversation ${req.params.id} context failed: ${err.message}`);
     res.status(500).json({ success: false, message: err.message });
   }
 });

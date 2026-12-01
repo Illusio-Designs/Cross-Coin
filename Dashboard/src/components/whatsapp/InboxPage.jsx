@@ -626,12 +626,23 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
 
   // ════ Context (orders + reply window) ════════════════════════════════════
   const loadCtx = async (id) => {
+    if (ctxAbortRef.current?.conversationId === id && !ctxAbortRef.current.signal.aborted) return;
     ctxAbortRef.current?.abort();
     const ac = new AbortController();
+    ac.conversationId = id;
     ctxAbortRef.current = ac;
     setCtxState((s) => (s === 'ready' && activeRef.current?.id === id ? s : 'loading'));
     try {
-      const { data } = await adminApi.get(`${W}/conversations/${id}/context`, { signal: ac.signal });
+      let data;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          ({ data } = await adminApi.get(`${W}/conversations/${id}/context`, { signal: ac.signal }));
+          break;
+        } catch (error) {
+          const transient = !error.response || error.response.status >= 500;
+          if (ac.signal.aborted || !transient || attempt === 1) throw error;
+        }
+      }
       if (ac.signal.aborted || activeRef.current?.id !== id) return;
       if (!data?.success) throw new Error(data?.message);
       setChatCtx(data);
@@ -640,6 +651,8 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
       if (isCancel(error) || ac.signal.aborted || activeRef.current?.id !== id) return;
       setChatCtx(null);
       setCtxState('error');
+    } finally {
+      if (ctxAbortRef.current === ac) ctxAbortRef.current = null;
     }
   };
   useEffect(() => {

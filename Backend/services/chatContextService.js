@@ -70,11 +70,11 @@ async function getChatContext(conversationId) {
       WHERE a.phone IN (:accountPhones) ORDER BY o.created_at DESC LIMIT 20`);
   }
   const orders = await sequelize.query(
-    `SELECT DISTINCT o.id, o.order_number, o.status, o.payment_type, o.payment_status, o.final_amount,
+    `SELECT o.id, o.order_number, o.status, o.payment_type, o.payment_status, o.final_amount,
             o.created_at, o.shipping_waybill, o.courier_name, o.shipping_label_url,
             o.user_id, o.guest_user_id, o.shipping_address_id, o.brand_id,
             COALESCE(b.display_name, b.name) AS brand
-       FROM (${matches.map((sql) => `(${sql})`).join(' UNION ALL ')}) matched
+       FROM (SELECT DISTINCT id FROM (${matches.map((sql) => `(${sql})`).join(' UNION ALL ')}) matches) matched
        JOIN orders o ON o.id = matched.id
        LEFT JOIN brands b ON b.id = o.brand_id
       ORDER BY o.created_at DESC LIMIT 20`,
