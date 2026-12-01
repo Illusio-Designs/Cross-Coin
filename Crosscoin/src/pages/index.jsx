@@ -51,7 +51,7 @@ export async function getServerSideProps(ctx) {
     fetchPageSeo('home', ctx),
     fetchJson(`${API_URL}/api/sliders/listing`),
     fetchJson(`${API_URL}/api/categories/listing`),
-    fetchJson(`${API_URL}/api/products/catalog?limit=15&sort=newest`),
+    fetchJson(`${API_URL}/api/products/catalog?limit=6&sort=newest`),
     // Per-brand Organization JSON-LD. Best-effort: null when the API is down,
     // in which case SeoWrapper keeps emitting its default Organization block.
     getSeoOrg('crosscoin'),

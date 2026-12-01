@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import TestLayout from '../../components/test/TestLayout';
 import { ProductCard, I, toast, SkeletonCards, Thumb, Sk, SkBusy, CatTileSkeletons, PostCardSkeletons, ReviewCardSkeletons } from '../../components/test/ui';
-import { fetchProducts, fetchCategories, fetchReviews, fetchCoupons, fetchFaqs, fetchBlogs, fetchSliders } from '../../components/test/real';
+import { fetchProducts, fetchCategories, fetchReviews, fetchCoupons, fetchFaqs, fetchBlogs, fetchSliders, normalizeProduct } from '../../components/test/real';
 import { HERO_WIDTHS, HERO_SIZES } from '../../utils/imageUtils';
 import { R, shopUrl } from '../../components/test/routes';
 
@@ -28,14 +28,15 @@ const seedHome = (d) => {
   const cats = (d?.categories || []).slice(0, 6).map((c) => ({
     id: c.id, name: c.name, img: c.image || c.imageUrl || c.image_url || '',
   }));
-  return { slide, cats };
+  const products = (d?.latestProducts || []).slice(0, 6).map(normalizeProduct).filter(Boolean);
+  return { slide, cats, products };
 };
 
 export default function TestHome({ preview = true, initialData = null }) {
   const router = useRouter();
   const seed = seedHome(initialData);
   const [open, setOpen] = useState(0);
-  const [rail, setRail] = useState([]);
+  const [rail, setRail] = useState(seed.products);
   const [cats, setCats] = useState(seed.cats);
   const [reviews, setReviews] = useState([]);
   const [deal, setDeal] = useState(null);
@@ -47,20 +48,20 @@ export default function TestHome({ preview = true, initialData = null }) {
   const [loading, setLoading] = useState(!seed.slide);
   // The client fetch below fills the rails/reviews/journal even when the hero
   // was seeded, so they show skeletons until it settles.
-  const [fetched, setFetched] = useState(false);
+  const [fetched, setFetched] = useState(seed.products.length > 0);
 
   useEffect(() => {
     let off = false;
-    Promise.all([fetchProducts({ limit: 8 }), fetchCategories(), fetchReviews(12), fetchCoupons(), fetchBlogs(3), fetchFaqs(), fetchSliders()])
-      .then(([prods, categories, revs, coupons, posts, realFaqs, sliders]) => {
-        if (off) return;
-        setRail(prods.slice(0, 6)); setCats(categories.slice(0, 6));
-        setReviews(revs.slice(0, 10)); setDeal(coupons[0] || null);
-        setBlogs(posts); setFaqs(realFaqs);
-        setSlide(sliders[0] || null);
-      })
-      .catch(() => {})
-      .finally(() => { if (!off) { setLoading(false); setFetched(true); } });
+    const update = (request, apply) => request.then((value) => { if (!off) apply(value); }).catch(() => {});
+    if (!seed.products.length) update(fetchProducts({ limit: 6 }), (products) => setRail(products))
+      .finally(() => { if (!off) setFetched(true); });
+    if (!seed.cats.length) update(fetchCategories(), (categories) => setCats(categories.slice(0, 6)));
+    if (!seed.slide) update(fetchSliders(), (sliders) => { setSlide(sliders[0] || null); setLoading(false); });
+    update(fetchReviews(12), (reviews) => setReviews(reviews.slice(0, 10)));
+    update(fetchCoupons(), (coupons) => setDeal(coupons[0] || null));
+    update(fetchBlogs(3), setBlogs);
+    update(fetchFaqs(), setFaqs);
+    if (!seed.slide) setLoading(false);
     return () => { off = true; };
   }, []);
 
