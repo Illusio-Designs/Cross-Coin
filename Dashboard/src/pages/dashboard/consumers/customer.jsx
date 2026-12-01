@@ -61,10 +61,6 @@ async function fetchProfile(sel) {
     });
     return data;
   } catch (err) {
-    if (err.response?.status === 401) {
-      try { localStorage.removeItem('token'); } catch { /* blocked */ }
-      window.location.href = '/login';
-    }
     throw new Error(err.response?.data?.message || err.message || 'Failed to load customer');
   }
 }

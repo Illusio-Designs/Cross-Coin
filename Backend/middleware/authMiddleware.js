@@ -28,7 +28,9 @@ async function isTokenBlacklisted(token) {
         const redisService = require('../services/redisService.js');
         const decoded = jwt.decode(token);
         if (!decoded?.iat) return false;
-        const blacklistKey = `blacklist:${decoded.id}:${decoded.iat}`;
+        const blacklistKey = decoded.jti
+            ? `blacklist:${decoded.id}:jti:${decoded.jti}`
+            : `blacklist:${decoded.id}:${decoded.iat}`;
         const result = await redisService.get(blacklistKey);
         return result !== null;
     } catch (e) {
@@ -42,7 +44,9 @@ async function blacklistToken(token) {
         const redisService = require('../services/redisService.js');
         const decoded = jwt.decode(token);
         if (!decoded?.iat || !decoded?.exp) return;
-        const blacklistKey = `blacklist:${decoded.id}:${decoded.iat}`;
+        const blacklistKey = decoded.jti
+            ? `blacklist:${decoded.id}:jti:${decoded.jti}`
+            : `blacklist:${decoded.id}:${decoded.iat}`;
         const ttl = decoded.exp - Math.floor(Date.now() / 1000);
         if (ttl > 0) {
             await redisService.set(blacklistKey, '1', 'EX', ttl);

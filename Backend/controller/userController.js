@@ -1,5 +1,6 @@
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
+const { randomUUID } = require('crypto');
 const { logger } = require('../config/logging.js');
 const path = require('path');
 const fs = require('fs');
@@ -305,7 +306,7 @@ module.exports.login = async (req, res) => {
         const token = jwt.sign(
             { id: user.id, email: user.email, role: user.role },
             process.env.JWT_SECRET,
-            { expiresIn: '7d' }
+            { expiresIn: '7d', jwtid: randomUUID() }
         );
         const userResponse = user.toJSON();
         delete userResponse.password;
@@ -367,7 +368,7 @@ module.exports.adminLogin = async (req, res) => {
         const token = jwt.sign(
             { id: user.id, email: user.email, role: user.role }, 
             process.env.JWT_SECRET, 
-            { expiresIn: '1d' }
+            { expiresIn: '1d', jwtid: randomUUID() }
         );
 
         // Remove password from response

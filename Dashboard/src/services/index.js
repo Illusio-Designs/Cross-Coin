@@ -71,7 +71,6 @@ api.interceptors.request.use(
     config.timeout = timeout;
 
     const token = localStorage.getItem("token");
-    config.authTokenAtRequest = token;
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -125,16 +124,8 @@ api.interceptors.response.use(
       return Promise.reject(new Error(userMessage));
     }
 
-    if (error.response?.status === 401 && error.config?.authTokenAtRequest
-        && localStorage.getItem("token") === error.config.authTokenAtRequest) {
-      localStorage.removeItem("token");
-      if (typeof window !== "undefined" &&
-          !window.location.pathname.includes("/login") &&
-          !window.location.pathname.startsWith("/dashboard") &&
-          !window.location.pathname.startsWith("/auth/")) {
-        window.location.href = "/login";
-      }
-    }
+    // Public/brand requests can reject a valid staff token for their own
+    // reasons. Only the dedicated /users/me check may end a session.
 
     return Promise.reject(error);
   }
@@ -216,7 +207,9 @@ adminApi.interceptors.response.use(
       error.message = userMessage;
       return Promise.reject(error);
     }
-    if (error.response?.status === 401 && error.config?.authTokenAtRequest
+    if (error.response?.status === 401
+        && /^\/api\/users\/me(?:\?|$)/.test(error.config?.url || '')
+        && error.config?.authTokenAtRequest
         && localStorage.getItem("token") === error.config.authTokenAtRequest) {
       localStorage.removeItem("token");
       // Only bounce to the admin login when the user is actually inside the
@@ -1230,8 +1223,6 @@ export const userService = {
   getCurrentUser: async (signal = null) => {
     return makeRateLimitedCall('/api/users/me', async () => {
       try {
-        const token = localStorage.getItem("token");
-
         const config = {};
         if (signal) config.signal = signal;
         const response = await adminApi.get("/api/users/me", config);
@@ -1245,9 +1236,6 @@ export const userService = {
         return user.id ? user : null;
       } catch (error) {
         if (error.name === 'CanceledError') return null;
-        if (error.response?.status === 401) {
-          localStorage.removeItem("token");
-        }
         throw new Error(getErrorMessage(error.response?.data || error.message));
       }
     }, 'current_user');
