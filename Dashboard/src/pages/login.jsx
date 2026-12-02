@@ -34,10 +34,10 @@ export default function AdminLogin() {
     setError("");
     setLoading(true);
     try {
-      await adminLogin({ email, password });
+      await adminLogin({ email: email.trim().toLowerCase(), password });
       router.replace("/dashboard");
     } catch (err) {
-      setError(err.message || "Invalid email or password.");
+      setError(err?.message || (typeof err === 'string' ? err : 'Unable to sign in right now.'));
     } finally {
       setLoading(false);
     }
@@ -97,6 +97,9 @@ export default function AdminLogin() {
                 required
                 disabled={loading}
                 autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
               />
             </div>
 
@@ -113,6 +116,9 @@ export default function AdminLogin() {
                   required
                   disabled={loading}
                   autoComplete="current-password"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                 />
                 <button type="button" className="al-eye" onClick={() => setShowPassword(v => !v)} tabIndex={-1} aria-label="Toggle password visibility">
                   {showPassword ? <EyeOffIcon /> : <EyeIcon />}

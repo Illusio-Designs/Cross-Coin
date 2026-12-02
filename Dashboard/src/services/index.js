@@ -5,6 +5,7 @@ import { rateLimiter } from '../utils/rateLimiter';
 import { retryHandler } from '../utils/retryHandler';
 import { dataCache } from '../utils/dataCache';
 import { monitoring } from '../utils/monitoring';
+import { getAuthToken, clearAuthToken } from '../utils/authToken';
 
 // Drop every cached list response for an endpoint (all param combinations), so
 // the next list fetch after a create/update/delete hits the API.
@@ -70,7 +71,7 @@ api.interceptors.request.use(
     if (config.timeout && config.timeout > timeout && config.timeout !== 15000) timeout = config.timeout;
     config.timeout = timeout;
 
-    const token = localStorage.getItem("token");
+    const token = getAuthToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -160,7 +161,7 @@ adminApi.interceptors.request.use(
     if (config.timeout && config.timeout > timeout && config.timeout !== 15000) timeout = config.timeout;
     config.timeout = timeout;
 
-    const token = localStorage.getItem("token");
+    const token = getAuthToken();
     config.authTokenAtRequest = token;
     if (token) config.headers.Authorization = `Bearer ${token}`;
     if (config.data instanceof FormData) config.headers["Content-Type"] = "multipart/form-data";
@@ -210,8 +211,8 @@ adminApi.interceptors.response.use(
     if (error.response?.status === 401
         && /^\/api\/users\/me(?:\?|$)/.test(error.config?.url || '')
         && error.config?.authTokenAtRequest
-        && localStorage.getItem("token") === error.config.authTokenAtRequest) {
-      localStorage.removeItem("token");
+        && getAuthToken() === error.config.authTokenAtRequest) {
+      clearAuthToken();
       // Only bounce to the admin login when the user is actually inside the
       // admin dashboard. A stale/expired admin token must NOT redirect public
       // storefront visitors (e.g. the home page) to /auth/adminlogin — just
@@ -1206,10 +1207,13 @@ export const paymentService = {
 export const authService = {
   login: async (credentials) => {
     try {
-      const response = await api.post("/api/users/admin/login", credentials);
+      const response = await adminApi.post("/api/users/admin/login", credentials);
       return response.data;
     } catch (error) {
-      throw error.response?.data || error.message;
+      // Keep an Error object. Throwing a string made login.jsx display
+      // "Invalid email or password" for network failures and server outages.
+      const message = error.response?.data?.message || error.message || 'Unable to sign in right now.';
+      throw new Error(message);
     }
   },
 
@@ -2743,7 +2747,7 @@ export const whatsappService = {
 
   // Returns a proxied URL for a Meta media ID (audio, image, video, document)
   getMediaProxyUrl: (mediaId, brandId = 1) => {
-    const token = typeof localStorage !== 'undefined' ? localStorage.getItem('token') : '';
+    const token = getAuthToken() || '';
     return `${adminApi.defaults.baseURL}/api/whatsapp/media/${mediaId}?brandId=${brandId}&token=${token}`;
   },
 

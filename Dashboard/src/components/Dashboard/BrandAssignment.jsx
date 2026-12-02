@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { ArrowUp01Icon, ArrowDown01Icon, Tick02Icon } from '@hugeicons/core-free-icons';
 import { Skeleton } from '../ui/Skeleton';
+import { getAuthToken } from '../../utils/authToken';
 
 const BrandAssignment = ({ selectedBrands = [], onChange, disabled = false }) => {
     const [brands, setBrands] = useState([]);
@@ -12,7 +13,7 @@ const BrandAssignment = ({ selectedBrands = [], onChange, disabled = false }) =>
     useEffect(() => {
         fetch(
             `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'}/api/admin/brands`,
-            { headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}`, 'Content-Type': 'application/json' } }
+            { headers: { 'Authorization': `Bearer ${getAuthToken()}`, 'Content-Type': 'application/json' } }
         )
         .then(r => r.ok ? r.json() : null)
         .then(data => { if (data) setBrands(data.data?.filter(b => b.status === 'active') || []); })

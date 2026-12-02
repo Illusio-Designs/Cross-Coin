@@ -5,12 +5,12 @@ import { useAuth, STAFF_ROLES, getEffectiveRoles } from "../../context/AuthConte
 // allowedRoles: array of roles that can access this route
 // if omitted, any authenticated staff can access
 export default function ProtectedRoute({ children, allowedRoles }) {
-  const { user, loading } = useAuth();
+  const { user, loading, authError, checkAuth } = useAuth();
   const router = useRouter();
   const [redirecting, setRedirecting] = useState(false);
 
   useEffect(() => {
-    if (loading) return;
+    if (loading || authError) return;
 
     if (!user) {
       if (router.pathname !== "/login") {
@@ -34,9 +34,15 @@ export default function ProtectedRoute({ children, allowedRoles }) {
       setRedirecting(true);
       router.replace("/dashboard");
     }
-  }, [loading, user, router, allowedRoles]);
+  }, [loading, authError, user, router, allowedRoles]);
 
   if (loading || redirecting) return children;
   if (user) return children;
+  if (authError) return (
+    <main role="alert" style={{ padding: 32, maxWidth: 480, margin: '15vh auto', textAlign: 'center' }}>
+      <p>{authError}</p>
+      <button type="button" onClick={checkAuth} style={{ padding: '10px 20px', cursor: 'pointer' }}>Retry</button>
+    </main>
+  );
   return null;
 }

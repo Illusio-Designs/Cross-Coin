@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { userService, authService } from '../services';
 import { fbAdvancedMatching } from '../utils/fbAdvancedMatching';
 import { loginUser, registerUser, getCurrentUser as getPublicCurrentUser, logout as publicLogout } from '../services/publicApi';
+import { getAuthToken, setAuthToken, clearAuthToken } from '../utils/authToken';
 import { 
   showLoginSuccessToast, 
   showLoginErrorToast, 
@@ -60,6 +61,7 @@ export const ROLE_VIEWS = {
 function AuthProvider({ children }) {
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [authError, setAuthError] = useState(null);
     const apiCalledRef = useRef(false);
     const authEpochRef = useRef(0);
 
@@ -68,8 +70,10 @@ function AuthProvider({ children }) {
 
     const checkAuth = useCallback(async () => {
         const epoch = ++authEpochRef.current;
-        const token = localStorage.getItem('token');
-        const current = () => authEpochRef.current === epoch && localStorage.getItem('token') === token;
+        const token = getAuthToken();
+        const current = () => authEpochRef.current === epoch && getAuthToken() === token;
+        setLoading(true);
+        setAuthError(null);
         try {
             if (token) {
                 try {
@@ -80,19 +84,22 @@ function AuthProvider({ children }) {
                     // the storefront API after an admin failure adds another
                     // full timeout to every hard refresh.
                     if (window.location.pathname.startsWith('/dashboard')) {
-                        if (current()) setUser(null);
+                        if (authEpochRef.current === epoch) {
+                            if (getAuthToken() === token) setAuthError('Could not verify your session. Check your connection and retry.');
+                            else setUser(null);
+                        }
                         return;
                     }
                     try {
                         const userData = await getPublicCurrentUser();
                         if (current()) setUser(userData);
                     } catch {
-                        if (current()) { localStorage.removeItem('token'); setUser(null); }
+                        if (current()) { clearAuthToken(); setUser(null); }
                     }
                 }
             }
         } catch (error) {
-            if (current()) { localStorage.removeItem('token'); setUser(null); }
+            if (current()) setAuthError('Could not verify your session. Please retry.');
         } finally {
             if (authEpochRef.current === epoch) setLoading(false);
         }
@@ -106,10 +113,14 @@ function AuthProvider({ children }) {
 
     // Re-check auth when token is set externally (e.g. after guest checkout auto-creates user)
     useEffect(() => {
-        const handleStorage = () => {
-            const token = localStorage.getItem('token');
+        const handleStorage = (event) => {
+            if (event.key === 'token') {
+                if (event.newValue) setAuthToken(event.newValue);
+                else clearAuthToken();
+            }
+            const token = getAuthToken();
             if (token && !user) checkAuth();
-            if (!token && user) setUser(null);
+            if (!token && user) { clearAuthToken(); setUser(null); }
         };
         window.addEventListener('storage', handleStorage);
         return () => window.removeEventListener('storage', handleStorage);
@@ -122,8 +133,9 @@ function AuthProvider({ children }) {
             if (response.user.role !== 'consumer' && response.user.role !== 'customer') {
                 throw new Error('Only consumer accounts can log in here.');
             }
-            localStorage.setItem('token', response.token);
+            setAuthToken(response.token);
             setUser(response.user);
+            setAuthError(null);
             setLoading(false);
             showLoginSuccessToast();
             return response;
@@ -142,8 +154,9 @@ function AuthProvider({ children }) {
             if (!getEffectiveRoles(response.user).some((r) => STAFF_ROLES.includes(r))) {
                 throw new Error('Access denied. Staff accounts only.');
             }
-            localStorage.setItem('token', response.token);
+            setAuthToken(response.token);
             setUser(response.user);
+            setAuthError(null);
             setLoading(false);
             showLoginSuccessToast();
             return response;
@@ -171,8 +184,9 @@ function AuthProvider({ children }) {
             await publicLogout();
         } catch (error) {
         } finally {
-            localStorage.removeItem('token');
+            clearAuthToken();
             setUser(null);
+            setAuthError(null);
             showLogoutSuccessToast();
         }
     }, []);
@@ -191,6 +205,7 @@ function AuthProvider({ children }) {
     const value = {
         user,
         loading,
+        authError,
         login,
         adminLogin,
         logout,

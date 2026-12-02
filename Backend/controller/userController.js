@@ -13,6 +13,7 @@ const { upload } = require('../middleware/uploadMiddleware.js');
 const { validatePasswordStrength } = require('../utils/passwordValidation.js');
 const imagekitService = require('../services/imagekitService.js');
 const loyaltyService = require('../services/loyaltyService.js');
+const { matchStaffCredentials } = require('../utils/staffLogin.js');
 const dotenv = require('dotenv');
 dotenv.config();
 
@@ -353,17 +354,16 @@ module.exports.adminLogin = async (req, res) => {
             return res.status(400).json({ message: 'All fields are required' });
         }
 
-        const user = await User.findOne({ where: { email } });
-        if (!user) return res.status(400).json({ message: 'User not found' });
-
-        // Only allow login for staff roles (not consumers)
+        // Email is unique per store, not globally. A shopper and one or more
+        // staff records can share it; findOne can choose the wrong password.
         const STAFF_ROLES = ['admin', 'product_manager', 'order_manager', 'whatsapp_manager'];
-        if (!STAFF_ROLES.includes(user.role)) {
-            return res.status(403).json({ message: 'Access denied. Only staff accounts can log in here.' });
-        }
-
-        const isMatch = await bcrypt.compare(password, user.password);
-        if (!isMatch) return res.status(401).json({ message: 'Invalid credentials' });
+        const { Op } = require('sequelize');
+        const staffUsers = await User.findAll({
+            where: { email, role: { [Op.in]: STAFF_ROLES }, deleted_at: null },
+            order: [['id', 'DESC']],
+        });
+        const user = await matchStaffCredentials(staffUsers, password, bcrypt.compare);
+        if (!user) return res.status(401).json({ message: 'Invalid credentials' });
 
         const token = jwt.sign(
             { id: user.id, email: user.email, role: user.role }, 

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import Button from '../ui/Button';
 
 const CURRENT_RELEASE = process.env.NEXT_PUBLIC_OBZUS_RELEASE;
-const UPDATE_ATTEMPT = 'obzus-pwa-update';
 
 export default function PwaUpdates() {
   const [available, setAvailable] = useState(null);
@@ -15,10 +14,8 @@ export default function PwaUpdates() {
     }
     if (!CURRENT_RELEASE) return;
 
-    let interacted = false;
     let busy = false;
     const controller = new AbortController();
-    const markInteraction = () => { interacted = true; };
 
     async function check() {
       if (busy || document.visibilityState !== 'visible') return;
@@ -28,15 +25,13 @@ export default function PwaUpdates() {
         if (!response.ok) return;
         const { version } = await response.json();
         if (!version || version === CURRENT_RELEASE || controller.signal.aborted || document.visibilityState !== 'visible') return;
-        // Keep open dialogs and work already in progress on this screen.
-        if (!interacted && !document.querySelector('[aria-modal="true"]') && reloadOnce(version)) return;
+        // Never reload immediately after login or while a staff member works.
+        // A reload forces another /users/me request on mobile connections.
         setAvailable(version);
       } catch { /* Retry when the app is active again. */ }
       finally { busy = false; }
     }
 
-    window.addEventListener('pointerdown', markInteraction, true);
-    window.addEventListener('keydown', markInteraction, true);
     document.addEventListener('visibilitychange', check);
     window.addEventListener('pageshow', check);
     window.addEventListener('online', check);
@@ -44,8 +39,6 @@ export default function PwaUpdates() {
     check();
     return () => {
       controller.abort();
-      window.removeEventListener('pointerdown', markInteraction, true);
-      window.removeEventListener('keydown', markInteraction, true);
       document.removeEventListener('visibilitychange', check);
       window.removeEventListener('pageshow', check);
       window.removeEventListener('online', check);
@@ -57,20 +50,8 @@ export default function PwaUpdates() {
     <aside className="dl-pwa-update" aria-label="Dashboard update available">
       <span>Dashboard update available</span>
       <Button size="sm" onClick={() => {
-        try { sessionStorage.setItem(UPDATE_ATTEMPT, available); } catch { /* storage unavailable */ }
         window.location.reload();
       }}>Update now</Button>
     </aside>
   ) : null;
-}
-
-function reloadOnce(version) {
-  try {
-    if (sessionStorage.getItem(UPDATE_ATTEMPT) === version) return false;
-    sessionStorage.setItem(UPDATE_ATTEMPT, version);
-  } catch {
-    return false;
-  }
-  window.location.reload();
-  return true;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { notifyEvent } from '../lib/adminToast';
 import { hasActiveOrderPush } from '../utils/pushNotifications';
+import { getAuthToken } from '../utils/authToken';
 import { clearPendingNotificationSound, notificationSoundReady, playNotificationSound, resumeNotificationSound, unlockNotificationSound } from '../utils/notificationSound';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'https://api.crosscoin.in';
@@ -106,7 +107,7 @@ export function useNotifications() {
     const schedule = (ms) => { clearTimeout(backoffTimer); backoffTimer = setTimeout(loop, ms); };
     const loop = async () => {
       if (!alive) { running = false; return; }
-      const token = typeof localStorage !== 'undefined' ? localStorage.getItem('token') : null;
+      const token = getAuthToken();
       if (!token) { running = false; schedule(5000); return; } // wait for login
 
       running = true;
@@ -140,7 +141,7 @@ export function useNotifications() {
     // never inflates the unread badge. The live loop below still fires sound +
     // unread for genuinely new events (deduped via seenIds).
     const seed = async () => {
-      const token = typeof localStorage !== 'undefined' ? localStorage.getItem('token') : null;
+      const token = getAuthToken();
       if (!token) { setSeeding(false); return; }
       try {
         const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();

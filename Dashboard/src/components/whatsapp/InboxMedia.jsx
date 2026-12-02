@@ -6,6 +6,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Mic01Icon, Download01Icon, File01Icon, InformationCircleIcon } from '@hugeicons/core-free-icons';
 import { Skeleton } from '../ui';
+import { getAuthToken } from '../../utils/authToken';
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'https://api.crosscoin.in';
 
@@ -36,8 +37,7 @@ async function fetchMediaBlob(src) {
 
 function legacyProxyUrl(mediaId, brandId) {
   if (!mediaId) return null;
-  let token = '';
-  try { token = localStorage.getItem('token') || ''; } catch { /* ignore */ }
+  const token = getAuthToken() || '';
   // brand '' / 0 = all brands; media auth needs a real one — the backend falls
   // back to the shared account for brand 1.
   return `${API_BASE}/api/whatsapp/media/${encodeURIComponent(mediaId)}?brandId=${brandId || 1}&token=${encodeURIComponent(token)}`;

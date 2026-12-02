@@ -3,6 +3,7 @@ import axios from 'axios';
 import { useQuery } from '@tanstack/react-query';
 import { FilterChips, Skeleton, SkeletonTableRows } from '../../../components/ui';
 import { API_BASE_URL } from '../../../services/api/config';
+import { getAuthToken } from '../../../utils/authToken';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { ArrowLeft01Icon, CallIcon, WhatsappIcon, UserMultiple02Icon } from '@hugeicons/core-free-icons';
 
@@ -53,8 +54,7 @@ function readSelection() {
 
 async function fetchProfile(sel) {
   const params = sel.kind === 'phone' ? { kind: 'phone', phone: sel.phone } : { kind: sel.kind, id: sel.id };
-  let token = null;
-  try { token = localStorage.getItem('token'); } catch { /* blocked */ }
+  const token = getAuthToken();
   try {
     const { data } = await axios.get(`${API_BASE_URL}/api/customers/profile`, {
       params, timeout: 20000, headers: token ? { Authorization: `Bearer ${token}` } : {},
