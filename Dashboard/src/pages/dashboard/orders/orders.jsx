@@ -1143,7 +1143,12 @@ const Orders = ({ initialTab } = {}) => {
                 if (s.canConfirm) return <span style={muted}>Books when confirmed</span>;
                 if (!s.waybill) {
                     return s.syncError
-                        ? <div style={{ display: 'grid', gap: 3, justifyItems: 'start' }}><Pill tone="bad">Booking failed</Pill><span style={{ ...muted, maxWidth: 180 }}>{s.syncError}</span></div>
+                        ? <div style={{ display: 'grid', gap: 3, justifyItems: 'start' }}>
+                            <Pill tone={isPincodeServiceabilityIssue(s.syncError) ? 'warn' : 'bad'}>
+                                {isPincodeServiceabilityIssue(s.syncError) ? 'Not serviceable' : 'Booking failed'}
+                            </Pill>
+                            <span style={{ ...muted, maxWidth: 180 }}>{s.syncError}</span>
+                        </div>
                         : <div style={{ display: 'grid', gap: 3, justifyItems: 'start' }}><ShipmentStatusBadge status={row.Shipment?.sync_status || row.shipping_sync_status || 'pending'} syncError={s.syncError} /><span style={muted}>Not booked yet</span></div>;
                 }
                 return (
