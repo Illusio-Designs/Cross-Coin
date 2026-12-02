@@ -135,21 +135,21 @@ export default function TrafficReport() {
         <div className={styles.filters}>
           <Select label="Brand" value={brandId || ''} onChange={(value) => setBrandId(String(value || ''))}
             options={[{ value: '', label: 'All brands' }, ...brandList.map(brand => ({ value: String(brand.id), label: brand.display_name || brand.name }))]} />
-          <DateRangePicker label="Date range" startDate={from} endDate={to} onStartChange={setFrom} onEndChange={setTo} maxDate={istDate()} />
+          <DateRangePicker label="Date range" inline showIcon={false} className={styles.dateFilter} startDate={from} endDate={to} onStartChange={setFrom} onEndChange={setTo} maxDate={istDate()} />
         </div>
-        <div className={styles.filters}>
+        <div className={styles.actions}>
           <Button variant="secondary" onClick={() => traffic.refetch()} disabled={!hasRange || traffic.isFetching}>Refresh</Button>
           <Button variant="secondary" disabled={!hasRange || traffic.isFetching || !report?.sources.length}
             onClick={() => downloadSources(channel, from, to, report.sources)}>Export CSV</Button>
         </div>
       </div>
-      <FilterChips ariaLabel="Traffic channels" items={CHANNELS} value={channel} onChange={setChannel} controls="traffic-channel-report" />
-      <div id="traffic-channel-report" className={styles.section} role="tabpanel" aria-label={label} aria-busy={traffic.isFetching || undefined}>
+      <FilterChips ariaLabel="Traffic channels" items={CHANNELS} value={channel} onChange={setChannel} controls="traffic-channel-report" className={styles.trafficTabs} />
+      <div id="traffic-channel-report" className={`${styles.section} ${styles.trafficPanel}`} role="tabpanel" aria-label={label} aria-busy={traffic.isFetching || undefined}>
         {!hasRange ? <Empty>Choose a start and end date.</Empty> : traffic.isLoading ? <SkeletonKpis count={4} label="Loading traffic…" />
           : traffic.error ? <ErrorState message={traffic.error.response?.data?.message || traffic.error.message} onRetry={() => traffic.refetch()} />
           : !report ? <Empty>Traffic breakdown is unavailable.</Empty> : <>
             <p className={styles.notice}>{CHANNEL_HINT[channel]}</p>
-            <div className="tr2-kpis">
+            <div className={`tr2-kpis ${styles.trafficKpis}`}>
               <KpiTile label="Tracked visits" value={num(total.sessions)} series={daily.map(day => day.sessions)} />
               <KpiTile label="Attributed orders" value={num(total.orders)} series={daily.map(day => day.orders)} color="var(--tr2-s3)" />
               <KpiTile label="Conversion" value={rate(total.orders, total.sessions)} series={daily.map(day => day.sessions > 0 ? day.orders / day.sessions * 100 : 0)} color="var(--tr2-s7)" />

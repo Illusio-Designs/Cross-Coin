@@ -29,15 +29,78 @@
 }
 
 .filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  flex: 1 1 560px;
+  align-items: end;
   gap: 12px;
   min-width: 0;
 }
 
-.filters > :first-child {
-  min-width: min(180px, 100%);
+.filters > * {
+  min-width: 0;
+}
+
+.filters > :global(.sel-container) {
+  width: 100%;
+}
+
+.dateFilter:global(.drp) {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+}
+
+.dateFilter :global(.drp-label) {
+  color: var(--ds-color-text);
+}
+
+.dateFilter :global(.drp-trigger-row),
+.dateFilter :global(.drp-trigger) {
+  width: 100%;
+  min-width: 0;
+}
+
+.dateFilter :global(.drp-trigger) {
+  justify-content: flex-start;
+}
+
+.dateFilter :global(.drp-trigger-text) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.trafficPanel :global(.tr2-c6) {
+  grid-column: span 6;
+}
+
+.trafficPanel :global(.tr2-card) {
+  container-type: inline-size;
+}
+
+.trafficPanel :global(.tr2-donut) {
+  grid-template-columns: minmax(0, min(40%, 150px)) minmax(0, 1fr);
+  gap: 12px;
+}
+
+@container (max-width: 235px) {
+  .trafficPanel :global(.tr2-donut) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .trafficPanel :global(.tr2-donut svg) {
+    max-width: 130px;
+    margin-inline: auto;
+  }
 }
 
 .sync {
@@ -126,15 +189,48 @@
   }
 }
 
+@media (max-width: 700px) {
+  .trafficPanel :global(.tr2-c6) {
+    grid-column: span 12;
+  }
+
+  .trafficTabs {
+    width: 100%;
+    display: flex;
+  }
+
+  .trafficTabs > button {
+    flex: 1;
+  }
+
+  .trafficPanel .trafficKpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .trafficKpis :global(.tr2-kpi) {
+    padding: 11px;
+  }
+
+  .trafficKpis :global(.tr2-kv) {
+    font-size: clamp(18px, 6vw, 25px);
+    overflow-wrap: anywhere;
+  }
+}
+
 @media (max-width: 480px) {
   .toolbar {
     padding: 12px;
   }
 
   .filters,
-  .filters > *,
-  .search {
+  .search,
+  .actions {
     width: 100%;
+  }
+
+  .actions > button {
+    flex: 1 1 0;
   }
 }
 

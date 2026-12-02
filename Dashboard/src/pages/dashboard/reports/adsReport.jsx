@@ -562,7 +562,7 @@ export default function AdsReport() {
         <div className={styles.filters}>
           <Select label="Brand" value={brandId || ''} onChange={(value) => { setBrandId(String(value)); goTo([]); }}
             options={[{ value: '', label: 'All brands' }, ...brandList.map((b) => ({ value: String(b.id), label: b.display_name || b.name }))]} />
-          <DateRangePicker label="Date range" startDate={from} endDate={to}
+          <DateRangePicker label="Date range" inline showIcon={false} className={styles.dateFilter} startDate={from} endDate={to}
             onStartChange={setFrom} onEndChange={setTo} maxDate={istDate()} />
           <Select label="Platform" value={platform} onChange={(value) => {
             setPlatform(value);
