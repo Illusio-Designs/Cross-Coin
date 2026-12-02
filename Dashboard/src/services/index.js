@@ -604,6 +604,16 @@ export const orderService = {
     }
   },
 
+  recordDeliveryCall: async (id, reason, requestId) => {
+    try {
+      const { data } = await adminApi.post(`/api/orders/${id}/delivery-calls`, { reason, request_id: requestId });
+      invalidateCache('/api/orders');
+      return data.call;
+    } catch (error) {
+      throw new Error(getErrorMessage(error.response?.data || error.message));
+    }
+  },
+
   // Order Desk: one order's history, payments/refunds, returns, NDR cases.
   getOrderDesk: async (id) => {
     try {

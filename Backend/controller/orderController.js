@@ -1392,6 +1392,9 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
       for (const r of refunds) out.set(r.order_id, { ...(out.get(r.order_id) || {}),
         refunded_amount: Number(r.settled), refund_awaiting_provider: !!Number(r.awaiting_provider),
       });
+      const { latestDeliveryCalls } = require('../services/deliveryCallService.js');
+      const calls = await latestDeliveryCalls(rows.filter((o) => o.status === 'out for delivery').map((o) => o.id));
+      for (const call of calls) out.set(call.order_id, { ...(out.get(call.order_id) || {}), latest_delivery_call: call });
     } catch (e) {
       logger.warn('orderDeskExtras skipped: ' + e.message);
     }
@@ -1468,12 +1471,17 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
       const { sequelize: db } = require('../config/db.js');
       const order = await Order.findByPk(req.params.id, { attributes: ['id', 'order_number'] });
       if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
-      const [history, payments, returns, ndrCases, audit] = await Promise.all([
+      const { deliveryCallHistory } = require('../services/deliveryCallService.js');
+      const [history, payments, returns, ndrCases, audit, deliveryCalls] = await Promise.all([
         OrderStatusHistory.findAll({ where: { order_id: order.id }, order: [['createdAt', 'ASC']], limit: 200 }),
         Payment.findAll({ where: { order_id: order.id }, order: [['createdAt', 'ASC']] }),
         Return.findAll({ where: { order_id: order.id }, order: [['created_at', 'DESC']] }),
         db.query(`SELECT * FROM ndr_cases WHERE order_id = ? ORDER BY id DESC`, { replacements: [order.id], type: db.QueryTypes.SELECT }).catch(() => []),
         db.query(`SELECT * FROM order_audit_logs WHERE order_id = ? ORDER BY id ASC LIMIT 200`, { replacements: [order.id], type: db.QueryTypes.SELECT }).catch(() => []),
+        deliveryCallHistory(order.id).catch((error) => {
+          logger.warn('Could not load delivery calls: ' + error.message);
+          return [];
+        }),
       ]);
       res.json({
         success: true,
@@ -1487,6 +1495,7 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
         returns,
         ndr: ndrCases,
         audit,
+        delivery_calls: deliveryCalls,
       });
     } catch (error) {
       logger.error('getOrderDesk error:', error);

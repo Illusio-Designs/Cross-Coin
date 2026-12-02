@@ -10,6 +10,7 @@ const {
 } = require('../controller/orderController.js');
 // checkAddressQuality has been migrated to the domain-grouped file.
 const { checkAddressQuality } = require('../controller/orders/createController.js');
+const { addDeliveryCall } = require('../controller/orders/deliveryCallController.js');
 const {
     cancelOrdersInShipping,
     getShippingTrackingForOrder, getShippingLabelForOrder, getShippingCouriers,
@@ -47,6 +48,11 @@ const returnOrderSchema = z.object({
 const updateAwbSchema = z.object({
   awb_number: z.string().trim().min(5, 'AWB looks too short').max(50),
   courier_name: z.string().trim().max(100).optional(),
+});
+
+const deliveryCallSchema = z.object({
+  reason: z.string().trim().min(1, 'Enter the reason for this call.').max(500),
+  request_id: z.string().uuid(),
 });
 
 const manualOrderSchema = z.object({
@@ -113,6 +119,7 @@ router.get('/:id/shipping/couriers',   isAuthenticated, isOrderManager, getAvail
 router.post('/:id/sync-with-courier',  isAuthenticated, isOrderManager, syncWithCourier);
 router.put('/:id/confirm',             isAuthenticated, isOrderManager, confirmOrder);
 router.put('/:id/rto-receipt',         isAuthenticated, isOrderManager, require('../controller/orderController.js').verifyRtoReceipt);
+router.post('/:id/delivery-calls',     isAuthenticated, isOrderManager, zValidateBody(deliveryCallSchema), addDeliveryCall);
 router.put('/:id/admin-cancel',        isAuthenticated, isOrderManager, validateBody(schemas.cancelOrder), adminCancelOrder);
 router.put('/:id/refund',              isAuthenticated, isOrderManager, adminRefundOrder);
 router.delete('/:id',                  isAuthenticated, isOrderManager, adminDeleteOrder);

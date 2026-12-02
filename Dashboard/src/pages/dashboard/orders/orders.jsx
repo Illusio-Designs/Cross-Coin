@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef, useId, useLayoutEffect
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { orderService, brandService, trafficReportService, exceptionsService } from '../../../services';
-import { Table, Pagination, Modal, Button, Select, DateRangePicker } from "../../../components/ui";
+import { Table, Pagination, Modal, Button, Input, Select, DateRangePicker } from "../../../components/ui";
 import FilterChips from "../../../components/ui/FilterChips";
 import DeliverySummary from "../../../components/orders/DeliverySummary";
 import PickupScheduleModal from "../../../components/orders/PickupScheduleModal";
@@ -359,6 +359,8 @@ const Orders = ({ initialTab } = {}) => {
     const [refunding, setRefunding] = useState(false);
     const [refundError, setRefundError] = useState("");
     const [rtoReceiptPrompt, setRtoReceiptPrompt] = useState(null);
+    const [deliveryCall, setDeliveryCall] = useState(null);
+    const [savingDeliveryCall, setSavingDeliveryCall] = useState(false);
     // Summary tiles — same numbers as Reports › Overview for the picked range
     // (last 30 days when no range is picked).
     // Undefined is the initial load. Null indicates unavailable figures.
@@ -549,6 +551,32 @@ const Orders = ({ initialTab } = {}) => {
             else fetchOrders(currentPage, { silent: true });
         } catch (error) {
             showError('updateFailed', error.message);
+        }
+    };
+
+    const openDeliveryCall = (row) => setDeliveryCall({
+        order: row, reason: '', requestId: null, error: '',
+    });
+
+    const saveDeliveryCall = async (event) => {
+        event.preventDefault();
+        const reason = deliveryCall?.reason.trim();
+        if (!reason || savingDeliveryCall) return;
+        const requestId = deliveryCall.requestId || crypto.randomUUID();
+        setDeliveryCall((current) => ({ ...current, requestId, error: '' }));
+        setSavingDeliveryCall(true);
+        try {
+            const call = await orderService.recordDeliveryCall(deliveryCall.order.id, reason, requestId);
+            const updateCall = (row) => row?.id === deliveryCall.order.id
+                ? { ...row, latest_delivery_call: call } : row;
+            setOrders((rows) => rows.map(updateCall));
+            setSelectedOrder(updateCall);
+            setDeliveryCall(null);
+            showSuccess('updated', 'Delivery call logged.');
+        } catch (error) {
+            setDeliveryCall((current) => ({ ...current, error: error.message || 'Could not save the delivery call.' }));
+        } finally {
+            setSavingDeliveryCall(false);
         }
     };
 
@@ -1034,6 +1062,9 @@ const Orders = ({ initialTab } = {}) => {
         let primary = { label: 'View', onClick: () => openOrderDetails(row) };
         if (needsRtoVerification) primary = { label: 'Verify receipt', onClick: () => setRtoReceiptPrompt(row) };
         else if (canConfirm) primary = { label: 'Confirm', onClick: () => confirmOrder(row.id, row.order_number) };
+        else if (st === 'out for delivery' && statusFilter === 'out_for_delivery') {
+            primary = { label: 'Log call', onClick: () => openDeliveryCall(row) };
+        }
         else if (pendingSync && (recovery?.active || syncingOrders.has(row.id))) primary = {
             label: recovery?.active ? (recovery.stage === 'queued' ? 'Retry queued…' : 'Retry in progress…') : 'Booking…',
             disabled: true,
@@ -1214,11 +1245,13 @@ const Orders = ({ initialTab } = {}) => {
             header: 'Needs attention',
             cell: (row) => {
                 const { issue } = rowState(row);
-                if (!issue) return <span style={muted}>—</span>;
+                const call = statusFilter === 'out_for_delivery' ? row.latest_delivery_call : null;
+                if (!issue && !call) return <span style={muted}>—</span>;
                 return (
                     <div style={{ display: 'grid', gap: 3, justifyItems: 'start', maxWidth: 210 }}>
-                        <Pill tone={issue.tone}>{issue.tag}</Pill>
-                        {issue.tag !== 'Not serviceable' && <span style={{ fontSize: '.78rem', lineHeight: 1.35 }}>{issue.text}</span>}
+                        {issue && <Pill tone={issue.tone}>{issue.tag}</Pill>}
+                        {issue && issue.tag !== 'Not serviceable' && <span style={{ fontSize: '.78rem', lineHeight: 1.35 }}>{issue.text}</span>}
+                        {call && <span style={muted} title={call.reason}>Call logged · {shortWhen(call.created_at)}</span>}
                     </div>
                 );
             },
@@ -1230,6 +1263,8 @@ const Orders = ({ initialTab } = {}) => {
                 const s = rowState(row);
                 const menu = [
                     { icon: <HugeiconsIcon icon={ViewIcon} size={16} strokeWidth={2} />, label: 'View full order', onClick: () => openOrderDetails(row) },
+                    ...(s.st === 'out for delivery' && statusFilter !== 'out_for_delivery'
+                        ? [{ icon: <HugeiconsIcon icon={DeliveryTruck01Icon} size={16} strokeWidth={2} />, label: 'Log delivery call', onClick: () => openDeliveryCall(row) }] : []),
                     { icon: <HugeiconsIcon icon={Location01Icon} size={16} strokeWidth={2} />, label: 'Edit address', onClick: () => openAddressEditor(row) },
                     ...(s.canRetryReviewedBooking ? [{
                         icon: <HugeiconsIcon icon={RefreshIcon} size={16} strokeWidth={2} />,
@@ -1265,6 +1300,35 @@ const Orders = ({ initialTab } = {}) => {
 
     return (
         <>
+            <Modal isOpen={!!deliveryCall} title="Log delivery call" size="sm"
+                onClose={savingDeliveryCall ? undefined : () => setDeliveryCall(null)}
+                closeOnEscape={!savingDeliveryCall} closeOnOverlayClick={!savingDeliveryCall}
+                showCloseButton={!savingDeliveryCall}
+                footer={(
+                    <>
+                        <Button variant="secondary" disabled={savingDeliveryCall} onClick={() => setDeliveryCall(null)}>Cancel</Button>
+                        <Button type="submit" form="delivery-call-form" loading={savingDeliveryCall}
+                            disabled={!deliveryCall?.reason.trim()}>Save reason</Button>
+                    </>
+                )}>
+                {deliveryCall && (
+                    <form id="delivery-call-form" onSubmit={saveDeliveryCall}>
+                        <p className="odm-detail-status">{deliveryCall.order.order_number}</p>
+                        {deliveryCall.order.latest_delivery_call && (
+                            <div className="odm-detail-status" style={{ overflowWrap: 'anywhere' }}>
+                                <strong>Last call · {shortWhen(deliveryCall.order.latest_delivery_call.created_at)}</strong>
+                                <div style={{ whiteSpace: 'pre-wrap' }}>{deliveryCall.order.latest_delivery_call.reason}</div>
+                            </div>
+                        )}
+                        <Input name="delivery-call-reason" label="Call reason" multiline rows={3} maxLength={500} required
+                            value={deliveryCall.reason} disabled={savingDeliveryCall} error={deliveryCall.error}
+                            placeholder="For example, customer asked for delivery after 5 pm"
+                            onChange={(event) => setDeliveryCall((current) => ({
+                                ...current, reason: event.target.value, requestId: null, error: '',
+                            }))} />
+                    </form>
+                )}
+            </Modal>
             <PromptModal
                 message={cancelPrompt ? `Enter a cancellation reason for order ${cancelPrompt.orderNumber} (at least 5 characters):` : null}
                 placeholder="Cancellation reason (min. 5 characters)..."
@@ -1833,7 +1897,7 @@ const Orders = ({ initialTab } = {}) => {
                         </div>
 
                         {/* Timeline, payments & refunds, return, failed delivery */}
-                        <OrderStory orderId={selectedOrder.id} />
+                        <OrderStory orderId={selectedOrder.id} latestDeliveryCallId={selectedOrder.latest_delivery_call?.id} />
 
                     </div>
                 )}

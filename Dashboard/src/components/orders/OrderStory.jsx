@@ -32,7 +32,7 @@ const box = { border: "1px solid var(--ds-color-border)", borderRadius: 10, padd
 const head = { fontSize: ".72rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: ".06em", color: "var(--ds-color-text-muted)", marginBottom: 8 };
 const muted = { color: "var(--ds-color-text-muted)", fontSize: ".8rem" };
 
-export default function OrderStory({ orderId }) {
+export default function OrderStory({ orderId, latestDeliveryCallId }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
 
@@ -44,7 +44,7 @@ export default function OrderStory({ orderId }) {
       .then((d) => { if (alive) setData(d); })
       .catch((e) => { if (alive) setError(e.message || "Couldn't load the order history"); });
     return () => { alive = false; };
-  }, [orderId]);
+  }, [orderId, latestDeliveryCallId]);
 
   if (error) return <div style={{ ...box, ...muted }}>{error}</div>;
   // Loading: the same two cards the history lands in, with shimmer lines.
@@ -61,11 +61,26 @@ export default function OrderStory({ orderId }) {
     </div>
   );
 
-  const { history = [], payments = [], returns = [], ndr = [], audit = [] } = data;
+  const { history = [], payments = [], returns = [], ndr = [], audit = [], delivery_calls: deliveryCalls = [] } = data;
   const receipt = audit.find((event) => event.action === "verify_rto_receipt");
 
   return (
     <div style={{ display: "grid", gap: 12 }}>
+      {deliveryCalls.length > 0 && (
+        <div style={box}>
+          <div style={head}>Delivery calls</div>
+          <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
+            {deliveryCalls.map((call) => (
+              <li key={call.id}>
+                <div style={{ fontSize: ".85rem", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{call.reason}</div>
+                <div style={muted}>
+                  {call.staff_name || (call.staff_id ? `Staff #${call.staff_id}` : "Staff")} · {when(call.created_at)}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
       {receipt && (
         <div style={box}>
           <div style={head}>RTO warehouse receipt</div>
