@@ -75,6 +75,15 @@ function parseTab(v) {
 const orderWaybill = (row) => String(row.Shipment?.waybill || '').trim() || String(row.shipping_waybill || '').trim();
 
 const needsIThinkBookingReview = (error) => /partially saved|^iThink (?:did not confirm an AWB|issued AWB|booking retry )|^iThink returned no other eligible courier service/i.test(error || '');
+const isPincodeServiceabilityIssue = (error) => /pincode serviceability error|(?:not|non)[\s-]*serviceable|unserviceable|no eligible ithink courier|no other eligible courier service/i.test(error || '');
+
+function describePincodeServiceability(error) {
+    const match = String(error || '').match(/^iThink did not confirm an AWB\. (.+?) reported a pincode serviceability error while booking delivery to (\d{6}) and may have saved part of the shipment\./i);
+    if (match) {
+        return `${match[1]} reported that delivery pincode ${match[2]} is not serviceable. No AWB was confirmed. Check the order in iThink before retrying because the shipment may have been partially saved.`;
+    }
+    return error;
+}
 
 function bookingRecoveryStatus(error) {
     const match = String(error || '').match(/^iThink booking retry (queued|running|failed) at ([^ ]+)\. Skipped service: ([\w /-]+)\. (.*)$/is);
@@ -91,7 +100,8 @@ function orderBookingError(order) {
         if (recovery.stage !== 'failed' && !recovery.active) {
             return 'The booking retry did not finish. Check iThink for an AWB before retrying.';
         }
-        return recovery.skipped ? `${recovery.reason} Previously flagged courier service: ${recovery.skipped}.` : recovery.reason;
+        const reason = describePincodeServiceability(recovery.reason);
+        return recovery.skipped ? `${reason} Previously flagged courier service: ${recovery.skipped}.` : reason;
     }
     if (/partially saved/i.test(error || '')) {
         return 'The courier may have saved part of this shipment. Check the order in iThink for an AWB before booking again.';
@@ -101,7 +111,7 @@ function orderBookingError(order) {
     if (previousPin && /^\d{6}$/.test(deliveryPin) && previousPin !== deliveryPin) {
         return `The previous booking error references pincode ${previousPin}. The delivery address uses ${deliveryPin}. Retry booking to check courier availability again.`;
     }
-    return error;
+    return describePincodeServiceability(error);
 }
 
 function displayedStage(row) {
@@ -261,7 +271,7 @@ function OrderDelivery({ order, preparingLabel, onDownloadLabel }) {
             </div>}
             {typeof syncError === 'string' && syncError && <div className="odm-sync-error" role="status">
                 <div className="odm-sync-error-title">
-                    <HugeiconsIcon icon={Alert02Icon} size={14} strokeWidth={2} /> Courier sync issue
+                    <HugeiconsIcon icon={Alert02Icon} size={14} strokeWidth={2} /> {isPincodeServiceabilityIssue(syncError) ? 'Pincode not serviceable' : 'Courier sync issue'}
                 </div>
                 <ul className="odm-sync-error-list">
                     {syncError.split('; ').map((issue, index) => <li key={index}>{issue}</li>)}
@@ -981,10 +991,12 @@ const Orders = ({ initialTab } = {}) => {
         else if (needsRtoVerification) issue = { tone: 'warn', tag: 'Verify receipt', text: 'Courier marked delivered back. Check the parcel and AWB.' };
         else if (bookingNeedsReview) issue = {
             tone: recovery?.active ? 'info' : 'warn',
-            tag: recovery?.active ? 'Booking retry' : 'Booking review',
+            tag: recovery?.active ? 'Booking retry' : isPincodeServiceabilityIssue(syncError) ? 'Not serviceable' : 'Booking review',
             text: syncError,
         };
-        else if (syncError && pendingSync) issue = { tone: 'bad', tag: 'Booking', text: `Booking failed: ${syncError}` };
+        else if (syncError && pendingSync) issue = isPincodeServiceabilityIssue(syncError)
+            ? { tone: 'warn', tag: 'Not serviceable', text: syncError }
+            : { tone: 'bad', tag: 'Booking', text: `Booking failed: ${syncError}` };
         else if (ndr) {
             const a = ndr.customer_action;
             issue = a === 'reattempt' ? { tone: 'info', tag: 'NDR', text: `Customer chose deliver again${ndr.reattempt_date ? ` (${ndr.reattempt_date})` : ''}` }
@@ -1716,7 +1728,7 @@ const Orders = ({ initialTab } = {}) => {
 
                         {rowState(selectedOrder).bookingNeedsReview && (
                             <div className="odm-card">
-                                <div className="odm-card-title">Booking review</div>
+                                <div className="odm-card-title">{isPincodeServiceabilityIssue(orderBookingError(selectedOrder)) ? 'Pincode not serviceable · Review booking' : 'Booking review'}</div>
                                 <p>{orderBookingError(selectedOrder)}</p>
                                 {rowState(selectedOrder).canRetryReviewedBooking && (
                                     <Button variant="secondary" onClick={() => {

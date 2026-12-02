@@ -369,13 +369,13 @@ class IThinkService {
         const remark = messages[0];
         const routeRejected = messages.some(isCourierRouteRejection);
         const pin = String(orderData.customer_PinCode || '').trim();
+        const service = [orderData.logistics, orderData.s_type].filter(Boolean).join(' ');
 
         requiresReview = !options.reverse && (partialBooking || Boolean(waybill) || !explicitlyRejected || !remark);
         courierRejected = !partialBooking && !requiresReview && explicitlyRejected && routeRejected;
         if (requiresReview) {
           const confirmed = await this.findBookedShipment(orderKey, payload.data.shipments?.[0]?.order_date);
           if (confirmed) return confirmed;
-          const service = [orderData.logistics, orderData.s_type].filter(Boolean).join(' ');
           if (waybill) {
             message = `iThink issued AWB ${waybill} but reported an unclear booking status. Verify it in iThink before booking again.`;
           } else {
@@ -384,7 +384,10 @@ class IThinkService {
               : AWB_REVIEW_MESSAGE;
           }
         } else if (courierRejected) {
-          message = `iThink rejected ${orderData.logistics} for the route to delivery pincode ${pin}.`;
+          const pincodeRejected = messages.some((text) => /pincode|pin code/i.test(text) && /(?:not|non)[\s-]*serviceable|unserviceable|not deliverable/i.test(text));
+          message = pincodeRejected
+            ? `Delivery pincode ${pin} is not serviceable by ${service || orderData.logistics || 'this courier'}.`
+            : `iThink rejected ${orderData.logistics} for the route to delivery pincode ${pin}.`;
         } else if (remark) {
           // iThink gave a reason — use it. Only add our field diagnostics when the
           // remark is vague/generic ("Some error occured"), so specific messages

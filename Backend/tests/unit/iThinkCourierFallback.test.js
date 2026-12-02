@@ -175,7 +175,22 @@ test('a booking rejection containing the pickup pincode labels the destination c
     data: { status: 'error', data: { 1: { status: 'error', remark: 'Pincode 363641 not serviceable' } } },
   }) };
   await expect(provider.createForwardOrder({ orderId: 'ORDER-TEST', logistics: 'xpressbees', customer_PinCode: '422010' }))
-    .resolves.toMatchObject({ success: false, courierRejected: true, message: 'iThink rejected xpressbees for the route to delivery pincode 422010.' });
+    .resolves.toMatchObject({ success: false, courierRejected: true, message: 'Delivery pincode 422010 is not serviceable by xpressbees.' });
+});
+
+test('a definite Delhivery 3 pincode rejection names the courier service and delivery pincode', async () => {
+  const provider = new IThinkService();
+  jest.spyOn(provider, 'initialize').mockResolvedValue(undefined);
+  jest.spyOn(provider, 'validateOrderData').mockImplementation(() => {});
+  jest.spyOn(provider, 'formatOrderDataForIThink').mockReturnValue({ data: { shipments: [{ pin: '313027' }] } });
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  provider.axiosInstance = { post: jest.fn().mockResolvedValue({
+    status: 200,
+    data: { status: 'error', data: { 1: { status: 'error', remark: '313027 is non serviceable pincode' } } },
+  }) };
+  await expect(provider.createForwardOrder({ orderId: 'ORDER-TEST', logistics: 'Delhivery', s_type: '3', customer_PinCode: '313027' }))
+    .resolves.toMatchObject({ success: false, courierRejected: true, requiresReview: false,
+      message: 'Delivery pincode 313027 is not serviceable by Delhivery 3.' });
 });
 
 test('an accepted response without an AWB is flagged for review', async () => {

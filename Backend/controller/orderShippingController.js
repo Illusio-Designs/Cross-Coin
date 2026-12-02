@@ -1338,7 +1338,7 @@ module.exports.createOrderInShipping = async (order, transaction, provider = nul
       success: false,
       error: bookedWaybill
         ? `iThink issued AWB ${bookedWaybill} but the booking could not be saved. Check iThink before booking again.`
-        : courierRejected ? `iThink rejected ${selectedLogistics} for the route to delivery pincode ${destination}.` : `${error.message}${diag}`,
+        : courierRejected ? (/not serviceable/i.test(error.message) ? error.message : `iThink rejected ${selectedLogistics} for the route to delivery pincode ${destination}.`) : `${error.message}${diag}`,
       courierRejected,
       requiresReview,
     };
