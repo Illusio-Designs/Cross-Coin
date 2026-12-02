@@ -76,6 +76,15 @@ const orderWaybill = (row) => String(row.Shipment?.waybill || '').trim() || Stri
 
 const needsIThinkBookingReview = (error) => /partially saved|^iThink (?:did not confirm an AWB|issued AWB|booking retry )|^iThink returned no other eligible courier service/i.test(error || '');
 const isPincodeServiceabilityIssue = (error) => /pincode serviceability error|(?:not|non)[\s-]*serviceable|unserviceable|no eligible ithink courier|no other eligible courier service/i.test(error || '');
+const hasPincodeServiceabilityIssue = (order) => isPincodeServiceabilityIssue(order.shipping_sync_error || order.Shipment?.sync_error);
+
+function pincodeServiceabilityNotice(order) {
+    const error = order.shipping_sync_error || order.Shipment?.sync_error || '';
+    const pin = String(order.ShippingAddress?.pincode || '').trim();
+    const pinText = /^\d{6}$/.test(pin) ? `Delivery pincode ${pin}` : 'Delivery pincode';
+    const review = needsIThinkBookingReview(error);
+    return `iThink reported ${pinText.toLowerCase()} as not serviceable for this booking.${review ? ' Check iThink for an AWB before retrying.' : ' Check the address or choose another courier.'}`;
+}
 
 function describePincodeServiceability(error) {
     const match = String(error || '').match(/^iThink did not confirm an AWB\. (.+?) reported a pincode serviceability error while booking delivery to (\d{6}) and may have saved part of the shipment\./i);
@@ -271,11 +280,13 @@ function OrderDelivery({ order, preparingLabel, onDownloadLabel }) {
             </div>}
             {typeof syncError === 'string' && syncError && <div className="odm-sync-error" role="status">
                 <div className="odm-sync-error-title">
-                    <HugeiconsIcon icon={Alert02Icon} size={14} strokeWidth={2} /> {isPincodeServiceabilityIssue(syncError) ? 'Pincode not serviceable' : 'Courier sync issue'}
+                    <HugeiconsIcon icon={Alert02Icon} size={14} strokeWidth={2} /> {hasPincodeServiceabilityIssue(order) ? 'Pincode not serviceable' : 'Courier sync issue'}
                 </div>
-                <ul className="odm-sync-error-list">
-                    {syncError.split('; ').map((issue, index) => <li key={index}>{issue}</li>)}
-                </ul>
+                {hasPincodeServiceabilityIssue(order)
+                    ? <p>{pincodeServiceabilityNotice(order)}</p>
+                    : <ul className="odm-sync-error-list">
+                        {syncError.split('; ').map((issue, index) => <li key={index}>{issue}</li>)}
+                    </ul>}
             </div>}
         </section>
     );
@@ -992,10 +1003,10 @@ const Orders = ({ initialTab } = {}) => {
         else if (bookingNeedsReview) issue = {
             tone: recovery?.active ? 'info' : 'warn',
             tag: recovery?.active ? 'Booking retry' : isPincodeServiceabilityIssue(syncError) ? 'Not serviceable' : 'Booking review',
-            text: syncError,
+            text: isPincodeServiceabilityIssue(syncError) ? pincodeServiceabilityNotice(row) : syncError,
         };
         else if (syncError && pendingSync) issue = isPincodeServiceabilityIssue(syncError)
-            ? { tone: 'warn', tag: 'Not serviceable', text: syncError }
+            ? { tone: 'warn', tag: 'Not serviceable', text: pincodeServiceabilityNotice(row) }
             : { tone: 'bad', tag: 'Booking', text: `Booking failed: ${syncError}` };
         else if (ndr) {
             const a = ndr.customer_action;
@@ -1147,7 +1158,7 @@ const Orders = ({ initialTab } = {}) => {
                             <Pill tone={isPincodeServiceabilityIssue(s.syncError) ? 'warn' : 'bad'}>
                                 {isPincodeServiceabilityIssue(s.syncError) ? 'Not serviceable' : 'Booking failed'}
                             </Pill>
-                            <span style={{ ...muted, maxWidth: 180 }}>{s.syncError}</span>
+                            {!isPincodeServiceabilityIssue(s.syncError) && <span style={{ ...muted, maxWidth: 180 }}>{s.syncError}</span>}
                         </div>
                         : <div style={{ display: 'grid', gap: 3, justifyItems: 'start' }}><ShipmentStatusBadge status={row.Shipment?.sync_status || row.shipping_sync_status || 'pending'} syncError={s.syncError} /><span style={muted}>Not booked yet</span></div>;
                 }
@@ -1733,8 +1744,9 @@ const Orders = ({ initialTab } = {}) => {
 
                         {rowState(selectedOrder).bookingNeedsReview && (
                             <div className="odm-card">
-                                <div className="odm-card-title">{isPincodeServiceabilityIssue(orderBookingError(selectedOrder)) ? 'Pincode not serviceable · Review booking' : 'Booking review'}</div>
-                                <p>{orderBookingError(selectedOrder)}</p>
+                                <div className="odm-card-title">{hasPincodeServiceabilityIssue(selectedOrder) ? 'Pincode not serviceable · Review booking' : 'Booking review'}</div>
+                                <p>{hasPincodeServiceabilityIssue(selectedOrder)
+                                    ? pincodeServiceabilityNotice(selectedOrder) : orderBookingError(selectedOrder)}</p>
                                 {rowState(selectedOrder).canRetryReviewedBooking && (
                                     <Button variant="secondary" onClick={() => {
                                         setIsViewModalOpen(false);
