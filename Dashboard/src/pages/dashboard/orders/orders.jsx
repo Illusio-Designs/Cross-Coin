@@ -1218,7 +1218,7 @@ const Orders = ({ initialTab } = {}) => {
                 return (
                     <div style={{ display: 'grid', gap: 3, justifyItems: 'start', maxWidth: 210 }}>
                         <Pill tone={issue.tone}>{issue.tag}</Pill>
-                        <span style={{ fontSize: '.78rem', lineHeight: 1.35 }}>{issue.text}</span>
+                        {issue.tag !== 'Not serviceable' && <span style={{ fontSize: '.78rem', lineHeight: 1.35 }}>{issue.text}</span>}
                     </div>
                 );
             },
