@@ -148,14 +148,14 @@ async function _brandName(brandId) {
 // brand (wrong domain AND wrong path).
 // Canonical live custom domains per brand. The brands table was seeded with
 // domains that aren't the live stores for several brands (morbix.com /
-// velquira.com don't resolve; soxbae.com is Soxbae's too but only redirects);
-// the live stores are on morbixsocks.com / soxbaesocks.com / velquira.in). These are the verified production domains (source: CORS allow-list
+// velquira.com don't resolve; the live stores are on morbixsocks.com /
+// soxbae.com / velquira.in). These are the verified production domains (source: CORS allow-list
 // in config/corsConfig.js). Keyed by normalised brand name so a wrong Brand.domain
 // row can't produce a dead tracking link. Keep in sync with corsConfig.js.
 const CANONICAL_BRAND_DOMAINS = {
   crosscoin: 'crosscoin.in',
   morbix:    'morbixsocks.com',
-  soxbae:    'soxbaesocks.com',
+  soxbae:    'soxbae.com',
   velquira:  'velquira.in',
   velmique:  'velmique.co.in',
   knitwink:  'knitwink.com',

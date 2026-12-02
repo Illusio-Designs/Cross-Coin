@@ -49,7 +49,7 @@ export const BRANDS = [
     slug: 'soxbae',
     name: 'Soxbae',
     logo: '/brands/soxbae.png',
-    url: 'https://soxbaesocks.com',
+    url: 'https://soxbae.com',
     category: 'Socks',
     blurb: 'Happiness in feet — socks that feel as good as they look.',
     about: [
