@@ -1190,11 +1190,18 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
       for (const r of refunds) out.set(r.order_id, { ...(out.get(r.order_id) || {}),
         refunded_amount: Number(r.settled), refund_awaiting_provider: !!Number(r.awaiting_provider),
       });
-      const { latestDeliveryCalls } = require('../services/deliveryCallService.js');
-      const calls = await latestDeliveryCalls(rows.filter((o) => o.status === 'out for delivery').map((o) => o.id));
-      for (const call of calls) out.set(call.order_id, { ...(out.get(call.order_id) || {}), latest_delivery_call: call });
     } catch (e) {
       logger.warn('orderDeskExtras skipped: ' + e.message);
+    }
+
+    // Call notes belong to the order even after the courier changes its stage.
+    // Their lookup is independent of WhatsApp, returns and payment summaries.
+    try {
+      const { latestDeliveryCalls } = require('../services/deliveryCallService.js');
+      const calls = await latestDeliveryCalls(ids);
+      for (const call of calls) out.set(call.order_id, { ...(out.get(call.order_id) || {}), latest_delivery_call: call });
+    } catch (error) {
+      logger.warn('Could not load latest delivery calls: ' + error.message);
     }
     return out;
   }
@@ -1278,7 +1285,7 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
         db.query(`SELECT * FROM order_audit_logs WHERE order_id = ? ORDER BY id ASC LIMIT 200`, { replacements: [order.id], type: db.QueryTypes.SELECT }).catch(() => []),
         deliveryCallHistory(order.id).catch((error) => {
           logger.warn('Could not load delivery calls: ' + error.message);
-          return [];
+          return null;
         }),
       ]);
       res.json({
@@ -1293,7 +1300,8 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
         returns,
         ndr: ndrCases,
         audit,
-        delivery_calls: deliveryCalls,
+        delivery_calls: deliveryCalls ?? [],
+        delivery_calls_unavailable: deliveryCalls === null,
       });
     } catch (error) {
       logger.error('getOrderDesk error:', error);

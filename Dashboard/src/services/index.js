@@ -5,7 +5,7 @@ import { rateLimiter } from '../utils/rateLimiter';
 import { retryHandler } from '../utils/retryHandler';
 import { dataCache } from '../utils/dataCache';
 import { monitoring } from '../utils/monitoring';
-import { getAuthToken, clearAuthToken } from '../utils/authToken';
+import { getAuthToken } from '../utils/authToken';
 
 // Drop every cached list response for an endpoint (all param combinations), so
 // the next list fetch after a create/update/delete hits the API.
@@ -162,7 +162,6 @@ adminApi.interceptors.request.use(
     config.timeout = timeout;
 
     const token = getAuthToken();
-    config.authTokenAtRequest = token;
     if (token) config.headers.Authorization = `Bearer ${token}`;
     if (config.data instanceof FormData) config.headers["Content-Type"] = "multipart/form-data";
     return config;
@@ -208,21 +207,6 @@ adminApi.interceptors.response.use(
       error.message = userMessage;
       return Promise.reject(error);
     }
-    if (error.response?.status === 401
-        && /^\/api\/users\/me(?:\?|$)/.test(error.config?.url || '')
-        && error.config?.authTokenAtRequest
-        && getAuthToken() === error.config.authTokenAtRequest) {
-      clearAuthToken();
-      // Only bounce to the admin login when the user is actually inside the
-      // admin dashboard. A stale/expired admin token must NOT redirect public
-      // storefront visitors (e.g. the home page) to /auth/adminlogin — just
-      // drop the token and let the public page render normally.
-      if (typeof window !== "undefined"
-          && window.location.pathname.startsWith("/dashboard")) {
-        window.location.href = "/login";
-      }
-    }
-
     // Track errors for circuit breaker pattern
     if (error.response?.status >= 500) {
       const endpoint = error.config?.url || 'unknown';
@@ -607,6 +591,7 @@ export const orderService = {
   recordDeliveryCall: async (id, reason, requestId) => {
     try {
       const { data } = await adminApi.post(`/api/orders/${id}/delivery-calls`, { reason, request_id: requestId });
+      if (!data?.success || !data.call?.reason) throw new Error('The saved reason could not be verified. Try again.');
       invalidateCache('/api/orders');
       return data.call;
     } catch (error) {
@@ -1245,26 +1230,12 @@ export const authService = {
 
 // User Services
 export const userService = {
-  getCurrentUser: async (signal = null) => {
-    return makeRateLimitedCall('/api/users/me', async () => {
-      try {
-        const config = {};
-        if (signal) config.signal = signal;
-        const response = await adminApi.get("/api/users/me", config);
-
-        // The API returns user data directly, not nested under a user property
-        if (!response.data) {
-          return null;
-        }
-
-        const user = validateItemResponse(response.data) || {};
-        return user.id ? user : null;
-      } catch (error) {
-        if (error.name === 'CanceledError') return null;
-        throw new Error(getErrorMessage(error.response?.data || error.message));
-      }
-    }, 'current_user');
-  },
+  getCurrentUser: async () => makeRateLimitedCall('/api/users/me', async () => {
+    const { data } = await adminApi.get("/api/users/me");
+    const user = validateItemResponse(data);
+    if (!user?.id) throw new Error('The session response could not be verified.');
+    return user;
+  }),
 
   getProfile: async () => {
     try {

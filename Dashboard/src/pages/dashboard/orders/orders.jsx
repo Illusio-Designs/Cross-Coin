@@ -573,6 +573,7 @@ const Orders = ({ initialTab } = {}) => {
             setSelectedOrder(updateCall);
             setDeliveryCall(null);
             showSuccess('updated', 'Delivery call logged.');
+            fetchOrders(currentPage, { silent: true });
         } catch (error) {
             setDeliveryCall((current) => ({ ...current, error: error.message || 'Could not save the delivery call.' }));
         } finally {
@@ -1281,13 +1282,20 @@ const Orders = ({ initialTab } = {}) => {
             header: 'Needs attention',
             cell: (row) => {
                 const { issue } = rowState(row);
-                const call = statusFilter === 'out_for_delivery' ? row.latest_delivery_call : null;
+                const call = row.latest_delivery_call;
                 if (!issue && !call) return <span style={muted}>—</span>;
                 return (
                     <div style={{ display: 'grid', gap: 3, justifyItems: 'start', maxWidth: 210 }}>
                         {issue && <Pill tone={issue.tone}>{issue.tag}</Pill>}
                         {issue && issue.tag !== 'Not serviceable' && <span style={{ fontSize: '.78rem', lineHeight: 1.35 }}>{issue.text}</span>}
-                        {call && <span style={muted} title={call.reason}>Call logged · {shortWhen(call.created_at)}</span>}
+                        {call && (
+                            <div style={{ display: 'grid', gap: 3 }}>
+                                <span style={muted}>Last call · {shortWhen(call.created_at)}</span>
+                                <span style={{ fontSize: '.78rem', lineHeight: 1.35, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                                    {call.reason || 'No reason recorded'}
+                                </span>
+                            </div>
+                        )}
                     </div>
                 );
             },

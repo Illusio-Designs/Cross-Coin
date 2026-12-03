@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { userService, authService } from '../services';
 import { fbAdvancedMatching } from '../utils/fbAdvancedMatching';
 import { loginUser, registerUser, getCurrentUser as getPublicCurrentUser, logout as publicLogout } from '../services/publicApi';
-import { getAuthToken, setAuthToken, clearAuthToken } from '../utils/authToken';
+import { getAuthToken, setAuthToken, clearAuthToken, syncStoredAuthToken, isSessionRejected } from '../utils/authToken';
 import { 
   showLoginSuccessToast, 
   showLoginErrorToast, 
@@ -75,31 +75,27 @@ function AuthProvider({ children }) {
         setLoading(true);
         setAuthError(null);
         try {
-            if (token) {
-                try {
-                    const userData = await userService.getCurrentUser();
-                    if (current()) setUser(userData);
-                } catch {
-                    // Staff dashboard sessions belong to the admin API. Trying
-                    // the storefront API after an admin failure adds another
-                    // full timeout to every hard refresh.
-                    if (window.location.pathname.startsWith('/dashboard')) {
-                        if (authEpochRef.current === epoch) {
-                            if (getAuthToken() === token) setAuthError('Could not verify your session. Check your connection and retry.');
-                            else setUser(null);
-                        }
-                        return;
-                    }
-                    try {
-                        const userData = await getPublicCurrentUser();
-                        if (current()) setUser(userData);
-                    } catch {
-                        if (current()) { clearAuthToken(); setUser(null); }
-                    }
-                }
+            if (!token) {
+                setUser(null);
+                return;
             }
+
+            // The staff session is verified by its own API. A failed check
+            // keeps both the token and any already-loaded staff profile.
+            const staffPage = /^\/(?:dashboard|login)(?:\/|$)/.test(window.location.pathname);
+            const userData = await userService.getCurrentUser().catch((error) => {
+                if (staffPage) throw error;
+                return getPublicCurrentUser();
+            });
+            if (current()) setUser(userData);
         } catch (error) {
-            if (current()) setAuthError('Could not verify your session. Please retry.');
+            if (!current()) return;
+            if (isSessionRejected(error)) {
+                clearAuthToken();
+                setUser(null);
+            } else {
+                setAuthError('Could not verify your session. Check your connection and retry.');
+            }
         } finally {
             if (authEpochRef.current === epoch) setLoading(false);
         }
@@ -114,13 +110,12 @@ function AuthProvider({ children }) {
     // Re-check auth when token is set externally (e.g. after guest checkout auto-creates user)
     useEffect(() => {
         const handleStorage = (event) => {
-            if (event.key === 'token') {
-                if (event.newValue) setAuthToken(event.newValue);
-                else clearAuthToken();
-            }
-            const token = getAuthToken();
-            if (token && !user) checkAuth();
-            if (!token && user) { clearAuthToken(); setUser(null); }
+            // Guest checkout also dispatches a generic storage event in this tab.
+            if (event.key != null && event.key !== 'token') return;
+            if (event.storageArea && event.storageArea !== window.localStorage) return;
+            const previous = getAuthToken();
+            const token = syncStoredAuthToken();
+            if (token !== previous || (token && !user)) checkAuth();
         };
         window.addEventListener('storage', handleStorage);
         return () => window.removeEventListener('storage', handleStorage);

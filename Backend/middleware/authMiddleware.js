@@ -72,7 +72,7 @@ module.exports.authenticate = async (req, res, next) => {
         const user = await User.findByPk(decoded.id);
 
         if (!user || user.deleted_at) {
-            return res.status(401).json({ message: 'User not found' });
+            return res.status(401).json({ message: 'User not found', code: 'USER_NOT_FOUND' });
         }
 
         req.user = user;
@@ -82,10 +82,11 @@ module.exports.authenticate = async (req, res, next) => {
         if (error.name === 'TokenExpiredError') {
             return res.status(401).json({ message: 'Token expired', code: 'TOKEN_EXPIRED' });
         }
-        if (error.name !== 'JsonWebTokenError') {
-            console.error('Authentication error:', error);
+        if (['JsonWebTokenError', 'NotBeforeError'].includes(error.name)) {
+            return res.status(401).json({ message: 'Token is not valid', code: 'INVALID_TOKEN' });
         }
-        res.status(401).json({ message: 'Token is not valid', code: 'INVALID_TOKEN' });
+        console.error('Authentication service error:', error);
+        return res.status(503).json({ message: 'Could not verify your session. Try again.', code: 'SESSION_CHECK_UNAVAILABLE' });
     }
 };
 

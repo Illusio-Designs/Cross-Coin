@@ -60,3 +60,9 @@ test('loads call history and limits the order list to the latest call for each o
   expect(sequelize.query).toHaveBeenNthCalledWith(2, expect.stringContaining('MAX(id)'),
     expect.objectContaining({ replacements: { orderIds: [17], action: 'delivery_call_logged' } }));
 });
+
+
+test('a call cannot report success when its saved reason cannot be read back', async () => {
+  sequelize.query.mockResolvedValueOnce([]).mockResolvedValueOnce([{ ...call, reason: null }]);
+  await expect(recordDeliveryCall(details)).rejects.toThrow('Saved delivery call could not be read back.');
+});

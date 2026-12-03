@@ -29,3 +29,26 @@ export function clearAuthToken() {
   try { window.localStorage.removeItem('token'); } catch { /* storage blocked */ }
   try { window.sessionStorage.removeItem('token'); } catch { /* storage blocked */ }
 }
+
+// Apply changes made by another tab without writing the token back to it.
+export function syncStoredAuthToken() {
+  if (typeof window === 'undefined') return memoryToken;
+  try {
+    memoryToken = window.localStorage.getItem('token');
+  } catch {
+    return getAuthToken();
+  }
+  try {
+    if (memoryToken) window.sessionStorage.setItem('token', memoryToken);
+    else window.sessionStorage.removeItem('token');
+  } catch { /* storage blocked */ }
+  return memoryToken;
+}
+
+const definitiveSessionErrors = new Set(['TOKEN_EXPIRED', 'TOKEN_REVOKED', 'INVALID_TOKEN', 'USER_NOT_FOUND']);
+
+export function isSessionRejected(error) {
+  const response = error?.response;
+  return definitiveSessionErrors.has(response ? response.data?.code : error?.code)
+    && (!response || response.status === 401);
+}

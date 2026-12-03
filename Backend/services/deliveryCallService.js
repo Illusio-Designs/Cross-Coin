@@ -48,6 +48,7 @@ async function recordDeliveryCall({ orderId, actorId, role, reason, requestId })
 
     await auditLog(order.id, ACTION, actorId, role, { reason, request_id: requestId }, transaction);
     const [call] = await findCall();
+    if (!call?.reason) throw new Error('Saved delivery call could not be read back.');
     return { status: 'saved', call };
   });
 }

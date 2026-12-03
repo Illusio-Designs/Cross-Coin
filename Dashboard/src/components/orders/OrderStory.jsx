@@ -62,17 +62,19 @@ export default function OrderStory({ orderId, latestDeliveryCallId }) {
   );
 
   const { history = [], payments = [], returns = [], ndr = [], audit = [], delivery_calls: deliveryCalls = [] } = data;
+  const callsUnavailable = data.delivery_calls_unavailable;
   const receipt = audit.find((event) => event.action === "verify_rto_receipt");
 
   return (
     <div style={{ display: "grid", gap: 12 }}>
-      {deliveryCalls.length > 0 && (
+      {(deliveryCalls.length > 0 || callsUnavailable) && (
         <div style={box}>
           <div style={head}>Delivery calls</div>
+          {callsUnavailable && <div style={muted} role="status">Delivery call history is temporarily unavailable.</div>}
           <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
             {deliveryCalls.map((call) => (
               <li key={call.id}>
-                <div style={{ fontSize: ".85rem", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{call.reason}</div>
+                <div style={{ fontSize: ".85rem", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{call.reason || "No reason recorded"}</div>
                 <div style={muted}>
                   {call.staff_name || (call.staff_id ? `Staff #${call.staff_id}` : "Staff")} · {when(call.created_at)}
                 </div>
