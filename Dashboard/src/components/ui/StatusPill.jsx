@@ -1,4 +1,5 @@
 import clsx from '../Dashboard/primitives/_clsx';
+import { Chip } from '../base/badges/chip';
 
 /**
  * StatusPill — one colour language for every status in the admin.
@@ -40,9 +41,9 @@ export function statusTone(status) {
 export default function StatusPill({ tone = 'neutral', dot = false, size = 'md', className, children, ...rest }) {
   const t = TONES.includes(tone) ? tone : 'neutral';
   return (
-    <span className={clsx('ui-pill', `ui-pill--${t}`, size === 'sm' && 'ui-pill--sm', className)} {...rest}>
+    <Chip variant="caption" className={clsx('ui-pill', `ui-pill--${t}`, size === 'sm' && 'ui-pill--sm', className)} {...rest}>
       {dot && <span className="ui-pill__dot" aria-hidden="true" />}
       {children}
-    </span>
+    </Chip>
   );
 }

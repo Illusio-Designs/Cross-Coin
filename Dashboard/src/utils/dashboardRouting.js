@@ -51,6 +51,7 @@ export const getPageTitle = (view) => {
     'system-health': 'System health',
     'server-logs': 'Server logs',
     'audit-log': 'Audit Log',
+    'component-preview': 'Component Preview',
   };
   return titles[view] || 'Today';
 };

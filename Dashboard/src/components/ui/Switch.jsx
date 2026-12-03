@@ -1,4 +1,5 @@
 import React, { forwardRef } from 'react';
+import { SwitchTrack } from '../base/switch/switch';
 
 const Switch = forwardRef(({
   checked = false, onChange, disabled = false, size = 'md',
@@ -7,16 +8,14 @@ const Switch = forwardRef(({
   const handleChange = (e) => { if (!disabled && onChange) onChange(e.target.checked, e); };
 
   const containerCls = ['sw-container', disabled && 'sw-container-disabled', className].filter(Boolean).join(' ');
-  const trackCls = ['sw-track', `sw-${size}`, checked && 'sw-track-checked', disabled && 'sw-track-disabled'].filter(Boolean).join(' ');
+  const trackSize = size === 'sm' || size === 'lg' ? size : 'md';
 
   return (
     <label className={containerCls}>
       <div className="sw-wrapper">
         <input ref={ref} type="checkbox" checked={checked} onChange={handleChange}
           disabled={disabled} className="sw-input" name={name} {...props} />
-        <div className={trackCls}>
-          <div className="sw-thumb" />
-        </div>
+        <SwitchTrack size={trackSize} state={{ isSelected: checked, isDisabled: disabled, isFocusVisible: false }} />
       </div>
       {(label || description) && (
         <div className="sw-content">

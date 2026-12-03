@@ -1,4 +1,5 @@
 import React from 'react';
+import { Button as BoardButton } from '../base/buttons/button';
 
 /**
  * Button — the admin's buttons.
@@ -31,9 +32,10 @@ const Button = ({
   title = null,
   ...props
 }) => {
+  const style = VARIANTS[variant] || 'primary';
   const cls = [
     'btn',
-    `btn-${VARIANTS[variant] || 'primary'}`,
+    `btn-${style}`,
     `btn-${size}`,
     fullWidth && 'btn-full-width',
     loading && 'btn-loading',
@@ -44,7 +46,10 @@ const Button = ({
   const label = ariaLabel || (icon && !children ? (title || 'Button') : null);
 
   return (
-    <button
+    <BoardButton
+      variant={style === 'quiet' ? 'ghost' : style}
+      size={size === 'sm' ? 'small' : 'medium'}
+      wrapLabel={false}
       className={cls}
       disabled={disabled || loading}
       type={type}
@@ -58,7 +63,7 @@ const Button = ({
       {!loading && icon && iconPosition === 'left' && <span className="btn-icon" aria-hidden="true">{icon}</span>}
       {loading && loadingText ? loadingText : children}
       {!loading && icon && iconPosition === 'right' && <span className="btn-icon" aria-hidden="true">{icon}</span>}
-    </button>
+    </BoardButton>
   );
 };
 

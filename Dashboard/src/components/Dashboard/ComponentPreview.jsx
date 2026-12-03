@@ -1,0 +1,156 @@
+import { useState } from 'react';
+import dynamic from 'next/dynamic';
+import { ClipboardList } from 'lucide-react';
+import { RiBarChart2Line, RiCoinsLine, RiShoppingBag3Line, RiShoppingCart2Line } from '@remixicon/react';
+import { StatCards } from '../application/dashboard/stat-cards';
+import { Tab, TabList, TabPanel, Tabs } from '../base/tabs/tabs';
+import { Button as BoardButton } from '../base/buttons/button';
+import { Input as BoardInput } from '../base/input/input';
+import { AuthCard } from '../application/auth/auth-card';
+import ObzusLogo from '../common/ObzusLogo';
+import SalesFunnel from '../reports/SalesFunnel';
+import {
+  Button, DateRangePicker, EmptyState, FilterChips, Modal,
+  PageHeader, Pagination, Select, SkeletonRows, StatusPill, Switch, Table,
+} from '../ui';
+import { showInfoToast } from '../../utils/toast';
+
+const OrdersChart = dynamic(() => import('../application/dashboard/orders-chart-card').then((module) => module.OrdersChartCard));
+const RevenueChart = dynamic(() => import('../application/dashboard/revenue-chart-card').then((module) => module.RevenueChartCard));
+
+const KPIS = [
+  { icon: RiShoppingBag3Line, label: 'Orders', value: '432', delta: '+12%', deltaColor: 'lime', tone: 'blue' },
+  { icon: RiCoinsLine, label: 'Revenue', value: '₹2,58,340', delta: '+16%', deltaColor: 'lime', tone: 'emerald' },
+  { icon: RiBarChart2Line, label: 'Conversion rate', value: '3.4%', delta: '+0.4 pts', deltaColor: 'lime', tone: 'purple' },
+  { icon: RiShoppingCart2Line, label: 'Average order', value: '₹598', delta: '+4%', deltaColor: 'lime', tone: 'orange' },
+];
+const FUNNEL = [
+  { name: 'Visited the store', value: 12540 },
+  { name: 'Viewed a product', value: 8420 },
+  { name: 'Added to cart / Buy now', value: 3060 },
+  { name: 'Opened checkout', value: 1850 },
+  { name: 'Ordered', value: 432 },
+];
+const ORDERS = [
+  { id: 'DEMO-1042', brand: 'Morbix', amount: '₹499.00', status: 'Delivered', tone: 'done' },
+  { id: 'DEMO-1041', brand: 'Crosscoin', amount: '₹599.00', status: 'Booked', tone: 'progress' },
+  { id: 'DEMO-1040', brand: 'Soxbae', amount: '₹799.00', status: 'To confirm', tone: 'needs' },
+  { id: 'DEMO-1039', brand: 'Velmique', amount: '₹899.00', status: 'Booking failed', tone: 'problem' },
+];
+const BRANDS = ['All brands', ...ORDERS.map((order) => order.brand)].map((label) => ({ label, value: label }));
+const COLUMNS = [
+  { key: 'id', header: 'Order', accessor: 'id' },
+  { key: 'brand', header: 'Brand', accessor: 'brand' },
+  { key: 'amount', header: 'Amount', accessor: 'amount' },
+  { key: 'status', header: 'Status', accessor: (row) => <StatusPill tone={row.tone}>{row.status}</StatusPill> },
+];
+
+function PreviewOrderTable() {
+  const [scope, setScope] = useState('all');
+  const [brand, setBrand] = useState('All brands');
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState([]);
+  const [start, setStart] = useState('');
+  const [end, setEnd] = useState('');
+
+  const byBrand = ORDERS.filter((row) => brand === 'All brands' || row.brand === brand);
+  const needsAttention = (row) => row.tone === 'needs' || row.tone === 'problem';
+  const rows = scope === 'attention' ? byBrand.filter(needsAttention) : byBrand;
+  const totalPages = Math.max(1, Math.ceil(rows.length / 2));
+  const currentPage = Math.min(page, totalPages);
+  const pageRows = rows.slice((currentPage - 1) * 2, currentPage * 2);
+  function resetSelection() {
+    setPage(1);
+    setSelected([]);
+  }
+
+  return (
+    <section className="boardui-preview-card boardui-preview-stack">
+      <h2>Order table</h2>
+      <div className="boardui-preview-row">
+        <Select label="Brand" options={BRANDS} value={brand} onChange={(value) => { setBrand(value); resetSelection(); }} />
+        <DateRangePicker label="Sample date range" startDate={start} endDate={end} onStartChange={setStart} onEndChange={setEnd} />
+      </div>
+      <FilterChips ariaLabel="Order status" value={scope} onChange={(value) => { setScope(value); resetSelection(); }}
+        items={[
+          { value: 'all', label: 'All', count: byBrand.length },
+          { value: 'attention', label: 'Needs attention', count: byBrand.filter(needsAttention).length },
+        ]}
+      />
+      <Table columns={COLUMNS} data={pageRows} cardOnMobile selectable selectedRows={selected} onSelectionChange={setSelected} emptyMessage="No orders with these filters." />
+      <Pagination currentPage={currentPage} totalPages={totalPages} onPageChange={(value) => { setPage(value); setSelected([]); }} />
+    </section>
+  );
+}
+
+export default function ComponentPreview() {
+  const [modal, setModal] = useState(false);
+  const [alerts, setAlerts] = useState(true);
+  const closeModal = () => setModal(false);
+
+  return (
+    <div className="boardui-preview">
+      <PageHeader title="Component Preview" description="Sample data for reviewing the dashboard in light or dark mode." />
+      <Tabs className="boardui-preview-stack">
+        <div className="boardui-preview-tabs">
+          <TabList aria-label="Component examples">
+            <Tab id="analytics">Sales &amp; charts</Tab>
+            <Tab id="orders">Orders &amp; filters</Tab>
+            <Tab id="controls">Forms &amp; feedback</Tab>
+            <Tab id="signin">Sign-in</Tab>
+          </TabList>
+        </div>
+        <TabPanel id="analytics" className="boardui-preview-stack">
+          <StatCards variant="footer" stats={KPIS} />
+          <div className="boardui-preview-grid">
+            <section className="boardui-preview-card">
+              <h2>Sales funnel</h2>
+              <SalesFunnel stages={FUNNEL} />
+            </section>
+            <OrdersChart title="Orders by month" />
+          </div>
+          <RevenueChart title="Revenue by month" />
+        </TabPanel>
+        <TabPanel id="orders"><PreviewOrderTable /></TabPanel>
+        <TabPanel id="controls" className="boardui-preview-grid">
+          <section className="boardui-preview-card boardui-preview-stack">
+            <h2>Form controls</h2>
+            <BoardInput label="Label" placeholder="Enter a label" hint="Example field" />
+            <Switch label="Order notifications" checked={alerts} onChange={setAlerts} />
+            <div className="boardui-preview-row">
+              <BoardButton onClick={() => showInfoToast('Preview notification')}>Show notification</BoardButton>
+              <BoardButton variant="secondary" onClick={() => setModal(true)}>Open dialog</BoardButton>
+              <BoardButton variant="danger" disabled>Delete</BoardButton>
+            </div>
+          </section>
+          <section className="boardui-preview-card boardui-preview-stack">
+            <h2>Loading &amp; empty states</h2>
+            <SkeletonRows rows={2} />
+            <EmptyState icon={<ClipboardList size={20} />} title="No orders to review" description="New orders will appear here." compact />
+          </section>
+        </TabPanel>
+        <TabPanel id="signin">
+          <AuthCard
+            logo={<ObzusLogo className="boardui-signin-logo" height={26} />}
+            title="Sign-in preview"
+            description="This sample form uses no account service."
+            headingLevel={2}
+            providers={[]}
+            hideRemember
+            hideSwitch
+            forgotPassword={<Button variant="quiet" size="sm" onClick={() => showInfoToast('Password reset preview')}>Forgot password?</Button>}
+            onSubmit={() => showInfoToast('Sign-in preview submitted')}
+          />
+        </TabPanel>
+      </Tabs>
+      <Modal
+        title="Review sample order"
+        isOpen={modal}
+        onClose={closeModal}
+        footer={<Button onClick={closeModal}>Done</Button>}
+      >
+        <p>DEMO-1042 · Morbix · ₹499.00</p>
+      </Modal>
+    </div>
+  );
+}

@@ -63,18 +63,15 @@ export default function Document({ tracking }) {
   return (
     <Html lang="en">
       <Head>
-        {/* Pre-paint theme: the admin dashboard applies data-theme via JS after
-            mount, which flashed white→dark on reload. Set it here before first
-            paint (dashboard routes only — public pages stay light), reading the
-            same 'obzus-theme' key and India time schedule as the shell. */}
+        {/* Set the admin theme before paint using the same preference as the shell. */}
         <script
           dangerouslySetInnerHTML={{
             __html:
-              "(function(){try{var p=location.pathname;if(p!=='/dashboard'&&p.indexOf('/dashboard/')!==0)return;" +
-              "var s=localStorage.getItem('obzus-theme')||'auto';" +
+              "(function(){var p=location.pathname.replace(/\\/$/,'');if(p!=='/dashboard'&&p.indexOf('/dashboard/')!==0&&p!=='/login'&&p!=='/auth/forgot-password')return;" +
+              "var s;try{s=localStorage.getItem('obzus-theme');}catch(x){}" +
               "var h=new Date(Date.now()+19800000).getUTCHours();" +
               "var e=s==='light'||s==='dark'?s:h>=18||h<6?'dark':'light';" +
-              "document.documentElement.setAttribute('data-theme',e);}catch(x){}})();",
+              "document.documentElement.setAttribute('data-boardui-admin','');document.documentElement.setAttribute('data-theme',e);})();",
           }}
         />
         {/* Deploy resilience (no Vercel Pro / Skew Protection): if a Next.js CSS

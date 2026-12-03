@@ -1,0 +1,231 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme) theme(static);
+@import "./theme.css";
+@import "./typography.css";
+
+@source "../../components/application";
+@source "../../components/base";
+@source "../../components/foundations";
+@source "../../components/Dashboard/ComponentPreview.jsx";
+@source "../../pages/login.jsx";
+
+/* Keep Tailwind's utility selectors out of the public site and above the legacy admin reset. */
+@scope (:is(.boardui-signin, .boardui-preview, [data-boardui-component])) {
+  @tailwind utilities source(none);
+}
+
+@custom-variant dark (&:where(html[data-boardui-admin][data-theme="dark"], html[data-boardui-admin][data-theme="dark"] *));
+
+html[data-boardui-admin] {
+  --font-inter: "Inter Variable";
+  --font-mono-source: ui-monospace;
+  --ds-font-sans: var(--font-sans);
+  --ds-color-bg: var(--color-background-full);
+  --ds-color-surface: var(--color-background-primary-default);
+  --ds-color-surface-soft: var(--color-background-secondary-default);
+  --ds-color-border: var(--color-border-button-default);
+  --ds-color-border-soft: var(--color-separator-border-strong);
+  --ds-color-text: var(--color-text-primary);
+  --ds-color-text-muted: var(--color-text-secondary);
+  --ds-color-text-faint: var(--color-text-secondary);
+  --ds-color-brand-soft: var(--color-button-ghost-background);
+  --ds-radius-sm: var(--radius-sm);
+  --ds-radius-md: var(--radius-lg);
+  --ds-radius-lg: var(--radius-xl);
+  --ds-radius-xl: var(--radius-2xl);
+  --ds-control-radius: var(--radius-2lg);
+}
+
+html[data-boardui-admin][data-theme="dark"] {
+  --color-text-secondary: var(--color-neutral-400);
+}
+
+html[data-boardui-admin] body,
+html[data-boardui-admin] :is(.dashboard-content, .dh, .sb-link, .btn, .input-field, .input-label, .sel-trigger, .ui-chip) {
+  font-family: var(--ds-font-sans);
+}
+
+html[data-boardui-admin] .sb {
+  background: var(--color-background-secondary-default);
+}
+
+html[data-boardui-admin] .sb-link.is-active {
+  background: var(--gradient-button-primary-default);
+  color: white;
+  box-shadow: var(--shadow-nav-selected);
+}
+
+html[data-boardui-admin] .sb-sublink.is-active {
+  background: var(--color-button-ghost-background);
+  color: var(--color-button-ghost-foreground);
+  box-shadow: none;
+}
+
+html[data-boardui-admin] :is(.btn-primary:not(.btn-loading), .ds-btn--primary) {
+  background: var(--gradient-button-primary-default);
+  color: white;
+}
+
+html[data-boardui-admin] :is(.btn-primary:not(.btn-loading), .ds-btn--primary):hover:not(:disabled) {
+  background: var(--gradient-button-primary-active);
+}
+
+html[data-boardui-admin] :is(.btn, .sb-link, .sel-toggle, .sw-input):focus-visible {
+  outline-color: var(--color-border-focus-ring);
+}
+
+html[data-boardui-admin] .btn-loading { background-image: none; }
+
+html[data-boardui-admin] :is(.input-field:not([type="file"]), .sel-trigger) {
+  border-radius: var(--ds-control-radius);
+}
+
+html[data-boardui-admin] .input-field:not(.input-error):focus,
+html[data-boardui-admin] .sel-trigger-open:not(.sel-trigger-error) {
+  border-color: var(--color-border-focus-ring);
+  box-shadow: 0 0 0 3px var(--color-button-ghost-background);
+}
+
+html[data-boardui-admin] .ui-pill { border-radius: var(--radius-md); }
+html[data-boardui-admin] .ui-pill--done { --ui-pill-bg: var(--color-status-lime-background); --ui-pill-fg: var(--color-status-lime-text); }
+html[data-boardui-admin] .ui-pill--progress { --ui-pill-bg: var(--color-status-blue-background); --ui-pill-fg: var(--color-status-blue-text); }
+html[data-boardui-admin] .ui-pill--needs { --ui-pill-bg: var(--color-status-yellow-background); --ui-pill-fg: var(--color-status-yellow-text); }
+html[data-boardui-admin] .ui-pill--problem { --ui-pill-bg: var(--color-status-rose-background); --ui-pill-fg: var(--color-status-rose-text); }
+html[data-boardui-admin] .ui-pill--marketing { --ui-pill-bg: var(--color-status-purple-background); --ui-pill-fg: var(--color-status-purple-text); }
+html[data-boardui-admin] .ui-pill--neutral { --ui-pill-bg: var(--color-background-tertiary-default); --ui-pill-fg: var(--color-text-secondary); }
+
+html[data-boardui-admin] .ds-stat { border-radius: var(--radius-2xl); }
+
+:where(.boardui-signin, .boardui-preview) :is(h1, h2, h3, p) {
+  margin: 0;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
+:where(.boardui-signin, .boardui-preview) :is(button, input) {
+  border: 0 solid transparent;
+  font-family: inherit;
+}
+
+.boardui-signin {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  background: var(--ds-color-surface-soft);
+  padding: clamp(16px, 6vw, 72px);
+}
+
+.boardui-signin > div {
+  width: min(100%, 400px);
+}
+
+.boardui-signin-logo {
+  color: var(--ds-color-text);
+}
+
+.boardui-signin-alert {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ds-color-danger-bd);
+  border-radius: var(--ds-radius-md);
+  color: var(--ds-color-danger-text);
+  background: var(--ds-color-danger-bg);
+}
+
+.boardui-reset-card {
+  background: var(--ds-color-surface);
+  border: 1px solid var(--ds-color-border);
+  border-radius: var(--radius-3xl);
+  padding: clamp(24px, 6vw, 32px);
+}
+
+.boardui-reset-card h1 { margin: 16px 0 4px; font-size: 22px; font-weight: 500; }
+.boardui-reset-card > p { margin: 0; font-size: 14px; color: var(--ds-color-text-muted); }
+.boardui-reset-card form { display: grid; gap: 16px; margin: 24px 0 16px; }
+.boardui-reset-card > a { display: inline-block; margin-top: 12px; }
+
+.boardui-preview {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+
+.boardui-preview .ds-pageheader { margin-bottom: 0; }
+.boardui-preview-tabs { max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+.boardui-preview-tabs [role="tab"] { flex: none; white-space: nowrap; }
+
+.boardui-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.boardui-preview-stack {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.boardui-preview-card {
+  padding: 16px;
+  border-radius: var(--ds-radius-lg);
+  border: 1px solid var(--ds-color-border);
+  background: var(--ds-color-surface);
+  min-width: 0;
+}
+
+.boardui-preview-card h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.boardui-preview-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.boardui-funnel {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 12px;
+}
+
+.boardui-funnel-label { display: flex; align-items: baseline; gap: 8px; }
+.boardui-funnel-label strong { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.boardui-funnel-share { color: var(--ds-color-text-muted); min-width: 5ch; text-align: end; font-variant-numeric: tabular-nums; }
+.boardui-funnel-track {
+  height: 7px;
+  margin-top: 5px;
+  background: var(--color-chart-track);
+  border-radius: 99px;
+  overflow: hidden;
+}
+.boardui-funnel-track > span { display: block; height: 100%; border-radius: inherit; background: var(--color-chart-6-active); }
+
+@media (max-width: 840px) {
+  .boardui-preview-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.boardui-auth-password { position: relative; }
+.boardui-auth-password input { padding-inline-end: 52px; }
+.boardui-auth-password button {
+  position: absolute;
+  inset-inline-end: 6px;
+  bottom: 4px;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ds-color-text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.boardui-auth-link { color: var(--color-button-ghost-foreground); font-size: 13px; font-weight: 500; }
+.boardui-auth-link:hover { text-decoration: underline; }

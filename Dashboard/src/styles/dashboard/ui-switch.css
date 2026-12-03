@@ -6,56 +6,15 @@
   gap: 10px;
   cursor: pointer;
   user-select: none;
-  font-family: 'DM Sans', sans-serif;
+  font-family: var(--ds-font-sans);
 }
 .sw-container-disabled { cursor: not-allowed; opacity: 0.5; }
 
-.sw-wrapper { position: relative; flex-shrink: 0; }
+.sw-wrapper { position: relative; display: inline-flex; flex-shrink: 0; }
 .sw-input { position: absolute; opacity: 0; width: 0; height: 0; }
-
-.sw-track {
-  position: relative;
-  display: inline-block;
-  background: var(--ds-color-border);
-  border-radius: 20px;
-  transition: background 0.2s;
-  cursor: pointer;
-}
-.sw-sm { width: 32px; height: 18px; }
-.sw-md { width: 44px; height: 24px; }
-.sw-lg { width: 56px; height: 30px; }
-
-.sw-track-checked { background: var(--ds-color-brand); }
-.sw-track-checked .sw-thumb { background: var(--ds-color-bg); }
-.sw-track-disabled { cursor: not-allowed; background: var(--ds-color-border-soft); }
-.sw-track-disabled.sw-track-checked { background: var(--ds-color-text-faint); }
-
-.sw-thumb {
-  position: absolute;
-  top: 2px; left: 2px;
-  background: var(--ds-color-surface);
-  border-radius: 50%;
-  transition: transform 0.2s;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.2);
-}
-.sw-sm .sw-thumb { width: 14px; height: 14px; }
-.sw-md .sw-thumb { width: 20px; height: 20px; }
-.sw-lg .sw-thumb { width: 26px; height: 26px; }
-
-.sw-sm.sw-track-checked .sw-thumb { transform: translateX(14px); }
-.sw-md.sw-track-checked .sw-thumb { transform: translateX(20px); }
-.sw-lg.sw-track-checked .sw-thumb { transform: translateX(26px); }
 
 .sw-content { display: flex; flex-direction: column; gap: 2px; }
 .sw-label { font-size: 13px; font-weight: 600; color: var(--ds-color-text); line-height: 1.4; }
 .sw-description { font-size: 12px; color: var(--ds-color-text-muted); line-height: 1.4; }
 
-.sw-container:hover:not(.sw-container-disabled) .sw-track { background: var(--ds-color-text-faint); }
-.sw-container:hover:not(.sw-container-disabled) .sw-track-checked { background: var(--ds-color-brand-strong); }
-
-.sw-input:focus + .sw-track { box-shadow: 0 0 0 3px var(--ds-color-border); }
-.sw-input:focus-visible + .sw-track { outline: 2px solid var(--ds-color-text); outline-offset: 2px; }
-
-@media (prefers-reduced-motion: reduce) {
-  .sw-track, .sw-thumb { transition: none; }
-}
+.sw-input:focus-visible + span { outline: 2px solid var(--color-border-focus-ring, currentColor); outline-offset: 2px; }

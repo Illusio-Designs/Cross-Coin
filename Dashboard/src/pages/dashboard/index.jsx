@@ -4,6 +4,7 @@ import DashboardHeader from '../../components/Dashboard/DashboardHeader';
 import { useState, useEffect, Fragment } from "react";
 import dynamic from "next/dynamic";
 import { useAuth } from "../../context/AuthContext";
+import { useAdminTheme } from "../../context/AdminThemeContext";
 import { SkeletonPage } from "../../components/ui/Skeleton";
 import { handleViewChange, getViewFromPath } from "../../utils/dashboardRouting";
 
@@ -34,6 +35,7 @@ const ReportHub = page(() => import("./reports/ReportHub"));
 const SystemHealth = page(() => import("./system/systemHealth"));
 const ServerLogs = page(() => import("./system/serverLogs"));
 const AuditLog = page(() => import("./system/auditLog"));
+const ComponentPreview = page(() => import("../../components/Dashboard/ComponentPreview"));
 
 const LEGACY_REPORT_VIEWS = {
   reports: { group: 'sales', tab: 'overview' },
@@ -98,48 +100,7 @@ export default function Dashboard() {
   // Desktop only: full menu or icon rail, remembered in localStorage. Phones
   // always get the full menu as a drawer.
   const [isCollapsed, setIsCollapsed] = useState(false);
-  const [themeMode, setThemeMode] = useState('auto'); // 'auto' | 'light' | 'dark'
-  const [theme, setTheme] = useState('light');        // effective theme (drives the icon)
-
-  // In 'auto' mode the theme follows the clock in IST (UTC+5:30): dark at
-  // night (18:00–06:00), light during the day. Manual light/dark overrides it.
-  const istTheme = () => {
-    const istHour = new Date(Date.now() + 5.5 * 3600000).getUTCHours();
-    return (istHour >= 18 || istHour < 6) ? 'dark' : 'light';
-  };
-  const applyMode = (mode) => {
-    const eff = mode === 'auto' ? istTheme() : mode;
-    setTheme(eff);
-    document.documentElement.setAttribute('data-theme', eff);
-  };
-
-  // Theme is scoped to the dashboard only — we set data-theme on <html> while
-  // the dashboard is mounted and remove it on unmount so the storefront (which
-  // doesn't read the dark tokens) is never affected.
-  useEffect(() => {
-    const preference = localStorage.getItem('obzus-theme');
-    const saved = preference === 'light' || preference === 'dark' ? preference : 'auto';
-    setThemeMode(saved);
-    applyMode(saved);
-    return () => { document.documentElement.removeAttribute('data-theme'); };
-  }, []);
-
-  // While auto, re-evaluate every minute so the theme flips at the IST
-  // day/night boundary without a page reload.
-  useEffect(() => {
-    if (themeMode !== 'auto') return;
-    const id = setInterval(() => applyMode('auto'), 60 * 1000);
-    return () => clearInterval(id);
-  }, [themeMode]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const handleToggleTheme = () => {
-    setThemeMode(prev => {
-      const next = prev === 'auto' ? 'light' : prev === 'light' ? 'dark' : 'auto';
-      try { localStorage.setItem('obzus-theme', next); } catch {}
-      applyMode(next);
-      return next;
-    });
-  };
+  const { theme, themeMode, toggleTheme: handleToggleTheme } = useAdminTheme();
 
   useEffect(() => {
     try { setIsCollapsed(localStorage.getItem('sidebarCollapsed') === 'true'); } catch { /* storage blocked */ }
@@ -232,6 +193,7 @@ export default function Dashboard() {
       case 'system-health':   return <SystemHealth />;
       case 'server-logs':     return <ServerLogs />;
       case 'audit-log':       return <AuditLog />;
+      case 'component-preview': return <ComponentPreview />;
       default:                return <CardGrid />;
     }
   };

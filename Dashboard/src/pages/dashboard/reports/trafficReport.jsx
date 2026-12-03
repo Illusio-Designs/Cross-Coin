@@ -5,6 +5,7 @@ import { DateRangePicker, ErrorState, FilterChips, Select, SkeletonKpis, Button 
 import { PageHeader } from '../../../components/Dashboard/primitives';
 import { istDate, useReportState } from '../../../lib/reportFilters';
 import { ChartCard, Donut, Empty, HBars, KpiTile, VBars } from '../../../components/reports/TrafficCharts';
+import SalesFunnel from '../../../components/reports/SalesFunnel';
 import styles from './adsReport.module.css';
 
 const CHANNELS = [
@@ -163,7 +164,7 @@ export default function TrafficReport() {
                 {sources.length ? <Donut data={sources} sub="visits" /> : <Empty>No traffic sources in this period.</Empty>}
               </ChartCard>
               <ChartCard span={6} title="Conversion funnel" hint="Tracked visits that reached each step">
-                {report.funnel.visits ? <HBars data={funnel} max={report.funnel.visits} /> : <Empty>No tracked visits in this period.</Empty>}
+                <SalesFunnel stages={funnel} />
               </ChartCard>
               <ChartCard span={6} title={channel === 'organic' ? 'Tagged campaigns' : 'Campaign visits'} hint="Visits by campaign tag">
                 {campaigns.length ? <HBars data={campaigns} /> : <Empty>No campaign tags in this period.</Empty>}

@@ -6,6 +6,7 @@ import PwaUpdates from "../components/Dashboard/PwaUpdates";
 import AdminToaster from "../components/common/AdminToaster";
 import "goey-toast/styles.css";
 import { AuthProvider } from "../context/AuthContext";
+import { AdminThemeProvider } from "../context/AdminThemeContext";
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/router";
 import { monitoring } from '../utils/monitoring';
@@ -37,6 +38,8 @@ import "../styles/dashboard/ui-badge.css";
 import "../styles/dashboard/ui-select.css";
 import "../styles/dashboard/ui-switch.css";
 import "../styles/dashboard/dateRangePicker.css";
+import "@fontsource-variable/inter";
+import "../styles/boardui/admin.css";
 // Heavy admin-page CSS is bundled into /public/dashboard.css and loaded via a
 // <link> on /dashboard routes only (see AppContent).
 
@@ -80,6 +83,9 @@ function AppContent({ Component, pageProps, progressRef }) {
 }
 
 function AppWrapper({ Component, pageProps, progressRef }) {
+  const { pathname } = useRouter();
+  const adminTheme = pathname === '/dashboard' || pathname.startsWith('/dashboard/') ||
+    pathname === '/login' || pathname === '/auth/forgot-password';
   return (
     <QueryClientProvider client={queryClient}>
       {/* No storefront Cart/Wishlist providers here — this app is the public
@@ -87,11 +93,9 @@ function AppWrapper({ Component, pageProps, progressRef }) {
           /api/wishlist on the public pages, which 401'd and wiped the admin
           token (forcing a re-login when returning to /dashboard). */}
       <AuthProvider>
-        <AppContent
-          Component={Component}
-          pageProps={pageProps}
-          progressRef={progressRef}
-        />
+        <AdminThemeProvider active={adminTheme}>
+          <AppContent Component={Component} pageProps={pageProps} progressRef={progressRef} />
+        </AdminThemeProvider>
       </AuthProvider>
     </QueryClientProvider>
   );
