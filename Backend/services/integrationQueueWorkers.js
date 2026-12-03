@@ -59,6 +59,11 @@ function registerWorkers() {
     const attempts = job.opts?.attempts || 1;
     const isLastAttempt = (job.attemptsMade || 0) >= (attempts - 1);
     let recoveryError = recovery?.reviewedError;
+    const unchangedBooking = {
+      id: orderId, shipping_waybill: null, status: fullOrder.status,
+      shipping_sync_error: fullOrder.shipping_sync_error ?? null,
+      shipping_sync_status: fullOrder.shipping_sync_status,
+    };
     const markFailed = (reason, park = false) => {
       const values = {
         shipping_sync_status: 'failed',
@@ -71,7 +76,7 @@ function registerWorkers() {
       }, {
         where: { id: orderId, shipping_waybill: null, shipping_sync_error: recoveryError },
       });
-      return fullOrder.update(values).catch(() => {});
+      return Order.update(values, { where: unchangedBooking }).catch(() => {});
     };
 
     if (recovery && (auto || fullOrder.tracking_number || fullOrder.shipping_sync_status !== 'failed' ||
@@ -83,6 +88,8 @@ function registerWorkers() {
     if (!recovery && isUnconfirmedIThinkBooking(fullOrder.shipping_sync_error)) {
       const error = fullOrder.shipping_sync_error;
       if (!isActiveIThinkRecovery(error)) {
+        const checked = await orderShippingController.checkExistingIThinkBooking(fullOrder);
+        if (checked.success) return checked;
         await Order.update({
           shipping_sync_status: 'failed', shipping_sync_attempts: 999, pickup_hold_until: null,
         }, { where: { id: orderId, shipping_waybill: null, shipping_sync_error: error } });
@@ -108,11 +115,11 @@ function registerWorkers() {
           }
           let nextAllowed = null;
           try { nextAllowed = await pickupSvc.getNextPickupDate(); } catch (_) {}
-          await fullOrder.update({
+          await Order.update({
             shipping_sync_status: 'pending',
             pickup_hold_until: holdUntil,
             ...(nextAllowed ? { scheduled_pickup_date: nextAllowed } : {}),
-          }).catch(() => {});
+          }, { where: unchangedBooking }).catch(() => {});
           logger.info(`[queue] shipping:sync-order held — ${fullOrder.order_number}: pickup ${holdUntil} is a no-pickup day; will book after then.`);
           return { success: false, held: true, holdUntil };
         }

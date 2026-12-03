@@ -717,6 +717,14 @@ export const orderService = {
     }
   },
 
+  checkIThinkBooking: async (orderId) => {
+    try {
+      return (await adminApi.post(`/api/orders/${orderId}/shipping/check-booking`, {}, { timeout: 35000 })).data;
+    } catch (error) {
+      throw error.response?.data || error;
+    }
+  },
+
   recoverIThinkBooking: async (orderId, reviewedError) => {
     try {
       return (await adminApi.post(`/api/orders/${orderId}/shipping/recover`, {
@@ -800,9 +808,9 @@ export const orderService = {
 
   // Refund a prepaid order to its original payment (full by default). Also retries a
   // refund stuck at refund_pending.
-  refundOrder: async (orderId, reason, amount) => {
+  refundOrder: async (orderId, reason, amount, expectedRemaining) => {
     try {
-      const response = await adminApi.put(`/api/orders/${orderId}/refund`, { reason, amount });
+      const response = await adminApi.put(`/api/orders/${orderId}/refund`, { reason, amount, expected_remaining: expectedRemaining });
       return response.data;
     } catch (error) {
       throw error.response?.data || error.message;
@@ -1185,17 +1193,6 @@ export const paymentService = {
       return (await adminApi.get(`/api/payments/admin/razorpay/${encodeURIComponent(paymentRef)}`, { params: { date }, timeout: 60000 })).data;
     } catch (error) { throw payErr(error); }
   },
-  recoverRazorpayPayment: async (paymentRef, shiprocket, signal) => {
-    try {
-      return (await adminApi.post(`/api/payments/admin/razorpay/${encodeURIComponent(paymentRef)}/recover`,
-        shiprocket ? {
-          source: 'shiprocket',
-          verify_only: shiprocket.verifyOnly === true,
-          ...(shiprocket.date ? { payment_date: shiprocket.date } : {}),
-          ...(shiprocket.ref ? { shiprocket_order_id: shiprocket.ref, brand_id: shiprocket.brandId } : {}),
-        } : {}, { signal, timeout: shiprocket ? 120000 : 45000 })).data;
-    } catch (error) { throw payErr(error); }
-  },
   // { period: 1|7|30, tab, q, brandId, page, limit } → { rows, total, pages, … }
   list: async (params = {}) => {
     try { return (await adminApi.get('/api/payments/admin/list', { params })).data; } catch (error) { throw payErr(error); }
@@ -1207,7 +1204,7 @@ export const paymentService = {
   mismatches: async ({ brandId, refresh } = {}) => {
     try { return (await adminApi.get('/api/payments/admin/mismatches', { params: { brandId: brandId || undefined, refresh: refresh ? 1 : undefined } })).data; } catch (error) { throw payErr(error); }
   },
-  // { orderId } = "Mark paid & confirm"; { paymentId, action: 'create' | 'refund' } = charged with no order.
+  // { paymentId, action: 'refund' } refunds a captured payment with no order.
   fixMismatch: async (body) => {
     try { return (await adminApi.post('/api/payments/admin/mismatches/fix', body)).data; } catch (error) { throw payErr(error); }
   },

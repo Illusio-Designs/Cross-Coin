@@ -21,12 +21,12 @@ const dropSession = (k) => { try { sessionStorage.removeItem(k); } catch { /* bl
      answers with our order number; any other status means the payment didn't
      complete. A checkout started from the cart empties the cart once the
      order is confirmed; a single Buy now leaves the cart alone. */
-export default function OrderConfirmationClient({ order, id, oid, ost }) {
-  const { clear, openCart } = useCart();
+export default function OrderConfirmationClient({ order, id, oid }) {
+  const { clear } = useCart();
   const [state, setState] = useState(() => {
     if (order) return { phase: 'loading' };
     if (!oid) return { phase: 'none' };
-    return ost === 'SUCCESS' ? { phase: 'loading' } : { phase: 'failed', ost };
+    return { phase: 'loading' };
   });
   const done = useRef(false);
 
@@ -40,7 +40,7 @@ export default function OrderConfirmationClient({ order, id, oid, ost }) {
       if (data) { try { fbPurchase(order, data); } catch (_) { /* optional tracking */ } }
       return;
     }
-    if (!oid || ost !== 'SUCCESS') return;
+    if (!oid) return;
 
     const fromCart = readSession(SR_SOURCE_KEY) === 'cart';
     let confirmed = false;
@@ -52,6 +52,7 @@ export default function OrderConfirmationClient({ order, id, oid, ost }) {
           setState({ phase: 'done', orderNumber: o.order_number });
           dropSession(SR_SOURCE_KEY);
           if (fromCart) clear();
+          if (o.conversion_ready === false) return;
           const contents = o.items || [];
           // The buyer's hashed email / phone (from our server): the browser
           // Purchase then matches as well as the server's, and so do their
@@ -73,19 +74,13 @@ export default function OrderConfirmationClient({ order, id, oid, ost }) {
       stopConfirmation();
       if (!confirmed) done.current = false;
     };
-  }, [order, oid, ost, clear]);
+  }, [order, oid, clear]);
 
   const { phase } = state;
   return (
     <div className="container" style={{ paddingTop: 34, paddingBottom: 50 }}>
       <div className="page-hero">
-        {phase === 'failed' ? (
-          <>
-            <span className="eyebrow">Payment not completed</span>
-            <h1>Your order isn&rsquo;t placed yet</h1>
-            <p>The checkout didn&rsquo;t go through{state.ost ? ` (${state.ost.toLowerCase()})` : ''}, so we couldn’t confirm the order. Check your payment status before trying again. You can try again whenever you&rsquo;re ready.</p>
-          </>
-        ) : phase === 'none' ? (
+        {phase === 'none' ? (
           <>
             <span className="eyebrow">Orders</span>
             <h1>No order to show</h1>
@@ -97,7 +92,7 @@ export default function OrderConfirmationClient({ order, id, oid, ost }) {
             <h1>{phase === 'loading' ? 'Confirming your order…' : phase === 'pending' ? 'Order confirmation pending' : 'Order placed!'}</h1>
             <p>
               {phase === 'done' ? <>Order <b>#{state.orderNumber}</b> is confirmed. We&rsquo;ll keep you posted as it ships.</> : null}
-              {phase === 'pending' ? <>We haven&rsquo;t confirmed this order in our system yet. Keep your checkout reference and contact support before paying again.</> : null}
+              {phase === 'pending' ? <>We&rsquo;re still checking your payment. If you were charged, please don&rsquo;t pay again. Keep this page open or revisit it to check for your order number.</> : null}
               {phase === 'loading' ? <>This takes a moment.</> : null}
             </p>
           </>
@@ -109,7 +104,9 @@ export default function OrderConfirmationClient({ order, id, oid, ost }) {
             <Icon name="Truck" size={16} /> Track your order
           </Link>
         ) : null}
-        {phase === 'failed' ? <button type="button" className="btn btn-primary" onClick={openCart}>Open my cart</button> : null}
+        {phase === 'pending' && oid && (
+          <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>Check order status</button>
+        )}
         <Link href={id ? `/account/orders/${id}` : '/account/orders'} className="btn btn-ghost">My orders</Link>
         <Link href="/products" className="btn btn-ghost">Continue shopping</Link>
       </div>

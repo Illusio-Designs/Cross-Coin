@@ -1,4 +1,4 @@
-import { runNativeOrder } from '../buyingFlow';
+import { runNativeOrder, waitForNativePayment } from '../buyingFlow';
 import { trackingIds } from '@/utils/pixel'
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'https://api.crosscoin.in'
@@ -102,7 +102,7 @@ export async function createGuestOrder(orderData) {
 // Track order by order number (public)
 export async function trackOrder(orderNumber) {
   const res = await fetch(`${API_URL}/api/orders/track/${encodeURIComponent(orderNumber)}`, {
-    headers: { 'X-Brand-Name': BRAND },
+    headers: headers(getToken()),
   })
   if (!res.ok) throw new Error('Order not found')
   return res.json()
@@ -161,15 +161,15 @@ export async function createRazorpayOrder({ amount, currency = 'INR', receipt, i
 }
 
 // Verify Razorpay payment
-export async function verifyPayment({ orderId, razorpayPaymentId, razorpayOrderId, razorpaySignature, reservation_id }) {
-  const res = await fetch(`${API_URL}/api/payments/razorpay/verify`, {
-    method: 'POST',
-    headers: headers(),
-    body: JSON.stringify({ orderId, razorpayPaymentId, razorpayOrderId, razorpaySignature, reservation_id }),
-  })
-  const data = await res.json()
-  if (!res.ok) throw new Error(data.message || 'Payment verification failed')
-  return data
+export function verifyPayment({ orderId, razorpayPaymentId, razorpayOrderId, razorpaySignature, reservation_id }) {
+  return waitForNativePayment(async () => {
+    const response = await fetch(`${API_URL}/api/payments/razorpay/verify`, {
+      method: 'POST',
+      headers: headers(),
+      body: JSON.stringify({ orderId, razorpayPaymentId, razorpayOrderId, razorpaySignature, reservation_id }),
+    });
+    return { status: response.status, data: await response.json().catch(() => ({})) };
+  });
 }
 
 // Get shipping fees

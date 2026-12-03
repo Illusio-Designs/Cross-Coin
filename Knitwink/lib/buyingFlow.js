@@ -19,10 +19,10 @@ export function confirmVerifiedOrder(brand, providerId, request) {
   if (confirmations.has(key)) return confirmations.get(key);
   const task = Promise.resolve().then(request).then((order) => {
     if (!order?.ok || !String(order.order_number || '').trim() || order.order_number === '—' ||
-        order.value == null || String(order.value).trim() === '' ||
+        (order.conversion_ready !== false && (order.value == null || String(order.value).trim() === '' ||
         !Number.isFinite(Number(order.value)) || Number(order.value) < 0 ||
         !Array.isArray(order.items) || !order.items.length ||
-        order.items.some((item) => item?.id == null || !Number.isSafeInteger(Number(item.quantity)) || Number(item.quantity) <= 0)) {
+        order.items.some((item) => item?.id == null || !Number.isSafeInteger(Number(item.quantity)) || Number(item.quantity) <= 0)))) {
       const error = new Error('Order confirmation is still pending');
       error.code = 'CHECKOUT_CONFIRMATION_PENDING';
       throw error;
@@ -34,7 +34,7 @@ export function confirmVerifiedOrder(brand, providerId, request) {
 }
 
 export function watchCheckoutConfirmation(check, { onConfirmed, onPending }) {
-  const delays = [500, 1500, 5000, 10000, 20000];
+  const delays = [500, 1500, 5000, 10000, 20000, 30000, 30000, 30000, 30000];
   let stopped = false;
   let showingPending = false;
   let timer;
@@ -59,6 +59,31 @@ export function watchCheckoutConfirmation(check, { onConfirmed, onPending }) {
     stopped = true;
     clearTimeout(timer);
   };
+}
+
+// Re-check the same signed payment. This never opens a new charge.
+export async function waitForNativePayment(request) {
+  const delays = [750, 2000, 5000];
+  let data;
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    let response;
+    try { response = await request(); } catch (_) { /* retry a lost response */ }
+    const status = response?.status;
+    data = response?.data;
+    if (data?.success && data.order) return data;
+    if (status && status !== 202 && status < 500) throw new Error(data?.message || 'Payment verification failed');
+    if (attempt < delays.length) await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+  }
+  throw new Error(data?.message || 'We are still checking this payment. If you were charged, please do not pay again.');
+}
+
+function orderTrackingPath(reference) {
+  const order = String(reference || '').trim();
+  return /^[a-zA-Z0-9_-]{1,100}$/.test(order) ? `/track-order?order=${encodeURIComponent(order)}` : null;
+}
+
+export function orderTrackingAfterLogin(search) {
+  return orderTrackingPath(new URLSearchParams(search).get('track_order'));
 }
 
 export function normalizeCheckoutLines(lines) {

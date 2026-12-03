@@ -1,4 +1,4 @@
-import { runNativeOrder } from '../buyingFlow';
+import { runNativeOrder, waitForNativePayment } from '../buyingFlow';
 import { confirmVerifiedOrder } from '../buyingFlow';
 /* Velmique orders / checkout / payments client.
    Same endpoints + payload shapes as Knitwink — brand=velmique. */
@@ -118,7 +118,7 @@ export async function cancelOrder(orderId, reason = '') {
 
 export async function trackOrder(orderNumber) {
   const res = await fetch(`${API_URL}/api/orders/track/${encodeURIComponent(orderNumber)}`, {
-    headers: { 'X-Brand-Name': BRAND },
+    headers: authHeaders(),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.message || 'Order not found');
@@ -162,15 +162,15 @@ export async function retryCheckout(reservationId) {
 
 /* ────── Razorpay verification ──────────────────────────────────────────── */
 
-export async function verifyPayment({ orderId, razorpayPaymentId, razorpayOrderId, razorpaySignature, reservation_id }) {
-  const res = await fetch(`${API_URL}/api/payments/razorpay/verify`, {
-    method: 'POST',
-    headers: publicHeaders(),
-    body: JSON.stringify({ orderId, razorpayPaymentId, razorpayOrderId, razorpaySignature, reservation_id }),
+export function verifyPayment({ orderId, razorpayPaymentId, razorpayOrderId, razorpaySignature, reservation_id }) {
+  return waitForNativePayment(async () => {
+    const response = await fetch(`${API_URL}/api/payments/razorpay/verify`, {
+      method: 'POST',
+      headers: publicHeaders(),
+      body: JSON.stringify({ orderId, razorpayPaymentId, razorpayOrderId, razorpaySignature, reservation_id }),
+    });
+    return { status: response.status, data: await response.json().catch(() => ({})) };
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.message || 'Payment verification failed');
-  return data;
 }
 
 /* ────── Shipping fees + serviceability ─────────────────────────────────── */

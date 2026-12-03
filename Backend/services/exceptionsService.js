@@ -593,6 +593,21 @@ async function ndrDetail(id) {
   };
 }
 
+async function gatewayRefundState(order, transaction) {
+  const [row] = await sequelize.query(
+    `SELECT
+        MAX(CASE WHEN status = 'refund_pending' THEN transaction_id END) AS pending_ref,
+        SUM(CASE WHEN status = 'refund_pending' THEN -amount_paid ELSE 0 END) AS pending_paise,
+        SUM(CASE WHEN status = 'refunded' THEN -amount_paid ELSE 0 END) AS refunded_paise
+     FROM payments WHERE order_id = :id AND brand_id = :brand AND amount_paid < 0`,
+    { replacements: { id: order.id, brand: order.brand_id }, type: QueryTypes.SELECT, transaction }
+  );
+  return {
+    pending: num(row?.pending_paise) > 0 ? { reference: row.pending_ref, amount: num(row.pending_paise) / 100 } : null,
+    refundedPaise: num(row?.refunded_paise),
+  };
+}
+
 async function refundInfo(ret, order) {
   const { Payment } = require('../model/paymentModel.js');
   const { Op } = require('sequelize');
@@ -603,9 +618,14 @@ async function refundInfo(ret, order) {
   const gateway = !!payment && (String(payment.transaction_id || '').startsWith('pay_')
     || String(payment.payment_gateway || '').toLowerCase() === 'customcheckout');
   const eligible = num(ret ? ret.requested_amount : 0) || num(order.final_amount);
-  const charges = await getReturnCharges(order.brand_id || (ret && ret.brand_id) || 1);
+  const [charges, state] = await Promise.all([
+    getReturnCharges(order.brand_id || (ret && ret.brand_id) || 1),
+    gateway ? gatewayRefundState(order) : null,
+  ]);
   return {
     gateway,
+    pending: state?.pending || null,
+    remaining: state ? Math.max(0, num(payment.amount_paid) - state.refundedPaise) / 100 : eligible,
     paidVia: gateway ? (String(payment.payment_gateway || '').toLowerCase() === 'customcheckout' ? 'Paid online (checkout partner)' : 'Paid online (Razorpay)')
       : 'Cash on delivery — refund by UPI',
     eligible,
@@ -673,6 +693,9 @@ async function returnDetail(id) {
     actions = ['receive'];
     ask = 'Parcel on its way back — mark it received when it arrives';
     help = 'Check the item first. Untick “back in stock” if it can’t be sold again.';
+  } else if (s === 'received' && refund.pending) {
+    ask = 'Awaiting payment provider confirmation';
+    help = 'A refund attempt is already saved. Its status updates automatically after the provider confirms the outcome.';
   } else if (s === 'received') {
     actions = ['refund', 'clear_case'];
     ask = refund.gateway ? `Refund ${inr(refund.refundAmount)} to the original payment?` : `Pay ${inr(refund.refundAmount)} to the customer’s UPI?`;
@@ -742,12 +765,15 @@ async function orderRefundDetail(orderId) {
     eventsFor('refund', order.id),
   ]);
   const fails = failed.map((f) => ({ at: f.created_at, text: `Razorpay refused a refund of ${inr(f.amount)}${f.notes ? ` — ${String(f.notes).slice(0, 120)}` : ''}`, tone: 'bad' }));
-  const owed = failed.length ? num(failed[failed.length - 1].amount) : num(order.final_amount);
+  const owed = failed.length ? Math.min(num(failed[failed.length - 1].amount), refund.remaining) : refund.remaining;
   const wasFailed = failed.length > 0;
   let actions = [];
   let ask = 'Nothing left to do.';
   let help = '';
-  if (due && refund.gateway) {
+  if (refund.pending) {
+    ask = 'Awaiting payment provider confirmation';
+    help = 'A refund attempt is already saved. Its status updates automatically after the provider confirms the outcome.';
+  } else if (due && refund.gateway) {
     actions = ['retry_refund', 'clear_case'];
     ask = wasFailed ? `Retry the ${inr(owed)} refund via Razorpay?` : `Refund ${inr(owed)} to the original payment?`;
     help = wasFailed ? 'If Razorpay refuses again, pay the customer by UPI and note it on the order.' : 'Choose the amount to return to the original payment. The customer gets a WhatsApp when the refund is recorded.';
@@ -761,10 +787,10 @@ async function orderRefundDetail(orderId) {
     kind: 'refund',
     src: 'order',
     refId: order.id,
-    status: due ? (wasFailed ? 'refund_failed' : 'refund_due') : order.payment_status,
-    title: `${order.order_number} · ${wasFailed ? 'refund failed' : 'refund due'}`,
+    status: refund.pending ? 'refund_pending' : due ? (wasFailed ? 'refund_failed' : 'refund_due') : order.payment_status,
+    title: `${order.order_number} · ${refund.pending ? 'refund processing' : wasFailed ? 'refund failed' : 'refund due'}`,
     sub: `${STATUS_TEXT[st] || order.status} · ${refund.paidVia}`,
-    step: !due ? 'Refund sorted'
+    step: refund.pending ? 'Awaiting payment provider confirmation' : !due ? 'Refund sorted'
       : wasFailed ? `Razorpay refused the refund — ${inr(owed)} still owed`
       : `${STATUS_TEXT[st] || order.status} — refund ${inr(owed)} not sent yet`,
     openedAt: failed.length ? failed[failed.length - 1].created_at : (order.updated_at || order.updatedAt),
@@ -795,14 +821,28 @@ async function clearRefundCase(src, id, { message, proofPath, adminId }) {
   let proofLink = proofPath;
   try { proofLink = require('./imagekitService.js').getOptimizedUrl(proofPath, 'large'); } catch { /* keep the path */ }
 
+  async function lockRefundOrder(orderId, transaction) {
+    const order = await Order.findByPk(orderId, { transaction, lock: true });
+    if (!order || order.payment_status === 'refunded') {
+      throw Object.assign(new Error('This refund is already closed.'), { status: 409 });
+    }
+    if ((await gatewayRefundState(order, transaction)).pending) {
+      throw Object.assign(new Error('A refund is already awaiting payment provider confirmation.'), { status: 409 });
+    }
+    return order;
+  }
+
   if (src === 'order') {
     const detail = await orderRefundDetail(n);
     if (!detail || !detail.actions.includes('clear_case')) { const e = new Error('This refund isn’t open any more.'); e.status = 409; throw e; }
-    const order = await Order.findByPk(n);
-    await order.update({ payment_status: 'refunded' });
-    await OrderStatusHistory.create({
-      order_id: order.id, status: order.status, updated_by: adminId || null,
-      notes: `Refund case cleared by hand — ${text} · Proof: ${proofLink}`,
+    const order = await sequelize.transaction(async (transaction) => {
+      const current = await lockRefundOrder(n, transaction);
+      await current.update({ payment_status: 'refunded' }, { transaction });
+      await OrderStatusHistory.create({
+        order_id: current.id, status: current.status, updated_by: adminId || null,
+        notes: `Refund case cleared by hand — ${text} · Proof: ${proofLink}`,
+      }, { transaction });
+      return current;
     });
     await logEvent('refund', order.id, order.id, `Case cleared — ${text}`, { tone: 'good', actorId: adminId, proof: proofPath });
     return { ok: true, message: 'Case cleared.' };
@@ -812,20 +852,27 @@ async function clearRefundCase(src, id, { message, proofPath, adminId }) {
     const { Return } = require('../model/returnModel.js');
     const ret = await Return.findByPk(n);
     if (!ret || ret.status !== 'received') { const e = new Error('This return isn’t waiting for a refund any more.'); e.status = 409; throw e; }
-    const order = await Order.findByPk(ret.order_id);
-    await ret.update({
-      status: 'refunded', refunded_at: new Date(),
-      payout_proof: ret.payout_proof || proofPath,
-      admin_note: [ret.admin_note, `Cleared by hand: ${text}`].filter(Boolean).join('\n').slice(0, 1000),
-    });
-    if (order) {
-      if (['paid', 'refund_pending'].includes(String(order.payment_status || '').toLowerCase())) await order.update({ payment_status: 'refunded' });
+    const order = await sequelize.transaction(async (transaction) => {
+      const current = await lockRefundOrder(ret.order_id, transaction);
+      const lockedReturn = await Return.findByPk(ret.id, { transaction, lock: true });
+      if (lockedReturn?.status !== 'received') {
+        throw Object.assign(new Error('This return is no longer waiting for a refund.'), { status: 409 });
+      }
+      await lockedReturn.update({
+        status: 'refunded', refunded_at: new Date(),
+        payout_proof: lockedReturn.payout_proof || proofPath,
+        admin_note: [lockedReturn.admin_note, `Cleared by hand: ${text}`].filter(Boolean).join('\n').slice(0, 1000),
+      }, { transaction });
+      if (['paid', 'refund_pending'].includes(String(current.payment_status || '').toLowerCase())) {
+        await current.update({ payment_status: 'refunded' }, { transaction });
+      }
       await OrderStatusHistory.create({
-        order_id: order.id, status: order.status, updated_by: adminId || null,
+        order_id: current.id, status: current.status, updated_by: adminId || null,
         notes: `Return ${ret.return_number} refund cleared by hand — ${text} · Proof: ${proofLink}`,
-      });
-      await require('../controller/returnController.js').closeReturnedOrder(order, adminId, ret);
-    }
+      }, { transaction });
+      return current;
+    });
+    await require('../controller/returnController.js').closeReturnedOrder(order, adminId, ret);
     await logEvent('return', ret.id, ret.order_id, `Case cleared — ${text}`, { tone: 'good', actorId: adminId, proof: proofPath });
     return { ok: true, message: 'Case cleared.' };
   }

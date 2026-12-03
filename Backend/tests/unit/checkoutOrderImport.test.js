@@ -1,3 +1,4 @@
+jest.mock('../../services/prepaidConfirmationService.js', () => ({ enqueue: jest.fn(), sendSoon: jest.fn() }));
 jest.mock('../../services/prepaidRecoveryStore.js', () => ({
   ensureSchema: jest.fn(), claimOrder: jest.fn(async (refs) => ({ refs })), bindOrder: jest.fn(),
 }));

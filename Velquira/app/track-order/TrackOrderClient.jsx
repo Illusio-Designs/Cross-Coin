@@ -177,7 +177,7 @@ export default function TrackOrderClient() {
                 <b>{order.order_number}</b>
                 <div className="track-meta">
                   {placedAt && <span><Icon name="Clock" size={12} /> {placedAt}</span>}
-                  <span><Icon name="ShoppingBag" size={12} /> {items.length} item{items.length !== 1 ? 's' : ''}</span>
+                  {items.length > 0 && <span><Icon name="ShoppingBag" size={12} /> {items.length} item{items.length !== 1 ? 's' : ''}</span>}
                   {order.final_amount != null && <span>₹{Number(order.final_amount).toFixed(0)}</span>}
                 </div>
               </div>
@@ -197,6 +197,10 @@ export default function TrackOrderClient() {
                   </div>
                 ))}
               </div>
+            )}
+
+            {data?.verified === false && (
+              <p className="muted"><a href={`/login?track_order=${encodeURIComponent(order.order_number)}`}>Verify phone number</a> using the phone number from checkout to see your order details here.</p>
             )}
 
             {/* Items with images */}

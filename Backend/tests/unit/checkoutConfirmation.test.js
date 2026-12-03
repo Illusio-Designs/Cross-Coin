@@ -5,7 +5,7 @@ jest.mock('../../services/prepaidOrderRecovery.js', () => ({
 jest.mock('../../model/associations.js', () => ({ Product: {}, Category: {}, Brand: {} }));
 jest.mock('../../services/settingsHelper.js', () => ({}));
 jest.mock('../../config/logging.js', () => ({ logger: { error: jest.fn(), warn: jest.fn() } }));
-jest.mock('../../services/customCheckoutService.js', () => ({ fetchCheckoutOrder: jest.fn(), ingestCheckoutOrder: jest.fn(), purchasePayload: jest.fn(), parseAttrs: (attrs) => attrs || {}, isCodOrder: (order) => order.payment_method === 'COD' }));
+jest.mock('../../services/customCheckoutService.js', () => ({ findSavedCheckout: jest.fn(), fetchCheckoutOrder: jest.fn(), ingestCheckoutOrder: jest.fn(), purchasePayload: jest.fn(), parseAttrs: (attrs) => attrs || {}, isCodOrder: (order) => order.payment_method === 'COD' }));
 jest.mock('../../integration/facebookPixel.js', () => ({ buyerMatchKeys: jest.fn(() => ({})), sendFacebookEvent: jest.fn() }));
 const svc = require('../../services/customCheckoutService');
 const { confirmReturn, verifyAndIngest, orderWebhook } = require('../../controller/customCheckoutController');
@@ -14,6 +14,7 @@ let browserCheckout = 0;
 beforeEach(() => {
   browserCheckout++;
   jest.clearAllMocks(); immediate = jest.spyOn(global, 'setImmediate').mockImplementation(() => {});
+  svc.findSavedCheckout.mockReset().mockResolvedValue(null);
   svc.fetchCheckoutOrder.mockResolvedValue({ result: { status:'SUCCESS', cart_data: { items:[{variant_id:12,quantity:1}] } } });
   svc.ingestCheckoutOrder.mockResolvedValue({order_number:'ORDER-1'});
   svc.purchasePayload.mockResolvedValue({ final_amount:799,items:[{product_id:4,quantity:1}],brand_id:1 });
@@ -27,9 +28,20 @@ test('valid confirmation returns saved internal order and contents',async()=>{
 test('unpaid checkout remains pending and is not reported as an order',async()=>{
  svc.ingestCheckoutOrder.mockResolvedValue({skipped:'awaiting_payment'});const r=res();await confirmReturn(req(),r);expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ok:false,skipped:'awaiting_payment'}));expect(svc.purchasePayload).not.toHaveBeenCalled();
 });
-test('missing local or wrong-store payload never returns a false success',async()=>{
- svc.purchasePayload.mockResolvedValue(null);const r=res();await confirmReturn(req(),r);expect(r.status).toHaveBeenCalledWith(409);expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ok:false,code:'CHECKOUT_CONFIRMATION_PENDING'}));
+test('a committed order still confirms when optional conversion metadata is unavailable',async()=>{
+ svc.purchasePayload.mockResolvedValue(null);
+ const r=res();await confirmReturn(req(),r);
+ expect(r.json).toHaveBeenCalledWith({ok:true,order_number:'ORDER-1',conversion_ready:false});
 });
+
+test('a saved order confirms after a restart without asking Shiprocket for it again', async () => {
+  svc.findSavedCheckout.mockResolvedValueOnce({ order_number: 'SAVED-ORDER', created: false });
+  const response = res();
+  await confirmReturn(req(), response);
+  expect(svc.fetchCheckoutOrder).not.toHaveBeenCalled();
+  expect(response.json).toHaveBeenCalledWith(expect.objectContaining({ ok: true, order_number: 'SAVED-ORDER' }));
+});
+
 test('provider verification failure never imports or returns a success',async()=>{
  svc.fetchCheckoutOrder.mockRejectedValue(Error('unavailable'));const r=res();await confirmReturn(req(),r);expect(svc.ingestCheckoutOrder).not.toHaveBeenCalled();expect(r.status).toHaveBeenCalledWith(401);expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ok:false}));
 });

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import {
   Button, PageHeader, StatusPill, KpiTile, KpiGrid, FilterChips, ConfirmBar, EmptyState, ErrorState,
-  Skeleton, SkeletonKpis, SkeletonTableRows, Input, DateRangePicker,
+  Skeleton, SkeletonKpis, SkeletonTableRows, DateRangePicker,
 } from "../../../components/ui";
 import Dropdown from "../../../components/ui/Dropdown";
 import { paymentService, brandService } from "../../../services";
@@ -88,12 +88,11 @@ const PAYMENT_METHOD_LABEL = {
 };
 const DIM = { opacity: 0.6, transition: "opacity .15s" };
 
-function PaymentRecoveryCard({ item, brand, isAdmin, busy, onCreate, onReview }) {
-  const [confirm, setConfirm] = useState(false);
-  const { verification, recovery } = item;
-  const [label, tone] = verification === "verified" ? ["Verified checkout", "done"]
-    : verification === "checking" ? ["Checking Shiprocket", "progress"]
-      : [item.kind === "conflict" ? "Payment conflict" : "Needs review", "needs"];
+function MissingPaymentCard({ item, brand, busy, onReview }) {
+  const { recovery } = item;
+  const pending = recovery?.state === "pending";
+  const [label, tone] = item.kind === "conflict" ? ["Payment conflict", "needs"]
+    : pending ? ["Checking automatically", "progress"] : ["Needs review", "needs"];
   return (
     <li className="pl-rzp__scan-card">
       <div className="pl-rzp__scan-head">
@@ -103,45 +102,28 @@ function PaymentRecoveryCard({ item, brand, isAdmin, busy, onCreate, onReview })
       <p className="pl-small pl-faint">
         {brand}{item.method && ` · ${PAYMENT_METHOD_LABEL[item.method] || "Other"}`} · {fullDate(item.at) || "Unknown time"}
       </p>
-      <div className="pl-rzp__scan-status">
-        <StatusPill tone={tone} size="sm">{label}</StatusPill>
-        {verification === "verified" && (
-          <span className="pl-small">{plural(item.verified.itemCount, "item")} · <code>{item.verified.checkoutRef}</code></span>
-        )}
-      </div>
+      <StatusPill tone={tone} size="sm">{label}</StatusPill>
       {item.reason && <p className="pl-small">{item.reason}</p>}
-      {item.checkoutRef && verification !== "verified" && (
-        <p className="pl-small pl-faint">Checkout <code>{item.checkoutRef}</code></p>
-      )}
+      {item.checkoutRef && <p className="pl-small pl-faint">Checkout <code>{item.checkoutRef}</code></p>}
       {recovery?.updatedAt && (
         <p className="pl-small pl-faint">
-          Recovery updated {fullDate(recovery.updatedAt)}
-          {recovery.nextAttemptAt && ` · Next retry ${fullDate(recovery.nextAttemptAt)}`}
+          Last checked {fullDate(recovery.updatedAt)}
+          {pending && recovery.nextAttemptAt && ` · Next check ${fullDate(recovery.nextAttemptAt)}`}
         </p>
       )}
-      {recovery?.reason && verification !== "verified" && recovery.reason !== item.reason &&
-        <p className="pl-small pl-faint">{recovery.reason}</p>}
-      {isAdmin && verification === "verified" && (confirm
-        ? <ConfirmBar tone="primary" busy={!!busy} confirmLabel="Create order" message="Create the paid order from this verified checkout?"
-          onConfirm={() => onCreate(item).finally(() => setConfirm(false))} onCancel={() => setConfirm(false)} />
-        : <Button size="sm" disabled={!!busy} onClick={() => setConfirm(true)}>Create order</Button>)}
-      {verification === "review" &&
-        <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => onReview(item.paymentId)}>Review payment</Button>}
+      {recovery?.reason && recovery.reason !== item.reason && <p className="pl-small pl-faint">{recovery.reason}</p>}
+      <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => onReview(item.paymentId)}>View payment</Button>
     </li>
   );
 }
 
-function MissingRazorpayOrders({ brands, isAdmin }) {
-  const qc = useQueryClient();
+function MissingRazorpayOrders({ brands }) {
   const [result, setResult] = useState(null);
   const resultRef = useRef(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(null);
-  const [confirm, setConfirm] = useState(false);
   const [scan, setScan] = useState(null);
   const [date, setDate] = useState(() => istDay(Date.now()));
-  const [checkoutHint, setCheckoutHint] = useState({ brandId: "", ref: "" });
-  const [verifiedLookup, setVerifiedLookup] = useState(null);
   const scanRequest = useRef(null);
   const brandName = (id) => {
     const brand = brands.find((item) => String(item.id) === String(id));
@@ -151,47 +133,15 @@ function MissingRazorpayOrders({ brands, isAdmin }) {
   useEffect(() => { if (result) resultRef.current?.focus(); }, [result]);
   useEffect(() => () => scanRequest.current?.abort(), []);
   const currentScan = scan?.date === date ? scan : null;
-  const resetResult = () => {
-    setResult(null); setError(""); setConfirm(false);
-    setCheckoutHint({ brandId: "", ref: "" });
-    setVerifiedLookup(null);
-  };
+  const resetResult = () => { setResult(null); setError(""); };
   const check = async (paymentId) => {
     if (!/^pay_[a-zA-Z0-9]{6,64}$/.test(paymentId) || busy) return;
     resetResult();
     setBusy("check");
     try {
-      const payment = await paymentService.checkRazorpayPayment(paymentId, date);
-      setResult(payment);
-    } catch (e) { setError(e.message); }
+      setResult(await paymentService.checkRazorpayPayment(paymentId, date));
+    } catch (error) { setError(error.message); }
     finally { setBusy(null); }
-  };
-  const removeMatchedPayment = (paymentId, createdOrder) => {
-    setScan((previous) => {
-      const matched = previous?.items.find((item) => item.paymentId === paymentId);
-      if (!matched) return previous;
-      const items = previous.items.filter((item) => item.paymentId !== paymentId);
-      const counter = matched.kind === "conflict" ? "conflicts" : "missing";
-      return { ...previous, items, lastCreatedOrder: createdOrder || previous.lastCreatedOrder,
-        totals: { ...previous.totals, matched: previous.totals.matched + 1, [counter]: previous.totals[counter] - 1 } };
-    });
-  };
-  const updateScanItem = (paymentId, changes) => {
-    setScan((previous) => previous && {
-      ...previous, items: previous.items.map((item) => item.paymentId === paymentId ? { ...item, ...changes } : item),
-    });
-  };
-  const verifyItem = async (item, selectedDate, signal) => {
-    try {
-      const verified = await paymentService.recoverRazorpayPayment(item.paymentId, {
-        verifyOnly: true, ref: item.checkoutRef, brandId: item.checkoutBrandId, date: selectedDate,
-      }, signal);
-      if (signal?.aborted) return;
-      if (verified.order) removeMatchedPayment(item.paymentId);
-      else updateScanItem(item.paymentId, { verification: "verified", reason: null, verified });
-    } catch (e) {
-      if (!signal?.aborted) updateScanItem(item.paymentId, { verification: "review", reason: e.message, verified: null });
-    }
   };
   const scanForMissingOrders = async () => {
     if (busy || !date) return;
@@ -201,86 +151,23 @@ function MissingRazorpayOrders({ brands, isAdmin }) {
     setBusy("scan");
     resetResult();
     setScan(null);
-    let eligible = [];
     try {
       const fresh = await paymentService.findMissingRazorpayOrders(date, request.signal);
       if (request.signal.aborted) return;
       if (fresh.date !== date) throw new Error("The API did not confirm the selected date. Try the date check again.");
-      eligible = isAdmin ? fresh.items.filter((item) => item.canVerify) : [];
-      setScan({ ...fresh, date, items: fresh.items.map((item) => ({
-        ...item, verification: isAdmin && item.canVerify ? "checking" : "review",
-      })) });
-    } catch (e) {
-      if (!request.signal.aborted) setError(e.message);
+      setScan(fresh);
+    } catch (error) {
+      if (!request.signal.aborted) setError(error.message);
     } finally {
       if (!request.signal.aborted) setBusy(null);
     }
-    let index = 0;
-    const verifyNext = async () => {
-      while (!request.signal.aborted && index < eligible.length) {
-        const item = eligible[index++];
-        await verifyItem(item, date, request.signal);
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(4, eligible.length) }, verifyNext));
-  };
-  const canImportShiprocket = isAdmin && result?.remote.status === "captured" && !result.order && !result.canCreate;
-  const verifyLookupCheckout = async () => {
-    if (!canImportShiprocket || busy) return;
-    setBusy("verify-lookup");
-    setError("");
-    try {
-      const verified = await paymentService.recoverRazorpayPayment(result.remote.id, {
-        ...checkoutHint, ref: checkoutHint.ref.trim(), verifyOnly: true,
-        date: result.remote.at ? istDay(Date.parse(result.remote.at)) : date,
-      });
-      if (verified.order) {
-        setResult({ ...result, order: verified.order, brandId: verified.order.brand_id ?? result.brandId, reason: null });
-        removeMatchedPayment(result.remote.id);
-      } else {
-        setVerifiedLookup(verified);
-      }
-    } catch (e) { setError(e.message); }
-    finally { setBusy(null); }
-  };
-  const recover = async () => {
-    const shiprocket = confirm === "shiprocket";
-    if (!isAdmin || busy || (shiprocket ? !canImportShiprocket || !verifiedLookup?.checkoutRef : !(result?.canCreate || result?.canLink))) return;
-    setBusy("recover");
-    setError("");
-    try {
-      const recovered = await paymentService.recoverRazorpayPayment(result.remote.id,
-        shiprocket ? { ref: verifiedLookup.checkoutRef, brandId: verifiedLookup.brandId,
-          date: result.remote.at ? istDay(Date.parse(result.remote.at)) : date } : null);
-      setResult({ ...result, brandId: recovered.order?.brand_id ?? result.brandId, order: { ...result.order, ...recovered.order }, canCreate: false, canLink: false, reason: null });
-      if (recovered.order?.order_number) removeMatchedPayment(result.remote.id, recovered.order.order_number);
-      showSuccess(null, recovered.message);
-      qc.invalidateQueries({ queryKey: ["payments"] });
-    } catch (e) { setError(e.message); if (shiprocket) setVerifiedLookup(null); }
-    finally { setBusy(null); setConfirm(false); }
-  };
-
-  const createVerifiedOrder = async (item) => {
-    if (!isAdmin || busy || !item.verified?.checkoutRef) return;
-    setBusy(item.paymentId);
-    setError("");
-    try {
-      const recovery = await paymentService.recoverRazorpayPayment(item.paymentId, {
-        ref: item.verified.checkoutRef, brandId: item.verified.brandId, date,
-      });
-      removeMatchedPayment(item.paymentId, recovery.order?.order_number);
-      showSuccess(null, recovery.message);
-      qc.invalidateQueries({ queryKey: ["payments"] });
-    } catch (e) {
-      updateScanItem(item.paymentId, { verification: "review", reason: e.message, verified: null });
-    } finally { setBusy(null); }
   };
 
   return (
     <section className="pl-card pl-rzp" id="razorpay-check" aria-labelledby="pl-rzp-title">
       <header className="pl-rzp__heading">
         <h2 id="pl-rzp-title">Missing Razorpay orders</h2>
-        <p className="pl-faint pl-small">Find captured payments with missing orders across all brands.</p>
+        <p className="pl-faint pl-small">Check captured payments across all brands. Verified checkouts are confirmed automatically.</p>
       </header>
       <form className="pl-rzp__form" onSubmit={(event) => { event.preventDefault(); scanForMissingOrders(); }}>
         <DateRangePicker label="Missing orders date (IST)" inline single showIcon={false} startDate={date}
@@ -304,18 +191,13 @@ function MissingRazorpayOrders({ brands, isAdmin }) {
             <span className={currentScan.totals.missing > 0 ? "needs-review" : undefined}><b>{num(currentScan.totals.missing)}</b> Missing</span>
             <span className={currentScan.totals.conflicts > 0 ? "has-conflicts" : undefined}><b>{num(currentScan.totals.conflicts)}</b> Conflicts</span>
           </div>
-          {currentScan.lastCreatedOrder && (
-            <Button size="sm" variant="secondary" onClick={() => openOrder(currentScan.lastCreatedOrder)}>
-              Open order {currentScan.lastCreatedOrder}
-            </Button>
-          )}
           {!currentScan.items.length && <p className="pl-small pl-faint">No missing orders or payment conflicts for this day.</p>}
           {currentScan.items.length > 0 && (
             <ul className="pl-rzp__scan-list" aria-label="Razorpay payments that need review">
               {currentScan.items.map((item) => (
-                <PaymentRecoveryCard key={item.paymentId} item={item}
-                  brand={brandName(item.verified?.orderBrandId ?? item.brandId ?? item.checkoutBrandId)}
-                  isAdmin={isAdmin} busy={busy} onCreate={createVerifiedOrder} onReview={check} />
+                <MissingPaymentCard key={item.paymentId} item={item}
+                  brand={brandName(item.brandId ?? item.checkoutBrandId)}
+                  busy={busy} onReview={check} />
               ))}
             </ul>
           )}
@@ -342,38 +224,7 @@ function MissingRazorpayOrders({ brands, isAdmin }) {
           {result.order?.payment_status && <span>Order payment: {result.order.payment_status}</span>}
           {result.reason && <p>{result.reason}</p>}
           {result.order && <Button size="sm" variant="secondary" onClick={() => openOrder(result.order.order_number)}>Open order</Button>}
-          {(result.canCreate || result.canLink) && !isAdmin && <p>Ask an admin to {result.canLink ? "save the payment ID" : "recover this order"}.</p>}
-          {(result.canCreate || result.canLink) && isAdmin && (!confirm
-            ? <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => setConfirm(true)}>{result.canLink ? "Save payment ID" : "Recover order"}</Button>
-            : <ConfirmBar tone="primary" busy={busy === "recover"} confirmLabel={result.canLink ? "Save payment ID" : "Recover order"}
-              message={result.canLink ? "Save the verified Razorpay payment ID on this paid order?" : "Create the paid order from the saved checkout and continue with fulfillment?"}
-              onConfirm={recover} onCancel={() => setConfirm(false)} />)}
-          {canImportShiprocket && (
-            <>
-              <div className="pl-rzp__form">
-                <Input type="select" name="recovery-store" label="Store for a known checkout" value={checkoutHint.brandId}
-                  onChange={(event) => { setConfirm(false); setVerifiedLookup(null); setCheckoutHint({ ...checkoutHint, brandId: event.target.value }); }}
-                  options={brands.filter((brand) => brand.status === "active").map((brand) => (
-                    { value: String(brand.id), label: brand.display_name || brand.name }
-                  ))} disabled={!!busy} />
-                <Input name="recovery-checkout-reference" label="Shiprocket checkout reference" value={checkoutHint.ref}
-                  onChange={(event) => { setConfirm(false); setVerifiedLookup(null); setCheckoutHint({ ...checkoutHint, ref: event.target.value }); }}
-                  placeholder="Optional if checkout was recorded" maxLength={96} disabled={!!busy} />
-              </div>
-              {verifiedLookup?.checkoutRef ? (
-                <>
-                  <div>Verified checkout <code>{verifiedLookup.checkoutRef}</code></div>
-                  {!confirm ? <Button size="sm" disabled={!!busy} onClick={() => setConfirm("shiprocket")}>Create order</Button>
-                    : <ConfirmBar tone="primary" busy={busy === "recover"} confirmLabel="Create order"
-                      message="Create this paid order from the verified Shiprocket checkout?"
-                      onConfirm={recover} onCancel={() => setConfirm(false)} />}
-                </>
-              ) : (
-                <Button size="sm" variant="secondary" disabled={!!busy || (!!checkoutHint.ref.trim() !== !!checkoutHint.brandId)}
-                  loading={busy === "verify-lookup"} onClick={verifyLookupCheckout}>Verify checkout</Button>
-              )}
-            </>
-          )}
+
         </div>
       )}
     </section>
@@ -439,7 +290,7 @@ function CodRemittance() {
     <section className="pl-card pl-rzp" aria-labelledby="cod-remittance-title">
       <header className="pl-rzp__heading">
         <h2 id="cod-remittance-title">COD reconciliation</h2>
-        <p className="pl-faint pl-small">Match iThink remittance shipments to delivered COD orders by AWB across all brands.</p>
+        <p className="pl-faint pl-small">Check courier payouts by AWB across all brands. Orders shows COD collection and delivery status.</p>
       </header>
       <form className="pl-rzp__form" onSubmit={(event) => { event.preventDefault(); check(); }}>
         <DateRangePicker label="Remittance date (IST)" className="pl-rzp__date" inline single showIcon={false}
@@ -478,7 +329,7 @@ function CodRemittance() {
           {report.rows.length > 0 && (
             <div className="pl-scroll pl-rzp__scan-table">
               <table className="pl-table" aria-label="iThink COD remittance">
-                <thead><tr><th>AWB</th><th>Website order</th><th>Courier amount</th><th>Order amount</th><th>Status</th></tr></thead>
+                <thead><tr><th>AWB</th><th>Website order</th><th>Remittance amount</th><th>Expected COD amount</th><th>Match status</th></tr></thead>
                 <tbody>{report.rows.map((row) => (
                   <tr key={row.awb}>
                     <td><code>{row.awb}</code></td>
@@ -543,8 +394,8 @@ function Tiles({ s, error, onRetry, retrying, stale }) {
 // ── "Doesn't match Razorpay" ─────────────────────────────────────
 function Mismatches({ isAdmin }) {
   const qc = useQueryClient();
-  const [busy, setBusy] = useState(null);       // item key or 'all'
-  const [confirm, setConfirm] = useState(null); // { kind: 'all' } | { kind: 'refund', item }
+  const [busy, setBusy] = useState(null);
+  const [confirm, setConfirm] = useState(null);
   const q = useQuery({
     queryKey: ["payments", "mismatches"],
     queryFn: () => paymentService.mismatches({}),
@@ -562,28 +413,14 @@ function Mismatches({ isAdmin }) {
     qc.invalidateQueries({ queryKey: ["payments", "list"] });
     qc.invalidateQueries({ queryKey: ["payments", "summary"] });
   };
-  const bodyFor = (it, action) => (it.orderId ? { orderId: it.orderId } : { paymentId: it.paymentId, action });
-  const fixOne = async (it, action = "create") => {
-    setBusy(it.key);
+  const refundPayment = async (item) => {
+    setBusy(item.key);
     try {
-      const r = await paymentService.fixMismatch(bodyFor(it, action));
-      showSuccess(null, r.message);
+      const result = await paymentService.fixMismatch({ paymentId: item.paymentId, action: "refund" });
+      showSuccess(null, result.message);
       afterFix();
-    } catch (e) { showError(null, e.message); }
+    } catch (error) { showError(null, error.message); }
     finally { setBusy(null); setConfirm(null); }
-  };
-  const fixable = (q.data?.items || []).filter((it) => it.orderId || it.canCreate);
-  const fixAll = async () => {
-    setBusy("all");
-    let done = 0; const failed = [];
-    for (const it of fixable) {
-      try { await paymentService.fixMismatch(bodyFor(it, "create")); done++; }
-      catch (e) { failed.push(`${it.orderNumber || "payment"}: ${e.message}`); }
-    }
-    if (done) showSuccess(null, `Fixed ${plural(done, "payment")}.`);
-    if (failed.length) showError(null, failed.slice(0, 2).join(" · "));
-    setBusy(null); setConfirm(null);
-    afterFix();
   };
 
   if (q.isLoading) {
@@ -622,15 +459,7 @@ function Mismatches({ isAdmin }) {
           <b id="pl-mm-title" className="pl-mm-title">{plural(items.length, "payment")} {items.length === 1 ? "doesn’t" : "don’t"} match Razorpay</b>
           <span className="pl-faint pl-small">Paid at Razorpay but not “paid” here — the customer paid and is waiting.</span>
         </div>
-        {isAdmin && fixable.length > 1 && !confirm && (
-          <Button size="sm" onClick={() => setConfirm({ kind: "all" })} disabled={!!busy}>Fix all {fixable.length}</Button>
-        )}
       </div>
-      {confirm?.kind === "all" && (
-        <ConfirmBar tone="primary" busy={busy === "all"} confirmLabel={`Fix ${fixable.length}`} cancelLabel="Not now"
-          message={<>Mark {plural(fixable.length, "payment")} paid and confirm the orders? Orders that were auto-cancelled are re-opened if the items are still in stock.{fixable.length < items.length ? " Payments that need a refund are left for you." : ""}</>}
-          onConfirm={fixAll} onCancel={() => setConfirm(null)} />
-      )}
       <div className="pl-scroll">
         <table className="pl-table pl-table--mm">
           <tbody>
@@ -650,20 +479,12 @@ function Mismatches({ isAdmin }) {
                   {confirm?.kind === "refund" && confirm.item.key === it.key && (
                     <ConfirmBar busy={busy === it.key} confirmLabel={`Refund ${inr(it.amount)}`} cancelLabel="Keep"
                       message={<>Send {inr(it.amount)} back to the customer’s original payment method?</>}
-                      onConfirm={() => fixOne(it, "refund")} onCancel={() => setConfirm(null)} />
+                      onConfirm={() => refundPayment(it)} onCancel={() => setConfirm(null)} />
                   )}
                 </td>
                 <td className="r">
                   {isAdmin ? (
                     <span className="pl-actions">
-                      {it.orderId && (
-                        <Button size="sm" variant="secondary" loading={busy === it.key} loadingText="Fixing…" disabled={!!busy && busy !== it.key}
-                          onClick={() => fixOne(it)}>Mark paid &amp; confirm</Button>
-                      )}
-                      {!it.orderId && it.canCreate && (
-                        <Button size="sm" variant="secondary" loading={busy === it.key} loadingText="Creating…" disabled={!!busy && busy !== it.key}
-                          onClick={() => fixOne(it, "create")}>Create the order</Button>
-                      )}
                       {!it.orderId && (
                         <Button size="sm" variant="quiet" disabled={!!busy} onClick={() => setConfirm({ kind: "refund", item: it })}>Refund</Button>
                       )}
@@ -679,7 +500,6 @@ function Mismatches({ isAdmin }) {
         </table>
       </div>
       <div className="pl-mm-foot">
-        {!isAdmin && <span className="pl-small">Ask an admin to fix these.</span>}
         {foot}
       </div>
     </section>
@@ -764,7 +584,7 @@ export default function Payments() {
 
       <div id="pl-workspace" role="tabpanel" aria-label={PAYMENT_VIEWS.find((item) => item.value === view)?.label}>
         <div className="pl-view" hidden={view !== "prepaid"}>
-          <MissingRazorpayOrders brands={brands} isAdmin={!!isAdmin} />
+          <MissingRazorpayOrders brands={brands} />
           <DesktopMismatches isAdmin={!!isAdmin} />
           <p className="pl-faint pl-small pl-nightly">
             {nightly

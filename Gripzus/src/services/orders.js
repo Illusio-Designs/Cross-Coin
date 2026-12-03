@@ -1,4 +1,4 @@
-import { runNativeOrder } from '../lib/buyingFlow';
+import { runNativeOrder, waitForNativePayment } from '../lib/buyingFlow';
 /* Gripzus — orders API. Same endpoints as Knitwink, gripzus brand. */
 
 import { trackingIds } from '../utils/pixel';
@@ -45,7 +45,7 @@ export async function cancelOrder(orderId, reason = '') {
 // Track an order by order number (public)
 export async function trackOrder(orderNumber) {
   const res = await fetch(`${API_URL}/api/orders/track/${encodeURIComponent(orderNumber)}`, {
-    headers: { 'X-Brand-Name': BRAND },
+    headers: headers(getToken()),
   });
   if (!res.ok) throw new Error('Order not found');
   return res.json();
@@ -136,15 +136,15 @@ export async function retryCheckout(reservationId) {
   return data;
 }
 
-export async function verifyPayment({ orderId, razorpayPaymentId, razorpayOrderId, razorpaySignature, reservation_id }) {
-  const res = await fetch(`${API_URL}/api/payments/razorpay/verify`, {
-    method: 'POST',
-    headers: headers(),
-    body: JSON.stringify({ orderId, razorpayPaymentId, razorpayOrderId, razorpaySignature, reservation_id }),
+export function verifyPayment({ orderId, razorpayPaymentId, razorpayOrderId, razorpaySignature, reservation_id }) {
+  return waitForNativePayment(async () => {
+    const response = await fetch(`${API_URL}/api/payments/razorpay/verify`, {
+      method: 'POST',
+      headers: headers(),
+      body: JSON.stringify({ orderId, razorpayPaymentId, razorpayOrderId, razorpaySignature, reservation_id }),
+    });
+    return { status: response.status, data: await response.json().catch(() => ({})) };
   });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.message || 'Payment verification failed');
-  return data;
 }
 
 /* ── Shipping fees ───────────────────────────────────────────────── */

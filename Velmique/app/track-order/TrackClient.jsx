@@ -112,7 +112,7 @@ export default function TrackClient() {
                 <div>
                   <span className="m-eyebrow">Order</span>
                   <div className="m-crow__n">#{o.order_number}</div>
-                  <div className="m-jcard__meta" style={{ marginTop: 6 }}>{fmtDate(placedAt)} · {items.length} item{items.length === 1 ? '' : 's'} · {fmt(o.final_amount)}</div>
+                  <div className="m-jcard__meta" style={{ marginTop: 6 }}>{fmtDate(placedAt)}{o.final_amount != null ? ` · ${items.length} item${items.length === 1 ? '' : 's'} · ${fmt(o.final_amount)}` : ''}</div>
                 </div>
                 <span className={`m-badge m-badge--${orderStatusTone(o.status)}`}>{orderStatusLabel(o.status)}</span>
               </div>
@@ -147,34 +147,40 @@ export default function TrackClient() {
                 ) : <p className="m-muted">No tracking events yet — they appear once the parcel is handed to the courier.</p>}
               </div>
 
-              <div className="m-ordcard">
-                <h2 className="m-card-h">Payment</h2>
-                <div className="m-sumrow"><span>Method</span><span>{o.payment_status ? paymentSummary(o.payment_type, o.payment_status) : (o.payment_type === 'cod' ? 'Cash on Delivery' : 'Prepaid')}</span></div>
-                <div className="m-sumrow"><span>AWB</span><span>{awb || 'Not assigned yet'}</span></div>
-                <div className="m-sumrow tot"><span>Total</span><b>{fmt(o.final_amount)}</b></div>
-                {trackingUrl ? <a className="m-btn m-btn--ghost" href={trackingUrl} target="_blank" rel="noopener noreferrer" style={{ width: '100%', justifyContent: 'center', marginTop: 14 }}>Track with courier ↗</a> : null}
-              </div>
+              {data.verified === false ? (
+                <div className="m-ordcard"><Link href={`/login?track_order=${encodeURIComponent(o.order_number)}`}>Verify phone number</Link> using the phone number from checkout to see your order details here.</div>
+              ) : (
+                <div className="m-ordcard">
+                  <h2 className="m-card-h">Payment</h2>
+                  <div className="m-sumrow"><span>Method</span><span>{o.payment_status ? paymentSummary(o.payment_type, o.payment_status) : (o.payment_type === 'cod' ? 'Cash on Delivery' : 'Prepaid')}</span></div>
+                  <div className="m-sumrow"><span>AWB</span><span>{awb || 'Not assigned yet'}</span></div>
+                  <div className="m-sumrow tot"><span>Total</span><b>{fmt(o.final_amount)}</b></div>
+                  {trackingUrl ? <a className="m-btn m-btn--ghost" href={trackingUrl} target="_blank" rel="noopener noreferrer" style={{ width: '100%', justifyContent: 'center', marginTop: 14 }}>Track with courier ↗</a> : null}
+                </div>
+              )}
             </div>
 
-            <div className="m-ordcard">
-              <h2 className="m-card-h">Items</h2>
-              <ul className="m-olines">
-                {items.map((it, i) => {
-                  const img = pickItemImage(it);
-                  const attrs = fmtAttrs(it.variation?.attributes || it.ProductVariation?.attributes);
-                  return (
-                    <li key={it.id || i}>
-                      {img ? <SkImg frameClassName="m-olines__ph" src={ik(resolveImageUrl(img), 120)} alt="" loading="lazy" /> : <span className="m-olines__ph" />}
-                      <div>
-                        <b>{it.product?.name || it.Product?.name || 'Item'}</b>
-                        <small>{attrs ? `${attrs} · ` : ''}Qty {it.quantity}</small>
-                      </div>
-                      <span>{fmt(it.total_price || (parseFloat(it.price) * (it.quantity || 1)))}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
+            {items.length > 0 && (
+              <div className="m-ordcard">
+                <h2 className="m-card-h">Items</h2>
+                <ul className="m-olines">
+                  {items.map((it, i) => {
+                    const img = pickItemImage(it);
+                    const attrs = fmtAttrs(it.variation?.attributes || it.ProductVariation?.attributes);
+                    return (
+                      <li key={it.id || i}>
+                        {img ? <SkImg frameClassName="m-olines__ph" src={ik(resolveImageUrl(img), 120)} alt="" loading="lazy" /> : <span className="m-olines__ph" />}
+                        <div>
+                          <b>{it.product?.name || it.Product?.name || 'Item'}</b>
+                          <small>{attrs ? `${attrs} · ` : ''}Qty {it.quantity}</small>
+                        </div>
+                        <span>{fmt(it.total_price || (parseFloat(it.price) * (it.quantity || 1)))}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
 
             {addr ? (
               <div className="m-ordcard">
@@ -192,7 +198,7 @@ export default function TrackClient() {
             </div>
           </>
         ) : (!loading && !error) ? (
-          <div className="m-empty"><h3>Your shipment, in real time</h3><p>Enter your order number above to view its status, timeline and items. You&rsquo;ll find it in your order confirmation on WhatsApp.</p></div>
+          <div className="m-empty"><h3>Your shipment, in real time</h3><p>Enter your order number above to view its shipment status and timeline. You&rsquo;ll find it in your order confirmation on WhatsApp.</p></div>
         ) : null}
       </div>
     </>

@@ -7,7 +7,6 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
    * │ Functions here are grouped by domain in controller/orders/:    │
    * │   create.*    : createOrder, createGuestOrder,                 │
    * │                 checkAddressQuality                            │
-   * │   tracking.*  : trackOrderByAWB, trackOrderByOrderNumber,      │
    * │                 getOrder, getUserOrders                        │
    * │   lifecycle.* : confirmOrder, cancelOrder,                     │
    * │                 adminCancelOrder, initiateReturn,              │
@@ -53,41 +52,6 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
   const { calculateAddressQuality, getAddressHash } = require("../services/addressQualityService.js");
   const { AddressQualityScore } = require("../model/addressQualityScoreModel.js");
 
-  // ── Dual-write helper: sync shipment data to order_shipments table ──────
-  async function upsertShipment(orderId, data, transaction = null) {
-    try {
-      const opts = transaction ? { transaction } : {};
-      const existing = await OrderShipment.findOne({ where: { order_id: orderId }, ...opts });
-      const payload = {
-        order_id: orderId,
-        provider: data.provider || 'fship',
-        provider_order_id: data.provider_order_id || data.shipping_order_id || null,
-        waybill: data.waybill || data.shipping_waybill || null,
-        tracking_number: data.tracking_number || null,
-        tracking_url: data.tracking_url || null,
-        route_code: data.route_code || data.shipping_route_code || null,
-        courier_id: data.courier_id || data.shipping_courier_id || null,
-        courier_name: data.courier_name || null,
-        label_url: data.label_url || data.shipping_label_url || null,
-        label_downloaded: data.label_downloaded ?? data.shipping_label_downloaded ?? false,
-        label_downloaded_at: data.label_downloaded_at || data.shipping_label_downloaded_at || null,
-        label_downloaded_by: data.label_downloaded_by || data.shipping_label_downloaded_by || null,
-        sync_status: data.sync_status || data.shipping_sync_status || 'pending',
-        sync_attempts: data.sync_attempts ?? data.shipping_sync_attempts ?? 0,
-        sync_error: data.sync_error || data.shipping_sync_error || null,
-        last_synced_at: data.last_synced_at || data.shipping_last_synced_at || null,
-      };
-      // Remove undefined values
-      Object.keys(payload).forEach(k => payload[k] === undefined && delete payload[k]);
-      if (existing) {
-        await existing.update(payload, opts);
-      } else {
-        await OrderShipment.create(payload, opts);
-      }
-    } catch (err) {
-      logger.warn(`upsertShipment failed for order ${orderId}: ${err.message}`);
-    }
-  }
   // Import batch fetch utilities for performance optimization
   const { batchFetchProducts, batchFetchVariations, batchFetchVariationsByProductIds } = require("../utils/batchFetch.js");
   // Import batch insert utility for efficient bulk operations
@@ -1136,172 +1100,6 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
 
 
   // Track order by AWB number (works for both registered and guest orders)
-  module.exports.trackOrderByAWB = async (req, res) => {
-    try {
-      // The route schema validates the query param as `awb`, but this handler
-      // historically read `awb_number` — so tracking by AWB always 400'd
-      // ("AWB number is required"). Accept both names.
-      const awb_number = req.query.awb || req.query.awb_number;
-
-      if (!awb_number) {
-        return res.status(400).json({
-          success: false,
-          message: "AWB number is required",
-        });
-      }
-
-      // Find order by AWB — the waybill can be stored in any of these columns
-      // depending on the provider/booking path, so match all of them.
-      const order = await Order.findOne({
-        where: {
-          [Op.or]: [
-            { tracking_number: awb_number },
-            { shipping_waybill: awb_number },
-            { shipping_tracking_number: awb_number },
-          ],
-        },
-        include: [
-          {
-            model: User,
-            as: "User",
-            attributes: ["id", "email", "username"],
-            required: false,
-          },
-          {
-            model: GuestUser,
-            as: "GuestUser",
-            attributes: ["id", "email", "firstName", "lastName", "phone"],
-            required: false,
-          },
-          {
-            model: ShippingAddress,
-            as: "ShippingAddress",
-            attributes: [
-              "id",
-              "full_name",
-              "address",
-              "city",
-              "state",
-              "pincode",
-              "phone",
-            ],
-          },
-          {
-            model: OrderItem,
-            as: "OrderItems",
-            include: [
-              {
-                model: Product,
-                as: "Product",
-                attributes: ["id", "name", "slug"],
-                include: [
-                  {
-                    model: ProductImage,
-                    as: "ProductImages",
-                    attributes: ["image_url"],
-                    separate: true,
-                  },
-                ],
-              },
-              {
-                model: ProductVariation,
-                as: "ProductVariation",
-                attributes: ["id", "sku", "price", "attributes"],
-                required: false,
-                include: [
-                  {
-                    model: ProductImage,
-                    as: "VariationImages",
-                    attributes: ["image_url"],
-                    separate: true,
-                  },
-                ],
-              },
-            ],
-          },
-          {
-            model: OrderStatusHistory,
-            as: "OrderStatusHistories",
-            order: [["created_at", "DESC"]],
-            required: false,
-          },
-        ],
-      });
-
-      if (!order) {
-        return res.status(404).json({
-          success: false,
-          message: "Order not found with this AWB number",
-        });
-      }
-
-      // Determine if it's a guest order or registered user order
-      const isGuestOrder = !!order.guest_user_id;
-      const customerInfo = isGuestOrder ? order.GuestUser : order.User;
-
-      res.json({
-        success: true,
-        data: {
-          order: {
-            id: order.id,
-            order_number: order.order_number,
-            total_amount: order.total_amount,
-            shipping_fee: order.shipping_fee,
-            discount_amount: order.discount_amount,
-            final_amount: order.final_amount,
-            payment_type: order.payment_type,
-            status: order.status,
-            payment_status: order.payment_status,
-            tracking_number: order.tracking_number,
-            courier_name: order.courier_name,
-            tracking_url: order.tracking_url,
-            created_at: order.created_at,
-            updated_at: order.updated_at,
-          },
-          customer: {
-            type: isGuestOrder ? "guest" : "registered",
-            info: customerInfo,
-          },
-          shipping_address: order.ShippingAddress,
-          items: order.OrderItems.map((item) => ({
-            id: item.id,
-            product: {
-              id: item.Product.id,
-              name: item.Product.name,
-              slug: item.Product.slug,
-              image: item.ProductVariation?.VariationImages?.[0]?.image_url || item.Product.ProductImages?.[0]?.image_url || null,
-            },
-            variation: item.ProductVariation
-              ? {
-                  id: item.ProductVariation.id,
-                  sku: item.ProductVariation.sku,
-                  price: item.ProductVariation.price,
-                  attributes: item.ProductVariation.attributes,
-                }
-              : null,
-            quantity: item.quantity,
-            price: item.price,
-            total_price: item.subtotal,
-          })),
-          status_history: order.OrderStatusHistories.map((history) => ({
-            id: history.id,
-            status: history.status,
-            notes: history.notes,
-            created_at: history.created_at,
-            created_by: history.created_by,
-          })),
-        },
-      });
-    } catch (error) {
-      logger.error("Error tracking order by AWB:", error);
-      res.status(500).json({
-        success: false,
-        message: "Failed to track order",
-        error: error.message,
-      });
-    }
-  };
-
   // Get all orders (admin)
   // Order Desk work queues → Sequelize where. Returns a fresh object each time.
   const { fulfillmentStageSql, pickedUpStatus } = require('../services/orderFulfillmentStages.js');
@@ -1854,7 +1652,7 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
       const { status, page = 1, limit = 10 } = req.query;
 
       // Build filter
-      const filter = { user_id: userId };
+      const filter = { user_id: userId, ...(req.brandId ? { brand_id: req.brandId } : {}) };
       if (status) filter.status = status;
 
       // Pagination
@@ -1906,6 +1704,8 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
       res.json({
         orders: orders.rows.map(o => {
           const order = o.toJSON();
+          delete order.notes;
+          delete order.shipping_sync_error;
           order.OrderItems = (order.OrderItems || []).map(item => ({
             ...item,
             Product: item.Product ? {
@@ -2014,12 +1814,17 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
       // are sequential, so without this check any logged-in user could read
       // another customer's name, phone and address.
       const { hasAnyRole, STAFF_ROLES } = require("../middleware/authMiddleware.js");
-      if (!hasAnyRole(req.user, STAFF_ROLES) && order.user_id !== req.user.id) {
+      const isStaff = hasAnyRole(req.user, STAFF_ROLES);
+      if (!isStaff && (order.user_id !== req.user.id || (req.brandId && order.brand_id !== req.brandId))) {
         return res.status(403).json({ message: "Access denied" });
       }
 
       const { publicInvoiceUrl } = require("../services/invoiceService.js");
       const payload = order.toJSON();
+      if (!isStaff) {
+        delete payload.notes;
+        delete payload.shipping_sync_error;
+      }
       payload.invoice_url = publicInvoiceUrl(payload.order_number);
       res.json(payload);
     } catch (error) {
@@ -2216,7 +2021,8 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
       }
       const { Payment } = require('../model/paymentModel.js');
       const payment = await Payment.findOne({
-        where: { order_id: req.params.id, status: ['successful', 'completed', 'refund_pending', 'partial_refund'], amount_paid: { [Op.gt]: 0 } },
+        where: { order_id: req.params.id, ...(req.refundPaymentId ? { id: req.refundPaymentId } : {}),
+          status: ['successful', 'completed', 'refund_pending', 'partial_refund'], amount_paid: { [Op.gt]: 0 } },
         order: [['createdAt', 'DESC']],
       });
       if (!payment) {
@@ -2226,12 +2032,13 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
       const result = await processRefund({
         paymentId: payment.id,
         amount: req.body && req.body.amount != null ? req.body.amount : null, // validate raw input in refundService
+        expectedRemaining: req.body?.expected_remaining,
         reason: (req.body && req.body.reason ? String(req.body.reason) : 'Refund issued by admin'),
         adminId: req.user.id,
         brandId: req.brand?.id || req.brandId || payment.brand_id || 1,
       });
       res.json({ success: true, message: result.refund.completed
-        ? 'Refund processed successfully' : 'Refund requested. Awaiting payment provider confirmation.', refund: result });
+        ? 'Refund processed successfully' : 'Refund attempt saved. Awaiting payment provider confirmation.', refund: result });
     } catch (error) {
       res.status(400).json({ success: false, message: error.message });
     }
@@ -2273,14 +2080,21 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
         });
       }
 
-      // Update AWB and courier information
-      order.shipping_waybill = String(awbNumber).trim();
-      if (courierName && String(courierName).trim()) {
-        order.courier_name = String(courierName).trim();
+      const updates = {
+        shipping_waybill: String(awbNumber).trim(),
+        tracking_number: String(awbNumber).trim(),
+        ...(courierName?.trim() ? { courier_name: courierName.trim() } : {}),
+      };
+      const [updated] = await Order.update(updates, {
+        where: {
+          id: order.id, status: order.status,
+          shipping_waybill: order.shipping_waybill ?? null, tracking_number: order.tracking_number ?? null,
+        },
+      });
+      if (!updated) {
+        return res.status(409).json({ success: false, message: 'The booking changed. Refresh the order and check its AWB.' });
       }
-      order.tracking_number = String(awbNumber).trim(); // Also update tracking number
-
-      await order.save();
+      order.set(updates);
 
       // Create status history entry
       await OrderStatusHistory.create({
@@ -2324,173 +2138,6 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
       });
     }
   };
-
-  // Track order by order number (works for both registered and guest orders)
-  module.exports.trackOrderByOrderNumber = async (req, res) => {
-    try {
-      const { order_number } = req.params;
-
-      if (!order_number) {
-        return res.status(400).json({
-          success: false,
-          message: "Order number is required",
-        });
-      }
-
-      logger.debug(`Tracking order by order number: ${order_number}`);
-
-      // Find order by order number
-      const order = await Order.findOne({
-        where: { order_number: order_number },
-        include: [
-          {
-            model: User,
-            as: "User",
-            attributes: ["id", "email", "username"],
-            required: false,
-          },
-          {
-            model: GuestUser,
-            as: "GuestUser",
-            attributes: ["id", "email", "firstName", "lastName", "phone"],
-            required: false,
-          },
-          {
-            model: ShippingAddress,
-            as: "ShippingAddress",
-            attributes: [
-              "id",
-              "full_name",
-              "address",
-              "city",
-              "state",
-              "pincode",
-              "phone",
-            ],
-          },
-          {
-            model: OrderItem,
-            as: "OrderItems",
-            include: [
-              {
-                model: Product,
-                as: "Product",
-                attributes: ["id", "name", "slug"],
-                include: [
-                  {
-                    model: ProductImage,
-                    as: "ProductImages",
-                    attributes: ["image_url"],
-                    separate: true,
-                  },
-                ],
-              },
-              {
-                model: ProductVariation,
-                as: "ProductVariation",
-                attributes: ["id", "sku", "price", "attributes"],
-                required: false,
-                include: [
-                  {
-                    model: ProductImage,
-                    as: "VariationImages",
-                    attributes: ["image_url"],
-                    separate: true,
-                  },
-                ],
-              },
-            ],
-          },
-          {
-            model: OrderStatusHistory,
-            as: "OrderStatusHistories",
-            order: [["created_at", "DESC"]],
-            required: false,
-          },
-        ],
-      });
-
-      if (!order) {
-        return res.status(404).json({
-          success: false,
-          message: "Order not found with this order number",
-        });
-      }
-
-      // Determine if it's a guest order or registered user order
-      const isGuestOrder = !!order.guest_user_id;
-      const customerInfo = isGuestOrder ? order.GuestUser : order.User;
-
-      const orderJson = order.toJSON ? order.toJSON() : order;
-      const orderCreatedAt = orderJson.created_at || orderJson.createdAt || null;
-      const orderUpdatedAt = orderJson.updated_at || orderJson.updatedAt || null;
-
-      res.json({
-        success: true,
-        data: {
-          order: {
-            id: order.id,
-            order_number: order.order_number,
-            total_amount: order.total_amount,
-            shipping_fee: order.shipping_fee,
-            discount_amount: order.discount_amount,
-            final_amount: order.final_amount,
-            payment_type: order.payment_type,
-            status: order.status,
-            payment_status: order.payment_status,
-            tracking_number: order.tracking_number,
-            courier_name: order.courier_name,
-            tracking_url: order.tracking_url,
-            shipping_waybill: order.shipping_waybill,
-            created_at: orderCreatedAt,
-            createdAt: orderCreatedAt,
-            updated_at: orderUpdatedAt,
-            updatedAt: orderUpdatedAt,
-          },
-          customer: {
-            type: isGuestOrder ? "guest" : "registered",
-            info: customerInfo,
-          },
-          shipping_address: order.ShippingAddress,
-          items: order.OrderItems.map((item) => ({
-            id: item.id,
-            product: {
-              id: item.Product.id,
-              name: item.Product.name,
-              slug: item.Product.slug,
-              image: item.ProductVariation?.VariationImages?.[0]?.image_url || item.Product.ProductImages?.[0]?.image_url || null,
-            },
-            variation: item.ProductVariation
-              ? {
-                  id: item.ProductVariation.id,
-                  sku: item.ProductVariation.sku,
-                  price: item.ProductVariation.price,
-                  attributes: item.ProductVariation.attributes,
-                }
-              : null,
-            quantity: item.quantity,
-            price: item.price,
-            total_price: item.subtotal,
-          })),
-          status_history: order.OrderStatusHistories.map((history) => ({
-            id: history.id,
-            status: history.status,
-            notes: history.notes,
-            created_at: history.created_at,
-            created_by: history.created_by,
-          })),
-        },
-      });
-    } catch (error) {
-      logger.error("Error tracking order by order number:", error);
-      res.status(500).json({
-        success: false,
-        message: "Failed to track order",
-        error: error.message,
-      });
-    }
-  };
-
 
   // Backward-compatibility re-shim for functions migrated OUT of this file.
   // When a function moves to controller/orders/<domain>Controller.js, add a

@@ -429,37 +429,14 @@ async function refundOrphanPayment(paymentId, actor) {
     return { success: false, error: truth ? `Razorpay shows this payment as “${truth.status}” — nothing to refund` : 'Razorpay has no payment for this checkout' };
   }
 
-  const [, claimed] = await sequelize.query(
-    "UPDATE payments SET status = 'refund_pending', updated_at = NOW() WHERE id = ? AND status IN ('pending','failed','successful')",
-    { replacements: [payment.id], type: sequelize.QueryTypes.UPDATE }
-  );
-  if (!claimed) return { success: true, skipped: true, reason: 'already being refunded' };
-
-  const rupees = Number(truth.amount) / 100;
-  let refund;
   try {
-    refund = await razorpayService.createRefund(truth.id, {
-      amount: rupees, brandId: payment.brand_id || 1,
-      notes: { reason: 'Paid but no order was created', admin_id: actor?.id || null },
-    });
+    const { processOrphanRefund } = require('./refundService.js');
+    const { refund } = await processOrphanRefund(payment.id, truth, actor?.id || null);
+    return { success: true, refunded: refund.completed, pending: !refund.completed, amount: refund.amount,
+      refundId: refund.razorpay_refund_id, attemptReference: refund.attempt_reference };
   } catch (err) {
-    await sequelize.query('UPDATE payments SET status = ? WHERE id = ?', { replacements: [payment.status, payment.id], type: sequelize.QueryTypes.UPDATE });
     return { success: false, error: err.message };
   }
-  await sequelize.transaction(async (t) => {
-    await Payment.update({
-      status: 'refunded', transaction_id: payment.transaction_id || truth.id,
-      notes: `Full refund: ₹${rupees}. Razorpay refund ID: ${refund.id}. Reason: paid but no order was created`,
-    }, { where: { id: payment.id }, transaction: t });
-    await Payment.create({
-      order_id: null, user_id: payment.user_id, guest_user_id: payment.guest_user_id, payment_type: 'razorpay',
-      transaction_id: refund.id, razorpay_order_id: payment.razorpay_order_id, amount_paid: -Math.round(rupees * 100),
-      status: 'refunded', payment_gateway: 'Razorpay', brand_id: payment.brand_id || 1,
-      notes: 'Refund: paid but no order was created',
-    }, { transaction: t });
-  });
-  logger.info(`[reconcile] refunded orphan payment ${payment.id} (${truth.id}) ₹${rupees} — refund ${refund.id}${actor ? ` by user ${actor.id}` : ''}`);
-  return { success: true, refunded: true, amount: rupees, refundId: refund.id };
 }
 
 /**

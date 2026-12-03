@@ -215,12 +215,14 @@ class IThinkService {
    *   orderData.s_type     - service type: 'air', 'surface', 'ground', 'standard', 'priority' (optional)
    */
   async createForwardOrder(orderData, options = {}) {
-    await this.initialize();
+    let payload;
+    let submitted = false;
     try {
+      await this.initialize();
       logger.debug(`=== iThink Create ${options.reverse ? 'Reverse (Return)' : 'Forward'} Order ===`);
       this.validateOrderData(orderData);
 
-      const payload = this.formatOrderDataForIThink(orderData);
+      payload = this.formatOrderDataForIThink(orderData);
       // Reverse (return) pickup: same endpoint, order_type=reverse, always Prepaid.
       // iThink picks the goods up from the consignee (the customer) and returns
       // them to the warehouse (pickup_address_id / return_address_id).
@@ -247,6 +249,7 @@ class IThinkService {
       }));
       logger.debug('iThink API Request URL:', `${this.baseURL}/api_v3/order/add.json`);
       logger.debug('iThink API Request Headers:', { 'Content-Type': 'application/json' });
+      submitted = true;
       const response = await this.axiosInstance.post('/api_v3/order/add.json', payload);
 
       let responseData = response.data;
@@ -447,11 +450,15 @@ class IThinkService {
           field_issues: this._diagnoseBookingPayload(p),
         };
       } catch (_) { /* diagnostics must never mask the real error */ }
+      if (!options.reverse && !submitted) {
+        return { success: false, requiresReview: false, message: error.message };
+      }
       const providerReply = typeof error.response?.data === 'string'
         ? error.response.data : JSON.stringify(error.response?.data) || '';
       if (!options.reverse && (isUnconfirmedIThinkBooking(providerReply) || (error.request && !error.response) || error.response?.status >= 500 ||
           /returned null response|invalid JSON/i.test(error.message))) {
-        return { success: false, requiresReview: true, message: AWB_REVIEW_MESSAGE };
+        const confirmed = await this.findBookedShipment(orderData.orderId, payload?.data?.shipments?.[0]?.order_date);
+        return confirmed || { success: false, requiresReview: true, message: AWB_REVIEW_MESSAGE };
       }
       this.handleApiError(error, 'Create Forward Order');
     }
@@ -463,6 +470,7 @@ class IThinkService {
     const [, day, month, year] = date;
     const shipmentDate = `${year}-${month}-${day}`;
     try {
+      await this.initialize();
       const { data: response } = await this.axiosInstance.post('/api_v3/order/get_details.json', {
         data: {
           ...this._authData(), order_no: orderNumber, awb_number_list: '',
@@ -483,22 +491,9 @@ class IThinkService {
     }
   }
 
-  /**
-   * Create or update — mirrors ShippingService interface.
-   * iThink doesn't have a native "update" so we cancel + recreate if needed.
-   */
   async createOrUpdateForwardOrder(orderData) {
-    await this.initialize();
-    try {
-      logger.debug('=== iThink Create/Update Forward Order ===');
-      return await this.createForwardOrder(orderData);
-    } catch (error) {
-      console.error('iThink createOrUpdateForwardOrder error:', error.message);
-      throw error;
-    }
+    return this.createForwardOrder(orderData);
   }
-
-  // ── Validation ──────────────────────────────────────────────────────────
 
   validateOrderData(orderData) {
     const required = [
@@ -573,7 +568,8 @@ class IThinkService {
     // iThink expects DD-MM-YYYY HH:MM:SS (the doc example is "29-09-2021 00:01:00").
     // A date-only value can be rejected with the generic "Some error occured".
     const pad = (n) => String(n).padStart(2, '0');
-    const orderDate = `${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+    const bookingDate = orderData.bookingDate || `${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()}`;
+    const orderDate = `${bookingDate} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
 
     // REQUIRE explicit courier selection - NO DEFAULT FALLBACK
     // User must manually select courier via /sync-with-courier endpoint

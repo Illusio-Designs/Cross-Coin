@@ -10,6 +10,5 @@ export default async function OrderConfirmationPage({ searchParams }) {
   const order = String(sp.order || '').slice(0, 64);
   const id = String(sp.id || '').replace(/\D/g, '').slice(0, 12);
   const oid = String(sp.oid || '').slice(0, 64);
-  const ost = String(sp.ost || '').toUpperCase().slice(0, 32);
-  return <OrderConfirmationClient key={order || oid} order={order} id={id} oid={oid} ost={ost} />;
+  return <OrderConfirmationClient key={order || oid} order={order} id={id} oid={oid} />;
 }

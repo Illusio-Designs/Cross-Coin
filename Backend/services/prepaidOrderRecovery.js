@@ -1,6 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const store = require('./prepaidRecoveryStore.js');
-const { razorpayPaymentReferences, razorpayOrderReferences, verifyShiprocketRecovery } = require('../utils/shiprocketPaymentRecovery.js');
+const { razorpayPaymentReferences, razorpayOrderReferences, verifyShiprocketRecovery, isSuccessfulPaymentStatus, isCompletedCheckout } = require('../utils/shiprocketPaymentRecovery.js');
 const { logger } = require('../config/logging.js');
 const { getSharedPayment } = require('./sharedRazorpayPayments.js');
 
@@ -11,8 +11,7 @@ let recentOrdersUntil = 0;
 
 function referencesOf(order) {
   const entries = Array.isArray(order.payments) ? order.payments.filter(Boolean) : [];
-  const successful = entries.filter((entry) => ['captured', 'success', 'successful', 'paid', 'completed']
-    .includes(String(entry.status || entry.payment_status || '').toLowerCase()));
+  const successful = entries.filter((entry) => isSuccessfulPaymentStatus(entry.status || entry.payment_status));
   const candidates = successful.length === 1 ? successful : entries.length <= 1 ? entries : [];
   const payIds = new Set([order, ...candidates].flatMap(razorpayPaymentReferences));
   const orderIds = new Set([order, ...candidates].flatMap(razorpayOrderReferences));
@@ -86,7 +85,7 @@ async function discoverCheckout(payment, hint, searchRecent) {
         matches.set(`${stamped}:${candidate.ref}`, { ...candidate, details });
       } catch (error) {
         rejected = error;
-        if (String(details.payment_status || '').toLowerCase() !== 'success') unavailable = true;
+        if (!isSuccessfulPaymentStatus(details.payment_status)) unavailable = true;
       }
     }
   }
@@ -100,7 +99,7 @@ async function discoverCheckout(payment, hint, searchRecent) {
         if (gateway?.id === payment.order_id) ref = fromNotes(gateway.notes);
       } catch (error) {
         logger.warn(`[prepaid-recovery] Razorpay order metadata unavailable for ${payment.order_id}: ${error.message}`);
-        if (!candidates.size && !searchRecent) throw message('Razorpay confirmed the payment, but its order details could not be loaded. Retry or enter the Shiprocket checkout reference.', 502, true);
+        if (!candidates.size && !searchRecent) throw message('Razorpay confirmed the payment, but its order details could not be loaded. Confirmation will be checked again.', 502, true);
       }
     }
     if (ref) {
@@ -155,6 +154,19 @@ async function resolvePayment(payment, hint, searchRecent) {
   const { findRazorpayOrderMatches } = require('./razorpayOrderMatching.js');
   const match = (await findRazorpayOrderMatches([payment])).get(payment.id);
   if (match.issue) throw message(match.issue);
+  if (match.pending && (!match.linked ||
+      (!['refund_pending', 'partial_refund', 'refunded'].includes(match.linked.order_payment_status) &&
+        (match.linked.order_payment_status !== 'paid' || !['successful', 'completed'].includes(match.linked.status))))) {
+    const { Payment } = require('../model/paymentModel.js');
+    const record = await Payment.findByPk(match.pending.id);
+    if (!record) throw message('The native payment record could not be loaded.', 502, true);
+    const session = !record.order_id && await require('./stockReservationService.js').getReservationByRazorpayOrder(payment.order_id);
+    if (!record.order_id && !session) throw message('Waiting for the saved checkout details.', 502, true);
+    const result = await require('./razorpayCaptureService.js').completeNativeCapture(payment, {
+      record, session, source: 'recovery',
+    });
+    return { existing: result.order, recovered: result.changed };
+  }
   if (match.linked) return { existing: {
     id: match.linked.linked_order_id, order_number: match.linked.order_number, brand_id: match.linked.order_brand_id,
   } };
@@ -189,10 +201,10 @@ async function recover(row, { hint, actorId = null, verified, searchRecent = fal
     if (Number(payment.amount) !== Number(row.amount_paise) || (row.gateway_order_id && row.gateway_order_id !== payment.order_id)) {
       throw message('The captured amount or gateway order differs from the recorded payment.');
     }
-    const { existing, candidate } = await resolvePayment(payment, hint || (checkoutRef && brandId ? { ref: checkoutRef, brandId } : null), searchRecent);
+    const { existing, candidate, recovered } = await resolvePayment(payment, hint || (checkoutRef && brandId ? { ref: checkoutRef, brandId } : null), searchRecent);
     if (existing) {
       order = existing;
-      state = row.state === 'recovered' && Number(row.order_id) === Number(existing.id) ? 'recovered' : 'matched';
+      state = recovered || (row.state === 'recovered' && Number(row.order_id) === Number(existing.id)) ? 'recovered' : 'matched';
     } else {
       checkoutRef = candidate.ref;
       brandId = candidate.brandId;
@@ -230,12 +242,10 @@ async function recover(row, { hint, actorId = null, verified, searchRecent = fal
   return { state, reason, order };
 }
 
-async function claimPayment(id, { liveOnly = false } = {}) {
+async function claimPayment(id) {
   const lease = randomUUID();
   const pending = "historical = FALSE AND state = 'pending'";
-  const filter = !id ? `${pending} AND next_at <= UTC_TIMESTAMP()`
-    : liveOnly ? `payment_id = :id AND ${pending}`
-      : "payment_id = :id AND state IN ('pending','needs_manual_review','recovered','matched')";
+  const filter = id ? `payment_id = :id AND ${pending}` : `${pending} AND next_at <= UTC_TIMESTAMP()`;
   await store.query(`UPDATE prepaid_recovery SET lease = :lease, lease_until = UTC_TIMESTAMP() + INTERVAL 10 MINUTE
     WHERE ${filter} AND (lease_until IS NULL OR lease_until <= UTC_TIMESTAMP())
     ORDER BY historical ASC, next_at, payment_id LIMIT 1`, { lease, id });
@@ -248,7 +258,7 @@ async function claimPayment(id, { liveOnly = false } = {}) {
 async function handleCapture(payment) {
   if (!store.isCapture(payment)) return;
   await store.queueCaptures([payment]);
-  const row = await claimPayment(payment.id, { liveOnly: true });
+  const row = await claimPayment(payment.id);
   if (row) return recover(row);
 }
 
@@ -277,23 +287,9 @@ async function resumeCaptureForCheckout(brandId, ref, details, references) {
     }
   }
   if (!paymentId) return;
-  const row = await claimPayment(paymentId, { liveOnly: true });
+  const row = await claimPayment(paymentId);
   if (row) return recover(row, { hint: { ref, brandId, details }, verified });
   return { state: 'pending' };
-}
-
-async function manual(paymentId, { hint, actorId, verifyOnly = false, date } = {}) {
-  const payment = await verifyPayment(paymentId, { date });
-  if (verifyOnly) {
-    const { existing, candidate } = await resolvePayment(payment, hint);
-    return { existing, checkoutRef: candidate?.ref, brandId: candidate?.brandId,
-      orderBrandId: candidate?.orderBrandId,
-      itemCount: candidate?.details.cart_data.items.reduce((count, item) => count + Number(item.quantity), 0) };
-  }
-  await store.queueCaptures([payment], { historical: true });
-  const row = await claimPayment(paymentId);
-  if (!row) throw message('This payment is already being processed. Check it again shortly.');
-  return recover(row, { hint, actorId, verified: payment });
 }
 
 async function refreshInbox() {
@@ -317,7 +313,7 @@ async function refreshInbox() {
   }));
 }
 
-async function queueRecentCodOrders(now) {
+async function queueRecentCheckoutOrders(now) {
   const { isCodOrder } = require('./customCheckoutService.js');
   const candidates = new Map();
   const since = (now - 3600) * 1000;
@@ -325,7 +321,7 @@ async function queueRecentCodOrders(now) {
     const ref = String(order.platform_order_id || order.order_id || '').trim();
     const placed = Date.parse(order.created_at || order.createdAt || order.order_date || '');
     if (!store.validCheckoutRef(ref) || !Number.isFinite(placed) || placed < since || placed > now * 1000 ||
-        String(order.status || '').trim().toUpperCase() !== 'SUCCESS' || !isCodOrder(order, order.payments?.[0])) continue;
+        !isCompletedCheckout(order.status) || (!isCodOrder(order, order.payments?.[0]) && !isSuccessfulPaymentStatus(order.payment_status))) continue;
     candidates.set(`${brandId}:${ref}`, { brandId, ref });
   }
   if (!candidates.size) return;
@@ -383,7 +379,7 @@ async function run() {
     // Keep the window and its next page across outages and high-volume ticks.
     const now = Math.floor(Date.now() / 1000);
     if (Number(scan.recent_due)) {
-      try { await queueRecentCodOrders(now); } catch (error) { errors.push(`Recent Shiprocket COD scan: ${error.message}`); }
+      try { await queueRecentCheckoutOrders(now); } catch (error) { errors.push(`Recent Shiprocket checkout scan: ${error.message}`); }
       try {
         if (await scanRecentCaptures(now)) {
           await store.query(`UPDATE prepaid_recovery_schedule SET recent_due_at = UTC_TIMESTAMP() + INTERVAL 5 MINUTE
@@ -410,4 +406,4 @@ async function run() {
   }
 }
 
-module.exports = { manual, run, handleCapture, resumeCaptureForCheckout, requireOriginalCheckout, referencesOf };
+module.exports = { run, handleCapture, resumeCaptureForCheckout, requireOriginalCheckout, referencesOf };

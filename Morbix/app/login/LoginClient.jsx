@@ -1,5 +1,6 @@
 'use client';
 
+import { orderTrackingAfterLogin } from '../../lib/buyingFlow';
 import { useRef, useState } from 'react';
 import Link from 'next/link';
 import Icon from '@/components/Icon';
@@ -102,7 +103,7 @@ export default function LoginClient() {
     try {
       await loginWithOtp({ phone: digits, access_token: accessToken });
       await fetchUser();
-      window.location.replace('/account');
+      window.location.replace(orderTrackingAfterLogin(window.location.search) || '/account');
     } catch (err) {
       setError(err.message || 'Login failed. Please try again.');
       toast.error(err.message || 'Login failed. Please try again.');

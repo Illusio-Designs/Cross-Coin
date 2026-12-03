@@ -72,7 +72,7 @@ function Inner() {
                 <div>
                   <small style={{ fontSize: 10, letterSpacing: '.3em', textTransform: 'uppercase', color: 'var(--m-accent)' }}>Order</small>
                   <div className="m-crow__n">#{data.order.order_number}</div>
-                  <div className="m-jcard__meta" style={{ marginTop: 6 }}>{fmtDate(data.order.created_at || data.order.createdAt)} · {data.items?.length || 0} item(s) · {fmt(data.order.final_amount)}</div>
+                  <div className="m-jcard__meta" style={{ marginTop: 6 }}>{fmtDate(data.order.created_at || data.order.createdAt)}{data.order.final_amount != null ? ` · ${data.items?.length || 0} item(s) · ${fmt(data.order.final_amount)}` : ''}</div>
                 </div>
                 <span className="m-badge">{String(data.order.status || 'Pending').replace(/_/g, ' ')}</span>
               </div>
@@ -90,15 +90,17 @@ function Inner() {
               )}
             </div>
 
-            <div className="m-ordcard">
-              <h3 style={{ fontFamily: 'var(--m-d)', fontSize: 22, marginBottom: 14 }}>Items</h3>
-              {(data.items || []).map((it, i) => (
-                <div className="m-sumrow" key={i} style={{ borderTop: i ? '1px solid var(--m-line-soft)' : '0', paddingTop: 12 }}>
-                  <span>{(it.product?.name || it.Product?.name || 'Item')} × {it.quantity}</span>
-                  <span>{fmt(it.total_price || (parseFloat(it.price) * (it.quantity || 1)))}</span>
-                </div>
-              ))}
-            </div>
+            {data.items?.length > 0 && (
+              <div className="m-ordcard">
+                <h3 style={{ fontFamily: 'var(--m-d)', fontSize: 22, marginBottom: 14 }}>Items</h3>
+                {(data.items || []).map((it, i) => (
+                  <div className="m-sumrow" key={i} style={{ borderTop: i ? '1px solid var(--m-line-soft)' : '0', paddingTop: 12 }}>
+                    <span>{(it.product?.name || it.Product?.name || 'Item')} × {it.quantity}</span>
+                    <span>{fmt(it.total_price || (parseFloat(it.price) * (it.quantity || 1)))}</span>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {data.shipping_address ? (
               <div className="m-ordcard">
@@ -109,7 +111,7 @@ function Inner() {
             ) : null}
           </>
         ) : (!loading && !error) ? (
-          <div className="m-empty"><h3>Your shipment, in real time</h3><p>Enter your order number above to view its status, timeline and items.</p></div>
+          <div className="m-empty"><h3>Your shipment, in real time</h3><p>Enter your order number above to view its shipment status and timeline.</p></div>
         ) : null}
       </div>
     </>

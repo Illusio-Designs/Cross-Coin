@@ -1,6 +1,6 @@
 import Head from 'next/head';
 import { R } from '@/components/test/routes';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import TestLayout from '../../components/test/TestLayout';
 import { trackOrder, trackByAwb } from '../../components/test/real';
@@ -18,9 +18,8 @@ export default function TestTrack() {
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
 
-  const submit = async (e) => {
-    e.preventDefault();
-    const v = term.trim();
+  const runTrack = useCallback(async (reference, mode) => {
+    const v = reference.trim();
     if (!v) return;
     setErr(''); setLoading(true); setOrder(null);
     try {
@@ -28,7 +27,18 @@ export default function TestTrack() {
       if (o) setOrder(o); else setErr(mode === 'awb' ? 'No shipment found for that AWB / tracking number.' : 'No order found for that number. Check and try again.');
     } catch (_) { setErr('Could not look up that order right now.'); }
     finally { setLoading(false); }
-  };
+  }, []);
+
+  const linkedOrder = router.query.order;
+  useEffect(() => {
+    if (typeof linkedOrder === 'string' && linkedOrder.trim()) {
+      setMode('order');
+      setTerm(linkedOrder);
+      runTrack(linkedOrder, 'order');
+    }
+  }, [linkedOrder, runTrack]);
+
+  const submit = (e) => { e.preventDefault(); runTrack(term, mode); };
 
   // /api/orders/track/* answers { order: {...}, items: [...], ... } — read the
   // order fields from `order.order` when present, else from the object itself.
@@ -88,6 +98,18 @@ export default function TestTrack() {
               {awb && !cancelled ? <span>· AWB {awb}</span> : null}
               {payment ? <span>· {payment}</span> : null}
             </div>
+            {order.verified === false && <p className="mono"><a href={`/login?track_order=${encodeURIComponent(info.order_number)}`}>Verify phone number</a> using the phone number from checkout to see your order details here.</p>}
+            {order.shipping_address && (
+              <p className="mono">Delivery to {[
+                order.shipping_address.full_name, order.shipping_address.address, order.shipping_address.city,
+                order.shipping_address.state, order.shipping_address.pincode, order.shipping_address.phone,
+              ].filter(Boolean).join(', ')}</p>
+            )}
+            {Array.isArray(order.status_history) && order.status_history.length > 0 && (
+              <ol className="trackitems">
+                {order.status_history.map((event, index) => <li key={index}>{orderStatusLabel(event.status)} {fmt(event.created_at)}</li>)}
+              </ol>
+            )}
             {note && <p className="mono" role="status" style={{ border: '2px solid var(--crimson)', borderRadius: 4, background: 'color-mix(in srgb,var(--crimson) 8%,var(--surface))', color: 'var(--ink)', fontSize: 12.5, lineHeight: 1.55, padding: '10px 12px', margin: '14px 0 0' }}>{note}</p>}
             {cancelled && <p className="mono" style={{ color: 'var(--ink-faint)', fontSize: 12.5, margin: '14px 0 0' }}>This order was cancelled and won&rsquo;t be shipped.</p>}
             {Array.isArray(items) && items.length > 0 && (

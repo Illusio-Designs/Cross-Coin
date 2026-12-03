@@ -129,7 +129,7 @@ test('a replayed capture does not create an order if Razorpay already refunded i
 test('exhausted checkout retries leave a review record and alert the administrator', async () => {
   current.attempts = 6;
   store.readCheckouts.mockResolvedValue([]);
-  await expect(recovery.manual(payment.id)).resolves.toMatchObject({ state: 'needs_manual_review' });
+  await expect(recovery.handleCapture(payment)).resolves.toMatchObject({ state: 'needs_manual_review' });
   expect(ingestVerifiedOrder).not.toHaveBeenCalled();
   expect(notify).toHaveBeenCalledWith('Prepaid order needs review', expect.arrayContaining([payment.id]),
     { dedupeKey: `prepaid-recovery:${payment.id}` });
@@ -174,21 +174,13 @@ test('the recovery job finds a recent exact provider reference when both callbac
 
 test('verification rejects missing customer data before creating an order', async () => {
   fetchProviderOrder.mockResolvedValue({ ...details, shipping_address: {} });
-  await expect(recovery.manual(payment.id, { verifyOnly: true })).rejects.toThrow('original customer name');
-  expect(ingestVerifiedOrder).not.toHaveBeenCalled();
-});
-
-test('an on-demand checkout check returns the verified summary without queuing or creating an order', async () => {
-  await expect(recovery.manual(payment.id, { verifyOnly: true })).resolves.toMatchObject({
-    checkoutRef: details.platform_order_id, brandId: 8, orderBrandId: 8, itemCount: 1,
-  });
-  expect(store.queueCaptures).not.toHaveBeenCalled();
+  await expect(recovery.handleCapture(payment)).resolves.toMatchObject({ state: 'pending', reason: expect.stringContaining('original customer name') });
   expect(ingestVerifiedOrder).not.toHaveBeenCalled();
 });
 
 test('a payment already linked to an order returns the order without importing again', async () => {
   findRazorpayOrderMatches.mockResolvedValue(new Map([[payment.id, { linked: { linked_order_id: 42, order_number: 'VQ-42' } }]]));
-  await expect(recovery.manual(payment.id)).resolves.toMatchObject({ state: 'matched', order: { id: 42 } });
+  await expect(recovery.handleCapture(payment)).resolves.toMatchObject({ state: 'matched', order: { id: 42 } });
   expect(ingestVerifiedOrder).not.toHaveBeenCalled();
 });
 
@@ -239,10 +231,10 @@ test('a fresh exact hit in the shared daily list verifies when the single-paymen
   razorpay.getPayment.mockRejectedValue(Object.assign(new Error('The ID provided does not exist'), { providerStatus: 400 }));
   const list = jest.fn().mockResolvedValue({ items: [{ ...payment, id: 'pay_sameamount', created_at: at }, { ...payment, created_at: at }] });
   razorpay.getInstance.mockResolvedValue({ payments: { all: list } });
-  await expect(recovery.manual(payment.id, { date: '2025-02-01', verifyOnly: true }))
-    .resolves.toMatchObject({ checkoutRef: details.platform_order_id, itemCount: 1 });
+  current.source_at = new Date(at * 1000);
+  await expect(recovery.handleCapture(payment)).resolves.toMatchObject({ state: 'recovered' });
   expect(list).toHaveBeenCalledWith({ from: at - 18 * 3600, to: at + 6 * 3600 - 1, count: 100, skip: 0 });
-  expect(ingestVerifiedOrder).not.toHaveBeenCalled();
+  expect(ingestVerifiedOrder).toHaveBeenCalledTimes(1);
 });
 
 test('the worker retries using the capture date and refuses IDs missing from the shared list', async () => {
@@ -259,8 +251,9 @@ test('the worker retries using the capture date and refuses IDs missing from the
 test('a gateway metadata outage returns a specific case message', async () => {
   store.readCheckouts.mockResolvedValue([]);
   razorpay.getOrder.mockRejectedValue(new Error('provider unavailable'));
-  await expect(recovery.manual(payment.id, { verifyOnly: true }))
-    .rejects.toThrow('Razorpay confirmed the payment, but its order details could not be loaded');
+  await expect(recovery.handleCapture(payment)).resolves.toMatchObject({
+    state: 'pending', reason: expect.stringContaining('Razorpay confirmed the payment, but its order details could not be loaded'),
+  });
 });
 
 test('recovers references when the provider puts both identifiers on the checkout itself', () => {
@@ -269,7 +262,7 @@ test('recovers references when the provider puts both identifiers on the checkou
   })).toEqual({ paymentId: payment.id, gatewayOrderId: payment.order_id });
 });
 
-test('the scheduled scan queues recent completed COD orders after a missed callback', async () => {
+test('the scheduled scan imports recent verified COD and prepaid orders after missed callbacks', async () => {
   const now = Date.now() + 120000;
   const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
   const created_at = new Date(now - 600000).toISOString();
@@ -282,7 +275,7 @@ test('the scheduled scan queues recent completed COD orders after a missed callb
     { ...completed, platform_order_id: 'saved-cod' },
     { ...completed, platform_order_id: 'pending-cod', status: 'PENDING' },
     { ...completed, platform_order_id: 'old-cod', created_at: new Date(now - 7200000).toISOString() },
-    { ...completed, platform_order_id: 'prepaid', payment_type: 'PREPAID' },
+    { ...completed, platform_order_id: 'prepaid', payment_type: 'PREPAID', payment_status: 'success' },
   ] } });
   const { verifyAndIngest } = require('../../controller/customCheckoutController.js');
   verifyAndIngest.mockResolvedValue({ created: true, order_number: 'CC-1' });
@@ -292,13 +285,14 @@ test('the scheduled scan queues recent completed COD orders after a missed callb
     if (sql.includes('FROM prepaid_recovery_schedule')) return [{ recent_due: 1 }];
     if (sql.includes('FROM orders WHERE idempotency_key')) return [{ idempotency_key: 'cco:saved-cod' }];
     if (sql.includes('FROM prepaid_capture_cursor')) return [{ completed_through: Math.floor(now / 1000), next_offset: 0 }];
-    if (sql.includes('FROM prepaid_checkout_inbox')) return [{ brand_id: 8, checkout_ref: 'unsaved-cod', attempts: 0 }];
+    if (sql.includes('FROM prepaid_checkout_inbox')) return [{ brand_id: 8, checkout_ref: 'unsaved-cod', attempts: 0 }, { brand_id: 8, checkout_ref: 'prepaid', attempts: 0 }];
     return [];
   });
   try {
     await expect(recovery.run()).resolves.toMatchObject({ status: 'ok' });
-    expect(store.rememberCheckout.mock.calls).toEqual([[8, 'unsaved-cod'], [8, 'unsaved-cod', {}, true]]);
+    expect(store.rememberCheckout.mock.calls).toEqual([[8, 'unsaved-cod'], [8, 'prepaid'], [8, 'unsaved-cod', {}, true], [8, 'prepaid', {}, true]]);
     expect(verifyAndIngest).toHaveBeenCalledWith(8, 'unsaved-cod');
+    expect(verifyAndIngest).toHaveBeenCalledWith(8, 'prepaid');
     expect(ingestVerifiedOrder).not.toHaveBeenCalled();
   } finally {
     clock.mockRestore();

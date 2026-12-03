@@ -3,7 +3,6 @@ const shiprocketCheckoutOnly = require('../middleware/shiprocketCheckoutOnly.js'
 const {
     getAllOrders, getUserOrders, getOrder,
     createOrder, createGuestOrder, quoteManualOrder, createManualOrder,
-    trackOrderByAWB, trackOrderByOrderNumber,
     cancelOrder, adminCancelOrder, adminRefundOrder, adminDeleteOrder, confirmOrder,
     updateAwbNumber, initiateReturn,
     updateOrderAddress,
@@ -11,11 +10,12 @@ const {
 // checkAddressQuality has been migrated to the domain-grouped file.
 const { checkAddressQuality } = require('../controller/orders/createController.js');
 const { addDeliveryCall } = require('../controller/orders/deliveryCallController.js');
+const { trackOrderByAWB, trackOrderByOrderNumber } = require('../controller/orders/trackingController.js');
 const {
     cancelOrdersInShipping,
     getShippingTrackingForOrder, getShippingLabelForOrder, getShippingCouriers,
     handleShippingWebhook, syncSingleOrderWithShipping, getShippingWebhookEvents,
-    getAvailableCouriers, syncWithCourier, recoverIThinkBooking,
+    getAvailableCouriers, syncWithCourier, recoverIThinkBooking, checkIThinkBooking,
     generateLabelForOrder,
 } = require('../controller/orderShippingController.js');
 const {
@@ -23,7 +23,7 @@ const {
     markLabelDownloaded, downloadLabel, bulkDownloadLabels,
     getPendingLabels, getLabelDownloadStats,
 } = require('../controller/orderLabelController.js');
-const { isAuthenticated, isOrderManager } = require('../middleware/authMiddleware.js');
+const { isAuthenticated, isOrderManager, optionalAuth } = require('../middleware/authMiddleware.js');
 const { validateBody, schemas } = require('../utils/validate.js');
 const { validateBody: zValidateBody, validateQuery: zValidateQuery, z, schemas: zSchemas } = require('../middleware/validate.js');
 const { verifyWebhookSignature } = require('../middleware/webhookSignature.js');
@@ -89,6 +89,7 @@ const requireManualPaymentId = (schema) => schema.refine(
 const trackByAwbSchema = z.object({
   awb: z.string().trim().min(5).max(50).optional(),
   awb_number: z.string().trim().min(5).max(50).optional(),
+  brand: z.string().optional(),
 }).refine((d) => !!(d.awb || d.awb_number), { message: 'awb (or awb_number) is required' });
 
 // ── Admin / Order Manager ─────────────────────────────────────────────────
@@ -114,6 +115,7 @@ router.post('/labels/bulk-download',    isAuthenticated, isOrderManager, bulkDow
 router.post('/labels/:orderId/downloaded', isAuthenticated, isOrderManager, markLabelDownloaded);
 router.get('/labels/:orderId/download', isAuthenticated, isOrderManager, downloadLabel);
 router.put('/:id/shipping/sync',       isAuthenticated, isOrderManager, syncSingleOrderWithShipping);
+router.post('/:id/shipping/check-booking', isAuthenticated, isOrderManager, checkIThinkBooking);
 router.post('/:id/shipping/recover',    isAuthenticated, isOrderManager, recoverIThinkBooking);
 router.get('/:id/shipping/couriers',   isAuthenticated, isOrderManager, getAvailableCouriers);
 router.post('/:id/sync-with-courier',  isAuthenticated, isOrderManager, syncWithCourier);
@@ -128,8 +130,8 @@ router.put('/:id/address',             isAuthenticated, isOrderManager, updateOr
 
 // ── Public ────────────────────────────────────────────────────────────────
 router.post('/guest-checkout',          shiprocketCheckoutOnly, validateBody(schemas.checkout), createGuestOrder);
-router.get('/track/awb',                zValidateQuery(trackByAwbSchema), trackOrderByAWB);
-router.get('/track/:order_number',      trackOrderByOrderNumber);
+router.get('/track/awb',                zValidateQuery(trackByAwbSchema), optionalAuth, trackOrderByAWB);
+router.get('/track/:order_number',      optionalAuth, trackOrderByOrderNumber);
 // Pre-checkout: client sends a typed address and gets back the COD
 // recommendation BEFORE picking a payment method (so we don't bail
 // the user out at submit time).

@@ -233,7 +233,7 @@ async function issueReturnRefund(ret, order, adminId, brandId) {
       returnId: ret.id,
     });
     if (result.refund.completed === false) {
-      return { ok: true, message: 'Refund requested. Awaiting payment provider confirmation.', refund: result.refund };
+      return { ok: true, message: 'Refund attempt saved. Awaiting payment provider confirmation.', refund: result.refund };
     }
     return { ok: true, message: `Refund of ₹${refundAmount} issued to the original payment method.`, refund: result && result.refund };
   }

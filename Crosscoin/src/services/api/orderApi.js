@@ -56,16 +56,21 @@ export const createGuestOrder = async (orderData) => {
   });
 };
 
+function trackingHeaders() {
+  const token = typeof window === 'undefined' ? null : localStorage.getItem('token');
+  return addBrandHeader(token ? { headers: { Authorization: `Bearer ${token}` } } : {});
+}
+
 export const trackOrderByOrderNumber = async (orderNumber) => {
   try {
-    const response = await axios.get(`${API_URL}/api/orders/track/${encodeURIComponent(orderNumber)}`, addBrandHeader());
+    const response = await axios.get(`${API_URL}/api/orders/track/${encodeURIComponent(orderNumber)}`, trackingHeaders());
     return response.data;
   } catch (error) { throw error.response?.data || error.message; }
 };
 
 export const trackOrderByAWB = async (awbNumber) => {
   try {
-    const response = await axios.get(`${API_URL}/api/orders/track/awb?awb_number=${encodeURIComponent(awbNumber)}`, addBrandHeader());
+    const response = await axios.get(`${API_URL}/api/orders/track/awb?awb_number=${encodeURIComponent(awbNumber)}`, trackingHeaders());
     return response.data;
   } catch (error) { throw error.response?.data || error.message; }
 };

@@ -15,26 +15,13 @@ export const metadata = pageMeta({ title: 'Order confirmation — Velmique Maiso
      On SUCCESS, CheckoutReturn confirms the order with the backend, then
      tracks the Purchase under our own order number, and empties the bag if
      the checkout was started from it (a single Buy now leaves it alone); any
-     other status means the payment didn't complete.
+     The server verifies the order using the checkout reference.
    A bare hit has no order to show, so it goes to the account's order list. */
 export default function OrderConfirmation({ searchParams }) {
-  const ost = (searchParams?.ost || '').toString().toUpperCase();
   const oid = (searchParams?.oid || '').toString().slice(0, 64);
   const ownOrder = (searchParams?.order || '').toString().slice(0, 64);
 
   if (!ownOrder && !oid) redirect('/account');
-
-  if (oid && ost !== 'SUCCESS') {
-    return (
-      <section className="m-section"><div className="m-wrap m-oc">
-        <div className="m-oc__badge m-oc__badge--warn" aria-hidden="true">!</div>
-        <span className="m-eyebrow">Payment not completed</span>
-        <h1>Your order isn&rsquo;t placed yet.</h1>
-        <p className="m-oc__lede">The checkout didn&rsquo;t go through{ost ? ` (${ost.toLowerCase()})` : ''}, so we couldn’t confirm the order. Check your payment status before trying again. Your bag is saved — you can try again whenever you&rsquo;re ready.</p>
-        <CheckoutReturn mode="retry" />
-      </div></section>
-    );
-  }
 
   return (
     <section className="m-section"><div className="m-wrap m-oc">

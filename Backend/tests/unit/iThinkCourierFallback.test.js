@@ -296,9 +296,11 @@ test('the worker holds an already queued retry when the saved reply says the pac
   const update = jest.spyOn(Order, 'update').mockResolvedValue([1]);
   jest.spyOn(Order, 'findByPk').mockResolvedValue({ ...order, shipping_sync_error: previousError });
   const resolve = jest.spyOn(shipping, 'resolveProviderForOrder');
+  const check = jest.spyOn(shipping, 'checkExistingIThinkBooking').mockResolvedValue({ success: false, requiresReview: true });
   registerWorkers();
   const processor = registerProcessor.mock.calls.find(([name]) => name === 'shipping:sync-order')[2];
   await expect(processor({ data: { orderId: order.id } })).resolves.toMatchObject({ requiresReview: true });
+  expect(check).toHaveBeenCalledWith(expect.objectContaining({ order_number: order.order_number }));
   expect(update).toHaveBeenCalledWith(
     expect.objectContaining({ shipping_sync_status: 'failed', pickup_hold_until: null }),
     { where: { id: order.id, shipping_waybill: null, shipping_sync_error: previousError } },
@@ -532,5 +534,37 @@ test('a reviewed retry never books when a shipment AWB exists only in the shipme
     .resolves.toMatchObject({ success: false, action: 'skipped' });
   expect(bookingOrder.reload).toHaveBeenCalledWith({ transaction, lock: true });
   expect(shipment).toHaveBeenCalledWith(expect.objectContaining({ where: { order_id: order.id }, transaction }));
+  expect(provider.createOrUpdateForwardOrder).not.toHaveBeenCalled();
+});
+
+test('a transport timeout reads the existing shipment before returning the booking result', async () => {
+  const provider = new IThinkService();
+  jest.spyOn(provider, 'initialize').mockResolvedValue(undefined);
+  jest.spyOn(provider, 'validateOrderData').mockImplementation(() => {});
+  jest.spyOn(provider, 'formatOrderDataForIThink').mockReturnValue({
+    data: { shipments: [{ order_date: '02-12-2026 15:00:00' }] },
+  });
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  const timeout = Object.assign(new Error('Request timed out'), { code: 'ECONNABORTED', request: {} });
+  const post = jest.fn().mockRejectedValueOnce(timeout).mockResolvedValueOnce({
+    data: { status: 'success', data: [{ order: 'ORDER-TEST', awb_no: '1234567890', latest_courier_status: 'Booked' }] },
+  });
+  provider.axiosInstance = { post };
+
+  await expect(provider.createForwardOrder({ orderId: 'ORDER-TEST', logistics: 'delhivery' }))
+    .resolves.toMatchObject({ success: true, waybill: '1234567890' });
+  expect(post.mock.calls.map(([path]) => path)).toEqual(['/api_v3/order/add.json', '/api_v3/order/get_details.json']);
+  expect(post.mock.calls[1][1].data).toMatchObject({ order_no: 'ORDER-TEST', start_date: '2026-12-02' });
+});
+
+test('an order cancelled before the locked booking read cannot submit to iThink', async () => {
+  const { OrderShipment } = require('../../model/orderShipmentModel.js');
+  jest.spyOn(OrderShipment, 'findOne').mockResolvedValue(null);
+  const bookingOrder = { ...order, status: 'confirmed' };
+  bookingOrder.reload = jest.fn(async () => { bookingOrder.status = 'cancelled'; });
+  const provider = { createOrUpdateForwardOrder: jest.fn() };
+
+  await expect(shipping.createOrderInShipping(bookingOrder, {}, provider, 'ithink', 'xpressbees', 'surface'))
+    .resolves.toMatchObject({ success: false, action: 'skipped' });
   expect(provider.createOrUpdateForwardOrder).not.toHaveBeenCalled();
 });

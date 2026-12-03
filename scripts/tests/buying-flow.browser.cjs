@@ -13,7 +13,7 @@ const next=`export const useRouter=()=>({isReady:true,query:Object.fromEntries(n
 for(const [brand,file]of Object.entries(files)){
 const base=brand==='Crosscoin'||brand==='Gripzus'?'src/':'';
 const thank=path.join(root,brand,base+'lib/thankYou.js');
-const sdk=`import {confirmVerifiedOrder} from '${root}/shared/frontend/buyingFlow.js';export const SR_SOURCE_KEY='fixture-source';export const confirmShiprocketOrder=(id)=>confirmVerifiedOrder('${brand}',id,async()=>{window.verifications=(window.verifications||0)+1;const result=new URLSearchParams(location.search).get('result');if(result==='pending')throw Error('unavailable');if(result==='recovering'&&window.verifications===1)throw Object.assign(Error('Still confirming'),{code:'CHECKOUT_CONFIRMATION_PENDING'});if(result==='malformed')return {ok:true};return {ok:true,order_number:'ORDER-1',value:799,items:[{id:'12',quantity:1}]};});export const confirmCheckoutReturn=confirmShiprocketOrder;`;
+const sdk=`import {confirmVerifiedOrder} from '${root}/shared/frontend/buyingFlow.js';export const SR_SOURCE_KEY='fixture-source';export const confirmShiprocketOrder=(id)=>confirmVerifiedOrder('${brand}',id,async()=>{window.verifications=(window.verifications||0)+1;const result=new URLSearchParams(location.search).get('result');if(result==='pending')throw Error('unavailable');if(result==='recovering'&&window.verifications===1)throw Object.assign(Error('Still confirming'),{code:'CHECKOUT_CONFIRMATION_PENDING'});if(result==='malformed')return {ok:true};if(result==='saved-only')return {ok:true,order_number:'ORDER-1',conversion_ready:false};return {ok:true,order_number:'ORDER-1',value:799,items:[{id:'12',quantity:1}]};});export const confirmCheckoutReturn=confirmShiprocketOrder;`;
 const pixel=`export const rememberBuyer=()=>{};export const fbPurchase=(order,data)=>{if(new URLSearchParams(location.search).get('effect')==='error')throw Error('pixel unavailable');(window.purchases||=[]).push({order,data});return Promise.resolve(true);};`;
 const stubs={'next/router':next,'next/head':'export default function Head(){return null}', 'next/link':`export default function Link({children,href,...props}){return <a href={href} {...props}>{children}</a>}`,'lucide-react':'export const CheckCircle=()=>null;export const XCircle=()=>null;export const Clock=()=>null;export const Truck=()=>null;'};
 const outfile=path.join(temp,brand+'.js');
@@ -31,7 +31,7 @@ await esbuild.build({stdin:{contents:`import React from 'react';import {createRo
  if(content)return {path:args.path,namespace:'fixture',pluginData:content};
  });build.onLoad({filter:/.*/,namespace:'fixture'},args=>({contents:args.pluginData,loader:'jsx',resolveDir:root}));}}]});
 for(const [query,want,tracked,cleared] of [
- ['?oid=provider&ost=SUCCESS','placed',true,true],['?oid=provider&ost=SUCCESS&result=recovering','placed',true,true],['?oid=provider&ost=SUCCESS&result=pending','pending',false,false],['?oid=provider&ost=SUCCESS&result=malformed','pending',false,false],['?order=ORDER-1&receipt=1','placed',true,false],['?order=invented','pending',false,false],['?oid=provider&ost=SUCCESS&effect=error','placed',false,true],['?order=ORDER-1&receipt=1&effect=error','placed',false,false]]){
+ ['?oid=provider&ost=SUCCESS','placed',true,true],['?oid=provider&ost=PENDING','placed',true,true],['?oid=provider&result=saved-only','placed',false,true],['?oid=provider&ost=SUCCESS&result=recovering','placed',true,true],['?oid=provider&ost=SUCCESS&result=pending','pending',false,false],['?oid=provider&ost=SUCCESS&result=malformed','pending',false,false],['?order=ORDER-1&receipt=1','placed',true,false],['?order=invented','pending',false,false],['?oid=provider&ost=SUCCESS&effect=error','placed',false,true],['?order=ORDER-1&receipt=1&effect=error','placed',false,false]]){
 const page=await browser.newPage({viewport:{width:390,height:844}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
 await page.route('https://fixture.test/**',r=>r.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));await page.goto('https://fixture.test/'+query);await page.addScriptTag({path:outfile});
 if(query.includes('result=recovering')){
@@ -42,6 +42,10 @@ if(query.includes('result=recovering')){
 await page.waitForFunction(want=>Array.from(document.querySelectorAll('h1')).some(el=>el.textContent.toLowerCase().includes(want)),want,{timeout:9000}).catch(async e=>{console.error(brand,query,errors,await page.locator('body').innerText());throw e;});
 if(query.includes('effect=error')&&query.includes('oid='))await page.waitForTimeout(650);
 const state=await page.evaluate(()=>({verifications:window.verifications||0,purchases:window.purchases||[],cleared:window.cleared||0,text:document.body.innerText}));
+if(want==='pending'&&query.includes('oid=')){
+  const check=page.getByRole('button',{name:'Check order status'});
+  if(await check.count()!==1 || !(await check.isEnabled()))throw Error('Pending checkout has no recheck action: '+brand);
+}
 if(want==='pending'&&/Your order is received|Order placed|is confirmed\./i.test(state.text))throw Error('Premature success copy: '+brand);
 if(query.includes('effect=error')&&query.includes('oid=')&&state.verifications!==1)throw Error('Analytics retriggered verification: '+brand);
 if(state.purchases.length!==(tracked?1:0)||!!state.cleared!==cleared||errors.length)throw Error(JSON.stringify({brand,query,state,errors}));

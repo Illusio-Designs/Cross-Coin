@@ -1,3 +1,4 @@
+import { orderTrackingAfterLogin } from '../../lib/buyingFlow';
 import Head from 'next/head';
 import { R } from '@/components/test/routes';
 import { useEffect, useRef, useState } from 'react';
@@ -72,7 +73,7 @@ export default function TestLogin() {
       async (data) => {
         const accessToken = typeof data === 'string' ? data : (data?.message || data?.token || data?.accessToken || JSON.stringify(data));
         const res = await loginOtp({ phone: digits, access_token: accessToken });
-        if (res.ok) { toast('Signed in ✓'); router.push(R.account); }
+        if (res.ok) { toast('Signed in ✓'); router.push(orderTrackingAfterLogin(window.location.search) || R.account); }
         else { setErr(res.message); setBusy(false); }
       },
       () => { setErr('Invalid code. Please try again.'); setBusy(false); },

@@ -4,7 +4,7 @@ jest.mock('../../model/bundleTierModel.js', () => ({ BundleTier: {} }));
 jest.mock('../../services/settingsHelper.js', () => ({}));
 jest.mock('../../services/customCheckoutService.js', () => ({
   createCheckoutToken: jest.fn(),
-  ensureProductsPushed: jest.fn(), fetchCheckoutOrder: jest.fn(), ingestCheckoutOrder: jest.fn(),
+  ensureProductsPushed: jest.fn(), findSavedCheckout: jest.fn(), fetchCheckoutOrder: jest.fn(), ingestCheckoutOrder: jest.fn(),
   parseAttrs: (attrs) => attrs || {},
   isCodOrder: () => false,
 }));

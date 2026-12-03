@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Search, Package, Truck, CheckCircle, MapPin, Phone, Clock } from 'lucide-react'
 import { trackOrder } from '@/lib/api/orders'
 import { trackingStep, orderStatusLabel, orderStatusTone, isCancelledStatus, orderStatusNote, paymentSummary } from '@/utils/orderStatus'
@@ -66,21 +66,22 @@ export default function TrackOrderClient() {
   const [addr, setAddr] = useState(null)
   const [tracking, setTracking] = useState(null)
   const [timeline, setTimeline] = useState([])
+  const [verified, setVerified] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  const handleTrack = async (e) => {
-    e.preventDefault()
-    if (!orderNumber.trim()) return
+  const runTrack = useCallback(async (reference) => {
+    if (!reference.trim()) return
     setLoading(true)
     setError('')
     setOrder(null); setItems([]); setAddr(null); setTracking(null); setTimeline([])
     try {
-      const res = await trackOrder(orderNumber.trim())
+      const res = await trackOrder(reference.trim())
       // Backend wraps the payload: { success, data: { order, items, shipping_address, ... } }
       const payload = res && res.data ? res.data : res
       const ord = payload.order || payload
       setOrder(ord)
+      setVerified(payload.verified)
       setItems(payload.items || ord.OrderItems || ord.items || [])
       setAddr(payload.shipping_address || ord.ShippingAddress || null)
       setTracking(payload.tracking || null)
@@ -90,7 +91,14 @@ export default function TrackOrderClient() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    const reference = new URLSearchParams(window.location.search).get('order')
+    if (reference) { setOrderNumber(reference); runTrack(reference) }
+  }, [runTrack])
+
+  const handleTrack = (e) => { e.preventDefault(); runTrack(orderNumber) }
 
   const currentStep = order ? trackingStep(order.status) : -1
   const statusNote = order ? orderStatusNote(order.status, order.payment_type) : ''
@@ -160,7 +168,7 @@ export default function TrackOrderClient() {
                 <div>
                   <p className="text-xs text-gray-400">Order Number</p>
                   <p className="text-sm font-bold text-brand-black">{order.order_number}</p>
-                  <p className="mt-1 text-[11px] text-gray-400">{items.length} item{items.length !== 1 ? 's' : ''}{order.final_amount != null ? ` · ₹${Number(order.final_amount).toFixed(0)}` : ''}</p>
+                  {items.length > 0 && <p className="mt-1 text-[11px] text-gray-400">{items.length} item{items.length !== 1 ? 's' : ''}{order.final_amount != null ? ` · ₹${Number(order.final_amount).toFixed(0)}` : ''}</p>}
                 </div>
                 <span className={`rounded-full px-3 py-1 text-[10px] font-semibold uppercase tracking-widest ${
                   statusTone === 'ok' ? 'bg-green-50 text-green-600' :
@@ -190,6 +198,10 @@ export default function TrackOrderClient() {
                     </div>
                   ))}
                 </div>
+              )}
+
+              {verified === false && (
+                <p className="mt-5 text-xs text-gray-600"><a className="underline" href={`/login?track_order=${encodeURIComponent(order.order_number)}`}>Verify phone number</a> using the phone number from checkout to see your order details here.</p>
               )}
 
               {/* Order items with thumbnails */}

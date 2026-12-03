@@ -13,20 +13,16 @@ const { OrderShipment } = require("../model/orderShipmentModel.js");
 const { Op } = require("sequelize");
 const { sequelize } = require("../config/db.js");
 const { logger } = require("../config/logging.js");
-const { setImmediate } = require("timers");
 const settingsHelper = require("../services/settingsHelper");
 const shippingValidationService = require('../services/shippingValidationService.js');
 const shippingProviderFactory = require('../services/shippingProviderFactory.js');
-const loyaltyService = require('../services/loyaltyService.js');
 const { getAddressHash } = require('../services/addressQualityService.js');
 const { AddressQualityScore } = require('../model/addressQualityScoreModel.js');
 const { auditLog: orderAuditLog } = require('../services/orderService.js');
 const crypto = require('crypto');
 const { deferTransactionEffect, commitTransaction, rollbackTransaction } = require('../utils/transactionEffects.js');
-const { paymentStatusAfterCancellation, cancellationRefundInfo } = require('../services/orderPaymentPolicy.js');
-
-// Use the same courier progression rules for pushed scans and tracking polls.
-const { shouldAdvanceOrderStatus } = require('../services/shipmentStatusPolicy.js');
+const { bookForwardShipment } = require('../services/forwardBookingAttemptService.js');
+const { applyShipmentTransition } = require('../services/shipmentTransitionService.js');
 
 // ── Shipping sync retry policy ──────────────────────────────────────────────
 // A transient failure (provider timeout / 5xx / auth blip) is worth retrying.
@@ -78,9 +74,9 @@ async function resolveProviderForOrder(order) {
     try {
       const shipment = await OrderShipment.findOne({
         where: { order_id: order.id },
-        attributes: ['provider'],
+        attributes: ['provider', 'waybill', 'tracking_number'],
       });
-      if (shipment?.provider) {
+      if (shipment?.provider && (shipment.waybill || shipment.tracking_number || order.shipping_waybill)) {
         const service = shippingProviderFactory.getProviderByName(shipment.provider, brandId);
         logger.debug(`📦 Using provider ${shipment.provider} (from order_shipments) for order ${order.order_number}`);
         return { service, name: shipment.provider };
@@ -230,82 +226,19 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
 }
 
 // ── Dual-write helper: sync shipment data to order_shipments table ──────
-async function upsertShipment(orderId, data, transaction = null) {
+async function upsertShipment(orderId, data, transaction = null, { required = false } = {}) {
   try {
     const opts = transaction ? { transaction } : {};
     const existing = await OrderShipment.findOne({ where: { order_id: orderId }, ...opts });
-    const payload = {
-      order_id: orderId,
-      provider: data.provider || existing?.provider || 'ithink',
-      provider_order_id: data.provider_order_id || data.shipping_order_id || null,
-      waybill: data.waybill || data.shipping_waybill || null,
-      tracking_number: data.tracking_number || null,
-      tracking_url: data.tracking_url || null,
-      route_code: data.route_code || data.shipping_route_code || null,
-      courier_id: data.courier_id || data.shipping_courier_id || null,
-      courier_name: data.courier_name || null,
-      label_url: data.label_url || data.shipping_label_url || null,
-      label_downloaded: data.label_downloaded ?? data.shipping_label_downloaded ?? false,
-      label_downloaded_at: data.label_downloaded_at || data.shipping_label_downloaded_at || null,
-      label_downloaded_by: data.label_downloaded_by || data.shipping_label_downloaded_by || null,
-      sync_status: data.sync_status || data.shipping_sync_status || 'pending',
-      sync_attempts: data.sync_attempts ?? data.shipping_sync_attempts ?? 0,
-      sync_error: data.sync_error || data.shipping_sync_error || null,
-      last_synced_at: data.last_synced_at || data.shipping_last_synced_at || null,
-    };
-    // Remove undefined values
-    Object.keys(payload).forEach(k => payload[k] === undefined && delete payload[k]);
     if (existing) {
-      await existing.update(payload, opts);
+      await existing.update(data, opts);
     } else {
-      await OrderShipment.create(payload, opts);
+      await OrderShipment.create({ provider: 'ithink', ...data, order_id: orderId }, opts);
     }
   } catch (err) {
+    if (required) throw err;
     logger.warn(`upsertShipment failed for order ${orderId}: ${err.message}`);
   }
-}
-
-// Handle Shipping webhook for order updates
-// Restore stock for a returned (RTO) order exactly once. The
-// rto_stock_restoration ledger doubles as the idempotency guard: if any row
-// exists for the order, stock was already put back (by the webhook, polling,
-// or an earlier RTO stage) and nothing is done. Returns units restored.
-const RTO_FAMILY = ['rto', 'rto delivered', 'returned_rto'];
-async function restoreRtoStockOnce(order, transaction, source, reason) {
-  const [[done]] = await sequelize.query(
-    'SELECT COUNT(*) AS n FROM rto_stock_restoration WHERE order_id = ?',
-    { replacements: [order.id], transaction }
-  );
-  if (Number(done?.n) > 0) return 0;
-
-  const items = await OrderItem.findAll({ where: { order_id: order.id }, transaction });
-  let units = 0;
-  for (const item of items) {
-    const deducted = Number(item.stock_deducted_quantity ?? item.quantity);
-    if (!item.variation_id || deducted <= 0) continue;
-    let before = 0, after = 0;
-    if (item.variation_id) {
-      const v = await ProductVariation.findByPk(item.variation_id, { transaction, lock: transaction ? transaction.LOCK.UPDATE : undefined });
-      if (v) {
-        before = Number(v.stock) || 0;
-        after = before + deducted;
-        await v.update({ stock: after }, { transaction });
-        units += deducted;
-      }
-    }
-    await sequelize.query(
-      `INSERT INTO rto_stock_restoration
-         (order_id, order_number, product_id, variation_id, quantity_restored, stock_before, stock_after, restored_by, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      { replacements: [order.id, order.order_number, item.product_id, item.variation_id || null,
-          deducted, before, after, source, `Auto-restored via ${source}. Reason: ${reason || 'RTO'}`], transaction }
-    );
-  }
-  deferTransactionEffect(transaction, `RTO loyalty ${order.order_number}`, () => {
-    loyaltyService.reversePointsLater(order.id, { reason: 'returned to us (RTO)' });
-  });
-  logger.info(`📦 RTO stock restored for ${order.order_number}: ${units} unit(s) via ${source}`);
-  return units;
 }
 
 module.exports.handleShippingWebhook = async (req, res) => {
@@ -416,16 +349,11 @@ module.exports.handleShippingWebhook = async (req, res) => {
     const order = await Order.findOne({
       where: { [Op.or]: lookup },
       include: [
-        { model: User, as: "User", attributes: ["id", "email", "username"] },
         {
           model: GuestUser,
           as: "GuestUser",
           attributes: ["id", "email", "firstName", "lastName"],
         },
-        {
-          model: Payment,
-          as: "Payment"
-        }
       ],
       transaction,
       lock: true,
@@ -449,84 +377,25 @@ module.exports.handleShippingWebhook = async (req, res) => {
 
     logger.debug(`📦 Processing webhook for Order: ${order.order_number}, Current Status: ${order.status}`);
 
-    // Update order with Shipping tracking information
-    const updateData = {};
-    if (waybill) updateData.tracking_number = waybill;
-    if (courier_name) updateData.courier_name = courier_name;
+    const tracking = {};
+    if (waybill) tracking.tracking_number = waybill;
+    if (courier_name) tracking.courier_name = courier_name;
+    const { statusAdvanced, status: orderStatus } = await applyShipmentTransition(order, mappedIncoming, {
+      transaction,
+      tracking,
+      syncedAt: new Date(),
+      source: 'shipping_webhook',
+      reason: rto_reason || remark,
+      notes: [
+        `Shipping webhook: ${status}`,
+        waybill && `AWB: ${waybill}`,
+        courier_name && `Courier: ${courier_name}`,
+        remark && `Remark: ${remark}`,
+        rto_reason && `RTO Reason: ${rto_reason}`,
+      ].filter(Boolean).join(' - '),
+    });
 
-    // Map Shipping status to our order status — but only ever move FORWARD.
-    let orderStatus = order.status;
-    const prevOrderStatus = order.status;
-    let statusAdvanced = false;
-    let webhookNotes = `Shipping webhook: ${status}`;
-
-    if (status) {
-      const mappedStatus = mappedIncoming;
-      if (shouldAdvanceOrderStatus(order.status, mappedStatus)) {
-        orderStatus = mappedStatus;
-        updateData.status = orderStatus;
-        statusAdvanced = true;
-
-        if (waybill) webhookNotes += ` - AWB: ${waybill}`;
-        if (courier_name) webhookNotes += ` - Courier: ${courier_name}`;
-        if (remark) webhookNotes += ` - Remark: ${remark}`;
-        if (rto_reason) webhookNotes += ` - RTO Reason: ${rto_reason}`;
-      } else {
-        // Stale / out-of-order / duplicate scan — keep the order where it is.
-        // The raw event is still stored above for the audit trail; we just
-        // don't let it drag the order status backward.
-        logger.info(`↩︎ Non-forward status "${mappedStatus}" ignored for ${order.order_number} (current: ${order.status})`);
-        webhookNotes = `Shipping webhook (kept ${order.status}, ignored non-forward ${mappedStatus})`;
-      }
-    }
-
-    // ===== AUTOMATIC RTO HANDLING =====
-    if (orderStatus === 'rto' && order.status !== 'rto') {
-      logger.debug(`🔄 Automatic RTO processing initiated for Order: ${order.order_number}`);
-
-      // Update payment status for COD orders — NO refund (nothing was paid).
-      // Rule: COD cancellations and RTO orders → no refund initiated.
-      if (order.payment_type === 'cod') {
-        updateData.payment_status = 'failed';
-        logger.debug(`💳 COD payment marked as failed for RTO order (no refund due)`);
-      }
-
-      // Prepaid RTO — do NOT refund yet and do NOT mark it 'refunded'. Rule: the
-      // refund is initiated ONLY after the returned product is received and
-      // confirmed at the warehouse (order status 'rto delivered'/'returned_rto',
-      // handled below). Here we only park the payment at 'refund_pending' so the
-      // books stay honest — the money has not moved.
-      if (order.payment_type !== 'cod' && order.payment_status === 'paid') {
-        updateData.payment_status = 'refund_pending';
-
-        const payment = order.Payment || null;
-        if (payment) {
-          await payment.update({
-            status: 'refund_pending',
-            notes: `RTO started — refund pending warehouse receipt. Reason: ${rto_reason || 'Return to Origin'}`
-          }, { transaction });
-
-          logger.debug(`⏳ Prepaid RTO parked at refund_pending (awaiting warehouse receipt): ₹${order.final_amount}`);
-          webhookNotes += ` - Prepaid refund pending warehouse receipt`;
-        }
-      }
-
-    }
-
-    // Stock comes back when the order ENTERS the RTO family (rto / rto delivered
-    // / returned_rto) from a live status — once per order, ledger-guarded.
-    // Orders already in RTO before this code had stock restored by the old DB
-    // trigger (no ledger rows), so a later 'rto delivered' must not restock again.
-    if (statusAdvanced && RTO_FAMILY.includes(orderStatus) && !RTO_FAMILY.includes(order.status)) {
-      const units = await restoreRtoStockOnce(order, transaction, 'shipping_webhook', rto_reason);
-      if (units > 0) webhookNotes += ` - Stock auto-restored: ${units} unit(s)`;
-    }
-
-    // Update order
-    if (Object.keys(updateData).length > 0) {
-      await order.update(updateData, { transaction });
-
-      // Dual-write to order_shipments
+    if (statusAdvanced || Object.keys(tracking).length) {
       await upsertShipment(order.id, {
         waybill: waybill || order.shipping_waybill,
         tracking_number: waybill || order.tracking_number,
@@ -534,48 +403,6 @@ module.exports.handleShippingWebhook = async (req, res) => {
         sync_status: 'synced',
         last_synced_at: new Date(),
       }, transaction);
-
-      // Credit loyalty points when an authenticated user's order is delivered.
-      // Gated on statusAdvanced so a duplicate "delivered" never double-credits.
-      if (statusAdvanced && orderStatus === "delivered" && order.user_id) {
-        try {
-          await loyaltyService.creditPoints(
-            order.user_id,
-            order.id,
-            order.final_amount,
-            order.brand_id || 1,
-            { transaction }
-          );
-        } catch (loyaltyErr) {
-          logger.warn(
-            `Loyalty credit skipped for order ${order.order_number}: ${loyaltyErr.message}`
-          );
-        }
-      }
-
-      // Add a status-history entry only on a real forward transition, so the
-      // order timeline isn't polluted by tracking-only refreshes or ignored
-      // out-of-order scans (those still live in shipment_webhook_events).
-      if (statusAdvanced) {
-        await OrderStatusHistory.create({
-          order_id: order.id,
-          status: orderStatus,
-          notes: webhookNotes,
-          created_by: "shipping_webhook",
-        }, { transaction });
-      }
-
-      logger.debug(`✅ Order ${order.order_number} updated:`, {
-        status: orderStatus,
-        tracking_number: waybill,
-        courier: courier_name,
-        payment_status: updateData.payment_status
-      });
-    }
-
-    if (statusAdvanced && ['rto delivered', 'returned_rto'].includes(orderStatus) && order.payment_type !== 'cod') {
-      deferTransactionEffect(transaction, `RTO refund ${order.order_number}`, () =>
-        require('../services/refundService.js').autoRefundOnRtoReceipt(order.id, `RTO received at warehouse (${rto_reason || 'Return to Origin'})`, null));
     }
 
     await commitTransaction(transaction);
@@ -593,67 +420,6 @@ module.exports.handleShippingWebhook = async (req, res) => {
       message: "Webhook processed successfully",
       order_number: order.order_number,
       status: orderStatus
-    });
-
-    // Send WhatsApp status notifications only on a real forward transition,
-    // so a duplicate/out-of-order webhook never re-pings the customer.
-    if (statusAdvanced) setImmediate(async () => {
-      try {
-        // Failed-delivery case: open on "undelivered", close on delivered/RTO/cancel.
-        await require('../services/ndrService.js').onStatus(order, orderStatus, rto_reason || remark)
-          .catch((e) => logger.warn(`NDR case update skipped for ${order.order_number}: ${e.message}`));
-        const whatsappService = require('../services/whatsappService.js');
-        const addr = await ShippingAddress.findOne({ where: { id: order.shipping_address_id } });
-        const phone = addr?.phone || order.GuestUser?.phone;
-        if (!phone) return;
-        const name = (addr?.full_name || order.GuestUser?.firstName || '').split(' ')[0] || 'there';
-
-        if ((orderStatus === 'shipped' || orderStatus === 'in transit')
-            && !['shipped', 'in transit'].includes(prevOrderStatus)) {
-          // "Shipped" once — the shipped → in transit step must not re-send it.
-          await whatsappService.sendOrderShipped(phone, {
-            name,
-            orderNumber: order.order_number,
-            awbNumber: waybill || order.shipping_waybill,
-            // trackingUrl omitted: sendOrderShipped builds the brand's own link.
-          }, order.brand_id || 1);
-        } else if (orderStatus === 'out for delivery') {
-          await whatsappService.sendOutForDelivery(phone, {
-            name,
-            orderNumber: order.order_number,
-            courierName: courier_name || order.courier_name || 'our courier partner'
-          }, order.brand_id || 1);
-        } else if (orderStatus === 'undelivered') {
-          await whatsappService.sendDeliveryFailed(phone, {
-            name, orderNumber: order.order_number, reason: rto_reason || remark,
-          }, order.brand_id || 1);
-        } else if (orderStatus === 'delivered') {
-          // One message on delivery: thank-you + GST invoice download.
-          await whatsappService.sendDeliveredWithInvoice(phone, { name, orderNumber: order.order_number }, order.brand_id || 1);
-        } else if (orderStatus === 'cancelled' || orderStatus === 'order cancelled') {
-          await whatsappService.sendOrderCancelled(phone, {
-            name,
-            orderNumber: order.order_number,
-            refundInfo: cancellationRefundInfo(order)
-          }, order.brand_id || 1);
-        } else if (orderStatus === 'rto' || orderStatus === 'rto delivered' || orderStatus === 'returned_rto') {
-          const isWarehouseReceipt = orderStatus === 'rto delivered' || orderStatus === 'returned_rto';
-          if (order.payment_type === 'cod') {
-            // COD RTO → no refund, ever. One notice is enough; only send it on the
-            // first RTO transition so a later 'rto delivered' doesn't double-ping.
-            if (!isWarehouseReceipt) {
-              await whatsappService.sendRtoCod(phone, { name, orderNumber: order.order_number }, order.brand_id || 1);
-            }
-          } else if (!isWarehouseReceipt) {
-            // Prepaid RTO just started — set the expectation, move no money.
-            await whatsappService.sendRtoPrepaid(phone, {
-              name, orderNumber: order.order_number, amount: Number(order.final_amount || 0).toFixed(2),
-            }, order.brand_id || 1);
-          }
-        }
-      } catch (waErr) {
-        logger.warn('WhatsApp status notification failed:', waErr.message);
-      }
     });
 
   } catch (error) {
@@ -846,7 +612,7 @@ module.exports.cancelOrdersInShipping = async (req, res) => {
 // Enhanced sync functions with comprehensive order management
 
 // Enhanced single order sync with comprehensive logic
-module.exports.enhancedSyncSingleOrder = async (order, transaction = null, provider = null, providerName = null, selectedLogistics = null, serviceType = null, reviewedBookingError = null) => {
+module.exports.enhancedSyncSingleOrder = async (order, transaction = null, provider = null, providerName = null, selectedLogistics = null, serviceType = null, reviewedBookingError = null, checkOnly = false) => {
   const localTransaction = transaction || await sequelize.transaction();
   const shouldCommit = !transaction;
   let bookedWaybill;
@@ -865,7 +631,7 @@ module.exports.enhancedSyncSingleOrder = async (order, transaction = null, provi
     const isSynced = !!order.shipping_waybill;
     const isSyncing = order.shipping_sync_status === 'syncing';
 
-    if (isSyncing) {
+    if (isSyncing && !checkOnly) {
       logger.debug(`⏳ Order ${order.order_number} is currently syncing. Skipping to avoid duplicate...`);
       if (shouldCommit) await commitTransaction(localTransaction);
 
@@ -874,6 +640,11 @@ module.exports.enhancedSyncSingleOrder = async (order, transaction = null, provi
         error: `Order ${order.order_number} is already being synced. Please wait.`,
         action: 'skipped'
       };
+    }
+
+    if (checkOnly && isSynced) {
+      if (shouldCommit) await commitTransaction(localTransaction);
+      return { success: true, waybill: order.shipping_waybill };
     }
 
     if (!isSynced) {
@@ -888,7 +659,7 @@ module.exports.enhancedSyncSingleOrder = async (order, transaction = null, provi
       let holdUntil = null, nextAllowed = null;
       try {
         const pickupSvc = require('../services/pickupScheduleService.js');
-        holdUntil = await pickupSvc.shouldHoldForPickup();
+        if (!checkOnly) holdUntil = await pickupSvc.shouldHoldForPickup();
         if (holdUntil) {
           try { nextAllowed = await pickupSvc.getNextPickupDate(); } catch (_) {}
         }
@@ -925,7 +696,7 @@ module.exports.enhancedSyncSingleOrder = async (order, transaction = null, provi
       // Sync button and bulk sync book directly with no manual pick — restoring
       // the previous auto-courier behaviour. The recursive calls pass an explicit
       // courier, so there is no loop; Shipping picks internally so it's unaffected.
-      if (providerName === 'ithink' && !selectedLogistics) {
+      if (providerName === 'ithink' && !selectedLogistics && !checkOnly) {
         logger.debug(`🔄 Order ${order.order_number}: no courier given — auto-selecting for iThink.`);
         const auto = await module.exports.autoSelectCourierWithFallback(order, provider, localTransaction);
         bookedWaybill = auto.result?.waybill;
@@ -941,14 +712,14 @@ module.exports.enhancedSyncSingleOrder = async (order, transaction = null, provi
 
       logger.debug(`📝 Order ${order.order_number} not synced. Creating in ${providerName}...`);
 
-      const createResult = await module.exports.createOrderInShipping(order, localTransaction, provider, providerName, selectedLogistics, serviceType, reviewedBookingError);
+      const createResult = await module.exports.createOrderInShipping(order, localTransaction, provider, providerName, selectedLogistics, serviceType, reviewedBookingError, checkOnly);
 
       if (createResult.success) {
         if (providerName === 'ithink') bookedWaybill = createResult.waybill;
         logger.debug(`✅ Order ${order.order_number} created in ${providerName}`);
 
         // "Packed & ready" WhatsApp — the order is now booked with a courier.
-        deferTransactionEffect(localTransaction, `packed notice ${order.order_number}`, async () => {
+        if (!createResult.already_synced) deferTransactionEffect(localTransaction, `packed notice ${order.order_number}`, async () => {
           try {
             const whatsappService = require('../services/whatsappService.js');
             const addr = await ShippingAddress.findOne({ where: { id: order.shipping_address_id } });
@@ -1055,7 +826,7 @@ module.exports.validateOrderForShipping = (order) => {
 // Create order at the active shipping provider for the order's brand.
 // Method name kept for backward compatibility; despite "Shipping" in the name it
 // dispatches to whichever provider is currently configured (Shipping or iThink).
-module.exports.createOrderInShipping = async (order, transaction, provider = null, providerName = null, selectedLogistics = null, serviceType = null, reviewedBookingError = null) => {
+module.exports.createOrderInShipping = async (order, transaction, provider = null, providerName = null, selectedLogistics = null, serviceType = null, reviewedBookingError = null, checkOnly = false) => {
   let bookedWaybill;
   try {
     if (!provider) {
@@ -1066,133 +837,98 @@ module.exports.createOrderInShipping = async (order, transaction, provider = nul
 
     logger.debug(`🚀 Creating order ${order.order_number} in ${providerName}...${selectedLogistics ? ` with courier: ${selectedLogistics}` : ''}`);
 
-    // Reload order to get latest data and prevent race conditions
-    await order.reload({ transaction, ...(reviewedBookingError ? { lock: true } : {}) });
+    await order.reload({ transaction, lock: true });
 
-    if (reviewedBookingError) {
-      const existingShipment = await OrderShipment.findOne({
-        where: { order_id: order.id },
-        attributes: ['waybill', 'tracking_number'],
-        transaction,
-      });
-      if (order.shipping_waybill || order.tracking_number || existingShipment?.waybill || existingShipment?.tracking_number) {
-        return { success: false, action: 'skipped', error: 'This order already has an AWB or tracking number.' };
-      }
-    }
-
-    // Double-check if order was already synced by another process
     if (order.shipping_waybill) {
-      logger.debug(`⚠️ Order ${order.order_number} already has Shipping data. Skipping creation.`);
       return {
         success: true,
         shipping_order_id: order.shipping_order_id,
         waybill: order.shipping_waybill,
         route_code: order.shipping_route_code,
-        already_synced: true
+        already_synced: true,
       };
     }
-
-    if (providerName === 'ithink' && isUnconfirmedIThinkBooking(order.shipping_sync_error) &&
-        (!reviewedBookingError || reviewedBookingError !== order.shipping_sync_error || !canRecoverIThinkBooking(order.shipping_sync_error))) {
-      return { success: false, requiresReview: true, error: order.shipping_sync_error };
+    const existingShipment = await OrderShipment.findOne({
+      where: { order_id: order.id },
+      attributes: ['waybill', 'tracking_number'],
+      transaction,
+      lock: true,
+    });
+    if (order.tracking_number || existingShipment?.waybill || existingShipment?.tracking_number) {
+      return { success: false, action: 'skipped', error: 'This order already has an AWB or tracking number.' };
     }
+    if (!ITHINK_RECOVERY_ORDER_STATES.includes(order.status) || providerName !== 'ithink') {
+      return { success: false, action: 'skipped', error: 'This order is no longer eligible for iThink booking.' };
+    }
+
+    const priorWarning = isUnconfirmedIThinkBooking(order.shipping_sync_error);
     if (reviewedBookingError && (reviewedBookingError !== order.shipping_sync_error ||
-        !ITHINK_RECOVERY_ORDER_STATES.includes(order.status))) {
+        !canRecoverIThinkBooking(order.shipping_sync_error))) {
       return { success: false, action: 'skipped', error: 'The reviewed booking changed. Check this order again.' };
     }
 
-    // Validate order data before sending to Shipping
-    const validationIssues = module.exports.validateOrderForShipping(order);
-    if (validationIssues.length > 0) {
-      const errorMsg = validationIssues.join('; ');
-      logger.error(`❌ Order ${order.order_number} failed Shipping validation: ${errorMsg}`);
-      await order.update({
-        shipping_sync_status: 'failed',
-        shipping_sync_error: errorMsg,
-      }, { transaction });
-      return {
-        success: false,
-        error: errorMsg
-      };
+    let shippingOrderData;
+    let scheduledPickupDate;
+    if (!checkOnly && (!priorWarning || reviewedBookingError)) {
+      // Validate order data before sending to Shipping
+      const validationIssues = module.exports.validateOrderForShipping(order);
+      if (validationIssues.length > 0) {
+        const errorMsg = validationIssues.join('; ');
+        logger.error(`❌ Order ${order.order_number} failed Shipping validation: ${errorMsg}`);
+        await order.update({
+          shipping_sync_status: 'failed',
+          shipping_sync_error: errorMsg,
+        }, { transaction });
+        return {
+          success: false,
+          error: errorMsg
+        };
+      }
+
+      // Clear any previous sync error on retry
+      if (order.shipping_sync_error && !reviewedBookingError) {
+        await order.update({ shipping_sync_error: null }, { transaction });
+      }
+
+      // Next allowed pickup date from the shared schedule (weekly offs + blocked
+      // dates), computed BEFORE the booking so it can be sent to the courier.
+      // Fail-soft: never block a booking if this errors.
+      try {
+        scheduledPickupDate = await require('../services/pickupScheduleService.js').getNextPickupDate();
+      } catch (e) {
+        logger.warn(`pickup schedule: could not compute pickup date for ${order.order_number}: ${e.message}`);
+      }
+
+      // Prepare order payload (same shape works for both providers — each service
+      // formats it internally for its own API)
+      shippingOrderData = await module.exports.prepareShippingOrderData(order, providerName, selectedLogistics, serviceType);
+      // Pass the computed pickup date through to the provider. iThink's domestic
+      // API may ignore it (pickup_date is documented only on their international
+      // endpoint), but the booking is already HELD so the pickup can't land on a
+      // blocked day; this just asks iThink to collect on the exact allowed date.
+      if (scheduledPickupDate) shippingOrderData.pickup_Date = scheduledPickupDate;
     }
 
-    // Clear any previous sync error on retry
-    if (order.shipping_sync_error && !reviewedBookingError) {
-      await order.update({ shipping_sync_error: null }, { transaction });
-    }
-
-    // Next allowed pickup date from the shared schedule (weekly offs + blocked
-    // dates), computed BEFORE the booking so it can be sent to the courier.
-    // Fail-soft: never block a booking if this errors.
-    let scheduledPickupDate = null;
-    try {
-      scheduledPickupDate = await require('../services/pickupScheduleService.js').getNextPickupDate();
-    } catch (e) {
-      logger.warn(`pickup schedule: could not compute pickup date for ${order.order_number}: ${e.message}`);
-    }
-
-    // Prepare order payload (same shape works for both providers — each service
-    // formats it internally for its own API)
-    const shippingOrderData = await module.exports.prepareShippingOrderData(order, providerName, selectedLogistics, serviceType);
-    // Pass the computed pickup date through to the provider. iThink's domestic
-    // API may ignore it (pickup_date is documented only on their international
-    // endpoint), but the booking is already HELD so the pickup can't land on a
-    // blocked day; this just asks iThink to collect on the exact allowed date.
-    if (scheduledPickupDate) shippingOrderData.pickup_Date = scheduledPickupDate;
-
-    // Create order using the resolved provider
-    const result = await provider.createOrUpdateForwardOrder(shippingOrderData);
-    if (providerName === 'ithink') bookedWaybill = result.waybill;
-
-    logger.debug(`=== ${providerName} Create Order Result ===`);
-    logger.debug('Success:', result.success);
-    logger.debug('Order ID:', result.orderId);
-    logger.debug('Waybill:', result.waybill);
-    logger.debug('Label URL:', result.labelUrl);
-    logger.debug('Full Result:', JSON.stringify(result, null, 2));
+    const result = await bookForwardShipment(order, provider, shippingOrderData, {
+      checkOnly, priorWarning, reviewed: Boolean(reviewedBookingError),
+    });
+    if (result.action === 'skipped') return { ...result, error: result.message };
+    bookedWaybill = result.waybill;
 
     if (result.success) {
-      // Generate/fetch label for waybill based on provider
       let labelUrl = result.labelUrl || null;
-
-      if (result.waybill) {
-        logger.debug(`📄 Fetching label for waybill: ${result.waybill} (Provider: ${providerName})`);
+      let labelUrl2 = null;
+      let labelId = null;
+      if (!checkOnly) {
         try {
-          let labelData = null;
-
-          if (providerName === 'ithink') {
-            // iThink: use getLabel for PDF
-            labelData = await provider.getLabel({ waybills: [result.waybill] });
-            logger.debug('📦 iThink Label Response:', JSON.stringify(labelData, null, 2));
-
-            if (labelData && labelData.pdfUrl) {
-              labelUrl = labelData.pdfUrl;
-            } else if (labelData && labelData.file_name) {
-              labelUrl = labelData.file_name;
-            }
-          } else {
-            // Shipping: use getShippingLabel
-            labelData = await provider.getShippingLabel(result.waybill);
-            logger.debug('📦 Shipping Label Response:', JSON.stringify(labelData, null, 2));
-
-            if (labelData) {
-              if (Array.isArray(labelData.data) && labelData.data.length > 0) {
-                labelUrl = labelData.data[0].labelurl || labelData.data[0].label_url || labelData.data[0].LabelUrl;
-              } else if (labelData.data && typeof labelData.data === 'object') {
-                labelUrl = labelData.data.labelurl || labelData.data.label_url || labelData.data.LabelUrl;
-              } else if (labelData.labelurl || labelData.label_url || labelData.LabelUrl) {
-                labelUrl = labelData.labelurl || labelData.label_url || labelData.LabelUrl;
-              }
-            }
+          const label = await provider.getLabel({ waybills: [result.waybill] });
+          labelUrl = label?.pdfUrl || label?.file_name || labelUrl;
+          if (label?.success) {
+            labelUrl2 = label.pdfUrl;
+            labelId = label.labelId;
           }
-
-          if (labelUrl) {
-            logger.debug(`✅ Label/Manifest URL: ${labelUrl}`);
-          } else {
-            logger.debug('⚠️ Label/Manifest URL not found in response');
-          }
-        } catch (labelError) {
-          logger.error(`❌ Failed to fetch ${providerName} label:`, labelError.message);
+        } catch (error) {
+          logger.warn(`Could not fetch iThink label for ${order.order_number}: ${error.message}`);
         }
       }
 
@@ -1227,8 +963,10 @@ module.exports.createOrderInShipping = async (order, transaction, provider = nul
         courier_name: result.courierName || null,
         label_url: labelUrl,
         sync_status: 'synced',
+        sync_attempts: 0,
+        sync_error: null,
         last_synced_at: new Date(),
-      }, transaction);
+      }, transaction, { required: true });
 
       // Create status history
       await OrderStatusHistory.create({
@@ -1241,7 +979,7 @@ module.exports.createOrderInShipping = async (order, transaction, provider = nul
       logger.debug(`✅ Order ${order.order_number} created in ${providerName} with AWB: ${result.waybill}${result.courierName ? `, Courier: ${result.courierName}` : ''}`);
 
       // If courier name or tracking URL not in create response, try shipment summary
-      if ((!result.courierName || !order.tracking_url) && result.waybill) {
+      if (!checkOnly && (!result.courierName || !order.tracking_url)) {
         try {
           const shipmentStatus = await provider.getShipmentStatus(result.waybill);
           logger.debug('📡 Shipment summary after create:', JSON.stringify(shipmentStatus, null, 2));
@@ -1268,25 +1006,6 @@ module.exports.createOrderInShipping = async (order, transaction, provider = nul
         } catch (courierErr) {
           logger.debug(`⚠️ Could not fetch shipment summary: ${courierErr.message}`);
         }
-      }
-
-      // Generate label automatically and get PDF URL
-      let labelUrl2 = null;
-      let labelId = null;
-      try {
-        if (result.waybill && typeof provider.getLabel === 'function') {
-          logger.debug(`📑 Generating label for order ${order.order_number}...`);
-          const labelResult = await provider.getLabel({ waybills: [result.waybill] });
-          if (labelResult.success) {
-            labelUrl2 = labelResult.pdfUrl;
-            labelId = labelResult.labelId;
-            logger.debug(`✅ Label generated. PDF URL: ${labelUrl2}`);
-          } else {
-            logger.debug(`⚠️ Label generation failed: ${labelResult.error}`);
-          }
-        }
-      } catch (labelErr) {
-        logger.debug(`⚠️ Could not generate label: ${labelErr.message}`);
       }
 
       return {
@@ -1317,7 +1036,7 @@ module.exports.createOrderInShipping = async (order, transaction, provider = nul
       // Only attach the raw technical diagnostic for genuinely unexplained errors.
       // Clear messages (e.g. "pincode not serviceable") stay clean for the admin.
       const generic = /did not return a waybill|some error occured|unknown error|network error|no response/i.test(error.message || '');
-      if (raw && generic) {
+      if (raw?.order === order.order_number && generic) {
         const parts = [];
         if (raw.resolved_pickup_address_id !== undefined) parts.push(`pickup_id=${raw.resolved_pickup_address_id || 'EMPTY'}`);
         // Data-level fields — a top-level "Some error occured" (no per-shipment
@@ -1501,112 +1220,16 @@ module.exports.updateOrderStatusFromShipping = async (order, transaction, provid
 
       logger.debug(`📊 ${providerName} status: "${providerStatus}" → CrossCoin status: "${newStatus}"`);
 
-      const statusChanged = shouldAdvanceOrderStatus(order.status, newStatus);
+      const { statusAdvanced: statusChanged, previousStatus: prevStatusForRto, paymentStatusChanged } = await applyShipmentTransition(order, newStatus, {
+        transaction,
+        tracking: { shipping_last_synced_at: new Date() },
+        source: 'shipping_sync',
+        historyActor: `${providerName}_sync_system`,
+        reason: statusData.remark || statusData.ndr_reason || statusData.reason,
+        notes: `Status updated from ${providerName}. Provider status: ${providerStatus}`,
+      });
 
       if (statusChanged) {
-        const prevStatusForRto = order.status;
-        // Prepare update data
-        const updateData = {
-          status: newStatus,
-          shipping_last_synced_at: new Date() // Track last sync time
-        };
-
-        // SPECIAL HANDLING: Update payment status based on order status
-        if (newStatus === 'delivered' && order.payment_type === 'cod') {
-          // COD orders: mark as paid when delivered
-          updateData.payment_status = 'paid';
-          logger.debug(`💰 Order ${order.order_number} is delivered COD. Updating payment status to paid...`);
-        } else if (newStatus === 'cancelled' || newStatus === 'rto' || newStatus === 'rto delivered') {
-          // Preserve refunds while closing fulfillment. COD still has no
-          // online refund to initiate, but an existing refund must survive.
-          updateData.payment_status = order.payment_type === 'cod' && order.payment_status === 'paid'
-            ? 'cancelled' : paymentStatusAfterCancellation(order.payment_status);
-        }
-
-        // Update order status and payment status
-        await order.update(updateData, { transaction });
-
-        // RTO detected by polling must restore stock too (webhook-only before) —
-        // only on entering the RTO family, same rule as the webhook.
-        if (RTO_FAMILY.includes(newStatus) && !RTO_FAMILY.includes(prevStatusForRto)) {
-          await restoreRtoStockOnce(order, transaction, 'shipping_sync', 'RTO detected by status sync');
-        }
-
-        // Credit loyalty points when an authenticated user's order is delivered.
-        if (newStatus === 'delivered' && order.user_id) {
-          try {
-            await loyaltyService.creditPoints(
-              order.user_id,
-              order.id,
-              order.final_amount,
-              order.brand_id || 1,
-              { transaction }
-            );
-          } catch (loyaltyErr) {
-            logger.warn(
-              `Loyalty credit skipped for order ${order.order_number}: ${loyaltyErr.message}`
-            );
-          }
-        }
-
-        // Create status history
-        await OrderStatusHistory.create({
-          order_id: order.id,
-          status: newStatus,
-          notes: `Status updated from ${providerName}. Provider status: ${providerStatus}${updateData.payment_status ? `. Payment status: ${updateData.payment_status}` : ''}`,
-          created_by: `${providerName}_sync_system`
-        }, { transaction });
-
-        // Handle payment records for delivered COD orders
-        if (newStatus === 'delivered' && order.payment_type === 'cod') {
-
-          await order.update({
-            payment_status: 'paid'
-          }, { transaction });
-
-          // Create payment record if not exists
-          const existingPayment = await Payment.findOne({
-            where: { order_id: order.id }
-          });
-
-          if (!existingPayment) {
-            await Payment.create({
-              order_id: order.id,
-              payment_type: 'cod',
-              amount_paid: order.final_amount,
-              status: 'completed',
-              transaction_id: `COD-${order.order_number}`,
-              brand_id: order.brand_id, // ✅ Use brand_id from order for consistency
-              notes: 'COD payment completed on delivery'
-            }, { transaction });
-          } else {
-            await existingPayment.update({
-              status: 'completed',
-              payment_date: new Date(),
-              notes: 'COD payment completed on delivery'
-            }, { transaction });
-          }
-
-          logger.debug(`✅ Payment status updated to paid for COD order ${order.order_number}`);
-        }
-
-        // Handle payment records for cancelled/RTO orders
-        if ((newStatus === 'cancelled' || newStatus === 'rto' || newStatus === 'rto delivered') && order.payment_type !== 'cod' && order.payment_status === 'paid') {
-          const existingPayment = await Payment.findOne({
-            where: { order_id: order.id }
-          });
-
-          if (existingPayment) {
-            await existingPayment.update({
-              status: 'refund_pending',
-              notes: `Refund pending due to order ${newStatus}`
-            }, { transaction });
-            logger.debug(`💸 Payment marked for refund for order ${order.order_number}`);
-          }
-        }
-
-        logger.debug(`✅ Order ${order.order_number} status updated: ${prevStatusForRto} → ${newStatus}`);
-
         // Audit trail: record every shipping-driven status transition.
         try {
           await orderAuditLog(
@@ -1658,92 +1281,16 @@ module.exports.updateOrderStatusFromShipping = async (order, transaction, provid
           }
         });
 
-        if (['rto delivered', 'returned_rto'].includes(newStatus) && order.payment_type !== 'cod') {
-          deferTransactionEffect(transaction, `RTO refund ${order.order_number}`, () =>
-            require('../services/refundService.js').autoRefundOnRtoReceipt(order.id, 'Prepaid RTO received at warehouse', null));
-        }
-
-        // Notify customer via WhatsApp (fire-and-forget, runs after transaction commits)
-        const _notifyPhone = order.shipping_address_id;
-        const _notifyOrder = order;
-        const _notifyStatus = newStatus;
-        const _notifyPrev = prevStatusForRto;
-        deferTransactionEffect(transaction, `status notice ${order.order_number}`, async () => {
-          try {
-            await require('../services/ndrService.js')
-              .onStatus(_notifyOrder, _notifyStatus, statusData.remark || statusData.ndr_reason || statusData.reason || null)
-              .catch((e) => logger.warn(`NDR case update skipped for ${_notifyOrder.order_number}: ${e.message}`));
-            const whatsappSvc = require('../services/whatsappService.js');
-            const addr = await ShippingAddress.findOne({ where: { id: _notifyPhone } });
-            const phone = addr?.phone;
-            if (!phone) return;
-            const name = (addr?.full_name || '').split(' ')[0] || 'there';
-
-            if ((_notifyStatus === 'shipped' || _notifyStatus === 'in transit')
-                && !['shipped', 'in transit'].includes(_notifyPrev)) {
-              await whatsappSvc.sendOrderShipped(phone, {
-                name,
-                orderNumber: _notifyOrder.order_number,
-                awbNumber: _notifyOrder.shipping_waybill || _notifyOrder.tracking_number,
-                // trackingUrl omitted: sendOrderShipped builds the brand's own link.
-              }, _notifyOrder.brand_id || 1);
-            } else if (_notifyStatus === 'out for delivery') {
-              await whatsappSvc.sendOutForDelivery(phone, {
-                name,
-                orderNumber: _notifyOrder.order_number,
-                courierName: _notifyOrder.courier_name || 'our courier partner',
-              }, _notifyOrder.brand_id || 1);
-            } else if (_notifyStatus === 'undelivered') {
-              await whatsappSvc.sendDeliveryFailed(phone, {
-                name,
-                orderNumber: _notifyOrder.order_number,
-                reason: statusData.remark || statusData.ndr_reason || statusData.reason || null,
-              }, _notifyOrder.brand_id || 1);
-            } else if (_notifyStatus === 'delivered') {
-              // One message on delivery: thank-you + GST invoice download.
-              await whatsappSvc.sendDeliveredWithInvoice(phone, {
-                name,
-                orderNumber: _notifyOrder.order_number,
-              }, _notifyOrder.brand_id || 1);
-            } else if (_notifyStatus === 'cancelled' || _notifyStatus === 'order cancelled') {
-              await whatsappSvc.sendOrderCancelled(phone, {
-                name,
-                orderNumber: _notifyOrder.order_number,
-                refundInfo: cancellationRefundInfo(_notifyOrder),
-              }, _notifyOrder.brand_id || 1);
-            } else if (_notifyStatus === 'rto' || _notifyStatus === 'rto delivered' || _notifyStatus === 'returned_rto') {
-              const isWarehouseReceipt = _notifyStatus === 'rto delivered' || _notifyStatus === 'returned_rto';
-              if (_notifyOrder.payment_type === 'cod') {
-                // COD RTO → no refund. Notify once, on the first RTO transition.
-                if (!isWarehouseReceipt) {
-                  await whatsappSvc.sendRtoCod(phone, { name, orderNumber: _notifyOrder.order_number }, _notifyOrder.brand_id || 1);
-                }
-              } else if (!isWarehouseReceipt) {
-                // Prepaid RTO started → set expectation, move no money.
-                await whatsappSvc.sendRtoPrepaid(phone, {
-                  name, orderNumber: _notifyOrder.order_number, amount: Number(_notifyOrder.final_amount || 0).toFixed(2),
-                }, _notifyOrder.brand_id || 1);
-              }
-            }
-          } catch (waErr) {
-            logger.warn(`[Shipping] WhatsApp status notification failed for ${_notifyOrder.order_number}: ${waErr.message}`);
-          }
-        });
-
         return {
           success: true,
           statusChanged: true,
+          paymentStatusChanged,
           newStatus: newStatus,
           previousStatus: prevStatusForRto,
           message: `Status updated from ${prevStatusForRto} to ${newStatus}`
         };
       } else {
         logger.debug(`📋 Order ${order.order_number} status unchanged: ${order.status}`);
-
-        // Update last synced timestamp even if status unchanged
-        await order.update({
-          shipping_last_synced_at: new Date()
-        }, { transaction });
 
         // Even if status unchanged, ensure we have label URL
         if (!order.shipping_label_url && waybill) {
@@ -1932,6 +1479,31 @@ async function queueManualBooking(order, selection = {}) {
   return true;
 }
 
+module.exports.checkExistingIThinkBooking = (order) =>
+  module.exports.enhancedSyncSingleOrder(order, null, null, null, null, null, null, true);
+
+// Read back an existing shipment and finish saving it. No booking request is sent.
+module.exports.checkIThinkBooking = async (req, res) => {
+  const { acquireLock, releaseLock } = require('../services/jobRunService.js');
+  let lock;
+  try {
+    lock = await acquireLock(`shipping-booking:${req.params.id}`);
+    if (!lock) return res.status(409).json({ success: false, message: 'A booking is running. Check again in a few minutes.' });
+
+    const order = await Order.findByPk(req.params.id);
+    if (!order) return res.status(404).json({ success: false, message: 'Order not found.' });
+    const result = await module.exports.checkExistingIThinkBooking(order);
+    return res.json(result.success
+      ? { success: true, waybill: result.waybill, status: order.status, message: `Booking verified. AWB ${result.waybill}.` }
+      : { success: false, message: result.error });
+  } catch (error) {
+    logger.error('Failed to check iThink booking:', error.message);
+    return res.status(500).json({ success: false, message: 'Could not check iThink for an AWB.' });
+  } finally {
+    await releaseLock(lock);
+  }
+};
+
 // A review confirmation applies only to the currently displayed failure.
 module.exports.recoverIThinkBooking = async (req, res) => {
   if (req.body?.confirmedNoShipment !== true) {
@@ -2026,24 +1598,20 @@ module.exports.syncSingleOrderWithShipping = async (req, res) => {
 // ══════════════════════════════════════════════════════════════════════════════
 module.exports.bulkRefreshShippingStatus = async (req, res) => {
   try {
-    // Resolve provider for the requested brand (default 1) just to fail fast if
-    // credentials are wrong. Inside the loop, each order resolves its own
-    // provider based on the shipment row that created it.
-    const defaultBrandId = parseInt(req.query?.brand_id, 10) || 1;
-    const defaultProvider = await shippingProviderFactory.getShippingProvider(defaultBrandId);
-    const defaultProviderName = await shippingProviderFactory.getProviderName(defaultBrandId);
-
-    logger.debug(`=== BULK ${defaultProviderName.toUpperCase()} STATUS REFRESH START ===`);
-
-    // STEP 1: Test the default provider connection
-    const testResult = await defaultProvider.testConnection();
-    if (!testResult.success) {
-      return res.status(400).json({
-        success: false,
-        message: `${defaultProviderName} connection failed`,
-        provider: defaultProviderName,
-        error: testResult.message,
-      });
+    const staleBefore = req.shippingRefreshStaleBefore;
+    if (!staleBefore) {
+      const defaultBrandId = parseInt(req.query?.brand_id, 10) || 1;
+      const defaultProvider = await shippingProviderFactory.getShippingProvider(defaultBrandId);
+      const testResult = await defaultProvider.testConnection();
+      if (!testResult.success) {
+        const defaultProviderName = await shippingProviderFactory.getProviderName(defaultBrandId);
+        return res.status(400).json({
+          success: false,
+          message: `${defaultProviderName} connection failed`,
+          provider: defaultProviderName,
+          error: testResult.message,
+        });
+      }
     }
 
     // STEP 2: Parse filters
@@ -2064,6 +1632,12 @@ module.exports.bulkRefreshShippingStatus = async (req, res) => {
         status: { [Op.in]: statusFilter },
         order_number: { [Op.notLike]: '%TEST%' },
         createdAt: dateFilter,
+        ...(staleBefore && {
+          [Op.or]: [
+            { shipping_last_synced_at: null },
+            { shipping_last_synced_at: { [Op.lt]: staleBefore } },
+          ],
+        }),
       },
       include: [
         { model: OrderItem, as: 'OrderItems', include: [{ model: Product, as: 'Product' }, { model: ProductVariation, as: 'ProductVariation' }] },
@@ -2072,7 +1646,7 @@ module.exports.bulkRefreshShippingStatus = async (req, res) => {
         { model: ShippingAddress, as: 'ShippingAddress' },
         { model: Payment, as: 'Payment' },
       ],
-      order: [['createdAt', 'ASC']],
+      order: staleBefore ? [['shipping_last_synced_at', 'ASC'], ['createdAt', 'ASC']] : [['createdAt', 'ASC']],
       limit,
     });
 
@@ -2134,7 +1708,7 @@ module.exports.bulkRefreshShippingStatus = async (req, res) => {
                 previous_status: refreshResult.previousStatus,
                 new_status: refreshResult.newStatus,
                 waybill: order.shipping_waybill,
-                payment_status_changed: refreshResult.newStatus === 'delivered' || refreshResult.newStatus === 'rto',
+                payment_status_changed: refreshResult.paymentStatusChanged,
                 message: refreshResult.message,
               });
             } else {

@@ -8,7 +8,6 @@ const razorpayService = require('../services/razorpayService');
 const crypto = require('crypto');
 const settingsHelper = require('../services/settingsHelper');
 const { logger } = require('../config/logging.js');
-const { toSmallestUnit } = require('../utils/amountConverter');
 const { sendFacebookEvent } = require('../integration/facebookPixel.js');
 const { sendGAEvent, sendGARefund } = require('../integration/googleAnalytics.js');
 const { committedTransaction } = require('../utils/committedTransaction.js');
@@ -71,85 +70,19 @@ module.exports.adminCodRemittance = async (req, res) => {
     }
 };
 
-async function checkRazorpayReference(req, res, recover = false) {
+module.exports.adminLookupRazorpayPayment = async (req, res) => {
     const { paymentRef } = req.params;
     if (!/^pay_[a-zA-Z0-9]{6,64}$/.test(paymentRef)) return res.status(400).json({ message: 'Enter a valid Razorpay payment ID starting with pay_.' });
     try {
-        if (recover && (req.body?.source === 'shiprocket' || req.body?.shiprocket_order_id != null)) {
-            return await recoverShiprocketOrder(req, res, paymentRef);
-        }
-        const { lookupRazorpayPayment, reconcileOrphanPayment } = require('../services/paymentReconciliationService.js');
+        const { lookupRazorpayPayment } = require('../services/paymentReconciliationService.js');
         const result = await lookupRazorpayPayment(paymentRef, req.query?.date);
         if (result.error) return res.status(result.status).json({ message: result.error });
-        if (!recover) {
-            const { localPaymentId, ...lookup } = result;
-            return res.json({ success: true, ...lookup });
-        }
-        if (result.canLink) {
-            const [changed] = await Payment.update({ transaction_id: paymentRef }, {
-                where: {
-                    id: result.localPaymentId, order_id: result.order.id, brand_id: result.brandId,
-                    razorpay_order_id: result.remote.orderId,
-                    status: { [Op.in]: ['successful', 'completed'] },
-                    [Op.or]: [{ transaction_id: null }, { transaction_id: '' }],
-                },
-            });
-            if (!changed) return res.status(409).json({ message: 'The payment record changed. Check it again before saving.' });
-            await require('../services/orderService.js').auditLog(result.order.id, 'payment_reference_linked', req.user.id, 'admin', {
-                razorpay_payment_id: paymentRef, razorpay_order_id: result.remote.orderId,
-            }).catch((error) => logger.warn(`Payment reference audit failed: ${error.message}`));
-            return res.json({ success: true, order: { ...result.order, payment_id: paymentRef }, message: 'Razorpay payment ID saved on the order.' });
-        }
-        if (result.order) return res.json({ success: true, order: result.order, message: result.reason || 'The order already exists.' });
-        if (!result.canCreate) return res.status(409).json({ message: result.reason || 'The payment cannot be recovered.' });
-        const recovered = await reconcileOrphanPayment(result.localPaymentId, {
-            actor: { id: req.user.id, role: 'admin' }, expectedPaymentRef: paymentRef, expectedBrandId: result.brandId,
-        });
-        if (!recovered.success || !recovered.order) {
-            return res.status(409).json({ message: recovered.error || recovered.reason || 'Couldn’t recover the order. Check the payment again.' });
-        }
-        paymentsAdmin.clearRecoveredMismatch(result.localPaymentId);
-        const { id, order_number } = recovered.order;
-        return res.json({
-            success: true, order: { id, order_number },
-            message: recovered.orderAction === 'created' ? `Order ${order_number} recovered.` : `Order ${order_number} already exists.`,
-        });
+        const { localPaymentId, canCreate, canLink, ...lookup } = result;
+        return res.json({ success: true, ...lookup });
     } catch (error) {
-        return adminFail(res, error, recover ? 'the Razorpay recovery' : 'the Razorpay payment');
+        return adminFail(res, error, 'the Razorpay payment');
     }
-}
-
-async function recoverShiprocketOrder(req, res, paymentRef) {
-    const { manual } = require('../services/prepaidOrderRecovery.js');
-    const { validCheckoutRef, enabledBrands } = require('../services/prepaidRecoveryStore.js');
-    const ref = String(req.body?.shiprocket_order_id || '').trim();
-    const brandId = Number(req.body?.brand_id || req.brand?.id);
-    const verifyOnly = req.body?.verify_only === true;
-    let hint;
-    if (ref) {
-        if (!validCheckoutRef(ref) || !Number.isSafeInteger(brandId) || brandId <= 0) {
-            return res.status(400).json({ message: 'Choose a store and enter a valid Shiprocket checkout reference.' });
-        }
-        if (!(await enabledBrands()).some((brand) => Number(brand.id) === brandId)) {
-            return res.status(400).json({ message: 'Choose a store with Shiprocket Checkout enabled.' });
-        }
-        hint = { ref, brandId };
-    }
-    try {
-        const result = await manual(paymentRef, { hint, actorId: req.user?.id, verifyOnly, date: req.body?.payment_date });
-        if (verifyOnly) return res.json({ success: true, order: result.existing, checkoutRef: result.checkoutRef,
-            brandId: result.brandId, orderBrandId: result.orderBrandId, itemCount: result.itemCount });
-        if (!result.order) return res.status(409).json({ message: result.reason, recoveryState: result.state });
-        return res.json({ success: true, order: result.order, message: result.state === 'recovered'
-            ? `Order ${result.order.order_number} recovered from Shiprocket.` : 'The order already exists.' });
-    } catch (error) {
-        if (error.status) return res.status(error.status).json({ message: error.message });
-        throw error;
-    }
-}
-
-module.exports.adminLookupRazorpayPayment = (req, res) => checkRazorpayReference(req, res);
-module.exports.adminRecoverRazorpayPayment = (req, res) => checkRazorpayReference(req, res, true);
+};
 
 module.exports.adminFixPaymentMismatch = async (req, res) => {
     try {
@@ -179,8 +112,7 @@ module.exports.updateOrderPayment = async (req, res) => {
     // our pending payment row (or the checkout session) and verify with that
     // brand's secret — not always brand 1.
     const stockReservation = require('../services/stockReservationService.js');
-    const orderCreationService = require('../services/orderCreationService.js');
-    const pendingRow = await Payment.findOne({ where: { razorpay_order_id: razorpayOrderId }, order: [['id', 'ASC']] });
+    const pendingRow = await Payment.findOne({ where: { razorpay_order_id: razorpayOrderId, amount_paid: { [Op.gt]: 0 } }, order: [['id', 'ASC']] });
     const session = await stockReservation.getReservationByRazorpayOrder(razorpayOrderId);
     const brandId = (pendingRow && pendingRow.brand_id) || (session && session.brand_id) || 1;
 
@@ -195,169 +127,32 @@ module.exports.updateOrderPayment = async (req, res) => {
       return res.status(400).json({ message: 'Invalid payment signature' });
     }
 
-    // Payment ID deduplication
-    const existingSuccessful = await Payment.findOne({
-      where: { transaction_id: razorpayPaymentId, status: 'successful' }
+    if ((!session && !pendingRow?.order_id) || (orderId && pendingRow?.order_id && String(orderId) !== String(pendingRow.order_id))) {
+      return res.status(409).json({ message: 'We are still matching this payment to its order. Please do not pay again.' });
+    }
+    if (pendingRow?.order_id && pendingRow.transaction_id === razorpayPaymentId && ['successful', 'completed'].includes(pendingRow.status)) {
+      const saved = await Order.findByPk(pendingRow.order_id);
+      if (saved?.payment_status === 'paid' && Number(saved.brand_id) === Number(brandId)) {
+        return res.json({ success: true, message: 'Payment already processed', order: saved });
+      }
+    }
+    let payment;
+    try { payment = await razorpayService.getPayment(razorpayPaymentId, brandId); }
+    catch (error) {
+      return res.status(502).json({ message: 'We could not confirm the Razorpay payment yet. Please do not pay again.' });
+    }
+    if (payment?.id !== razorpayPaymentId || payment.order_id !== razorpayOrderId) {
+      return res.status(409).json({ message: 'This payment does not belong to the checkout.' });
+    }
+    if (payment.status !== 'captured') {
+      return res.status(202).json({ success: false, code: 'CHECKOUT_CONFIRMATION_PENDING',
+        message: 'We are still confirming your Razorpay payment. Please do not pay again.' });
+    }
+    const { order, changed } = await require('../services/razorpayCaptureService.js').completeNativeCapture(payment, {
+      record: pendingRow, session, signature: razorpaySignature, source: 'verify', req,
     });
-    if (existingSuccessful) {
-      // Already processed — return the order
-      if (existingSuccessful.order_id) {
-        const existingOrder = await Order.findByPk(existingSuccessful.order_id);
-        if (existingOrder) {
-          return res.status(200).json({ success: true, message: 'Payment already processed', order: existingOrder });
-        }
-      }
-      return res.status(400).json({ message: 'Payment already processed.' });
-    }
-
-    // ── NEW FLOW: Payment-first (reservation exists) ──────────────────────
-    // The session comes from Redis, or from its durable MySQL copy when the
-    // Redis keys already expired (slow payer), so a paid checkout always
-    // becomes an order.
-    if (session) {
-      logger.info('Payment-first flow: creating order from session', session.reservation_id);
-
-      const { order, created } = await orderCreationService.handlePaymentSuccess({
-        session,
-        razorpayPaymentId,
-        razorpayOrderId,
-        razorpaySignature,
-        source: 'verify',
-        req,
-      });
-
-      return res.json({
-        success: true,
-        message: created ? 'Payment verified, order created' : 'Payment already processed',
-        order,
-      });
-    }
-
-    // ── OLD FLOW: Legacy (order already exists) ───────────────────────────
-    // Only for an order WE linked to this Razorpay order (our payment row),
-    // and only when Razorpay really took the order's full amount. A signature
-    // alone proves nothing about which order or how much: anyone can pay ₹1
-    // on some other Razorpay order and send that signature with a random
-    // orderId.
-    if (!pendingRow || !pendingRow.order_id) {
-      logger.error(`No order found for razorpay_order_id: ${razorpayOrderId} (no checkout session, no linked payment row)`);
-      return res.status(400).json({ message: 'No checkout found for this payment. Please contact support with your payment ID.' });
-    }
-    if (orderId && String(orderId) !== String(pendingRow.order_id)) {
-      logger.warn(`Verify rejected: orderId ${orderId} is not linked to razorpay order ${razorpayOrderId}`);
-      return res.status(400).json({ message: 'This payment does not belong to that order.' });
-    }
-    const resolvedOrderId = pendingRow.order_id;
-    {
-      const linkedOrder = await Order.findByPk(resolvedOrderId, { attributes: ['id', 'final_amount'] });
-      let rp;
-      try { rp = await razorpayService.getPayment(razorpayPaymentId, brandId); }
-      catch (e) { return res.status(502).json({ message: 'Could not confirm the payment with Razorpay. Please try again.' }); }
-      const expected = linkedOrder ? toSmallestUnit(parseFloat(linkedOrder.final_amount), 'INR') : null;
-      if (!linkedOrder || rp.order_id !== razorpayOrderId || !['captured', 'authorized'].includes(rp.status) || Number(rp.amount) !== Number(expected)) {
-        logger.warn(`Verify rejected for order ${resolvedOrderId}: Razorpay ${rp.id} ${rp.status} ${rp.amount} on ${rp.order_id}, expected ${expected} on ${razorpayOrderId}`);
-        return res.status(400).json({ message: 'The amount paid does not match this order.' });
-      }
-    }
-
-    // Use row-level lock to prevent race condition between verify/callback/webhook
-    const { sequelize: db } = require('../config/db.js');
-    const result = await db.transaction(async (t) => {
-      // Lock the order row
-      const [lockedRows] = await db.query(
-        'SELECT id, payment_status, status, final_amount, brand_id, user_id, guest_user_id, order_number FROM orders WHERE id = ? FOR UPDATE',
-        { replacements: [resolvedOrderId], transaction: t }
-      );
-      const lockedOrder = lockedRows?.[0];
-      if (!lockedOrder) {
-        throw Object.assign(new Error('Order not found'), { statusCode: 404 });
-      }
-
-      // Guard re-processing (now under lock — no race)
-      if (lockedOrder.payment_status === 'paid') {
-        return { alreadyPaid: true };
-      }
-      if (['failed', 'cancelled'].includes(lockedOrder.payment_status)) {
-        throw Object.assign(new Error(`Cannot process payment for a ${lockedOrder.payment_status} order.`), { statusCode: 400 });
-      }
-
-      // Update order status — prepaid auto-confirmed
-      await db.query(
-        `UPDATE orders SET payment_status = 'paid', status = 'confirmed', updated_at = NOW() WHERE id = ?`,
-        { replacements: [resolvedOrderId], transaction: t }
-      );
-
-      // Record status history
-      const { OrderStatusHistory } = require('../model/orderStatusHistoryModel.js');
-      await OrderStatusHistory.create({
-        order_id: resolvedOrderId,
-        status: 'confirmed',
-        updated_by: null,
-        notes: 'Auto-confirmed: prepaid payment verified',
-      }, { transaction: t });
-
-      // Upsert payment record
-      const amountInSmallestUnit = toSmallestUnit(parseFloat(lockedOrder.final_amount), 'INR');
-
-      let payment = await Payment.findOne({
-        where: { order_id: resolvedOrderId, razorpay_order_id: razorpayOrderId },
-        transaction: t,
-      });
-      if (!payment) {
-        payment = await Payment.findOne({
-          where: { order_id: resolvedOrderId, status: 'pending' },
-          transaction: t,
-        });
-      }
-
-      if (payment) {
-        await payment.update({
-          payment_type: 'razorpay',
-          amount_paid: amountInSmallestUnit,
-          status: 'successful',
-          transaction_id: razorpayPaymentId,
-          razorpay_order_id: razorpayOrderId,
-          razorpay_signature: razorpaySignature,
-          brand_id: lockedOrder.brand_id || 1,
-        }, { transaction: t });
-      } else {
-        await Payment.create({
-          order_id: resolvedOrderId,
-          user_id: lockedOrder.user_id || null,
-          guest_user_id: lockedOrder.guest_user_id || null,
-          payment_type: 'razorpay',
-          amount_paid: amountInSmallestUnit,
-          status: 'successful',
-          transaction_id: razorpayPaymentId,
-          razorpay_order_id: razorpayOrderId,
-          razorpay_signature: razorpaySignature,
-          brand_id: lockedOrder.brand_id || 1,
-        }, { transaction: t });
-      }
-
-      return { alreadyPaid: false, lockedOrder };
-    });
-
-    if (result.alreadyPaid) {
-      const order = await Order.findByPk(resolvedOrderId);
-      return res.status(200).json({ success: true, message: 'Payment already processed', order });
-    }
-
-    const order = await Order.findByPk(resolvedOrderId);
-
-    // Emit confirmed event — triggers WhatsApp + Shipping sync (outside transaction)
-    const orderEmitter = require('../services/orderEvents.js');
-    const orderService = require('../services/orderService.js');
-    setImmediate(() => {
-      try { orderEmitter.emit('order.confirmed', order); } catch (e) { logger.warn('[updateOrderPayment] order.confirmed emit failed:', e.message); }
-      orderService.syncOrderToShipping(order).catch(e => logger.warn('[updateOrderPayment] Shipping sync failed:', e.message));
-    });
-
-    res.json({
-      success: true,
-      message: 'Order payment updated successfully',
-      order,
-    });
+    res.json({ success: true, message: changed ? 'Payment verified and order saved' : 'Payment already processed', order });
+    if (!changed || session) return;
 
     // Analytics (non-blocking)
     setImmediate(async () => {
@@ -405,7 +200,7 @@ module.exports.updateOrderPayment = async (req, res) => {
 
   } catch (error) {
     logger.error('Error updating order payment:', error);
-    res.status(500).json({ message: 'Failed to update order payment', error: error.message });
+    res.status(error.status || 500).json({ message: error.status ? error.message : 'We could not confirm your order yet. Please do not pay again.' });
   }
 };
 
@@ -439,40 +234,9 @@ module.exports.handlePaymentFailure = async (req, res) => {
       return res.status(403).json({ message: 'Access denied' });
     }
 
-    // Only update if not already paid (don't overwrite a successful payment)
-    if (order.payment_status !== 'paid') {
-      order.payment_status = 'failed';
-      await order.save();
-    }
-
-    // Find the pending payment record and mark it failed
-    const payment = await Payment.findOne({
-      where: { order_id: orderId, razorpay_order_id: razorpayOrderId }
-    }) || await Payment.findOne({
-      where: { order_id: orderId, status: 'pending' }
-    });
-
-    if (payment) {
-      await payment.update({
-        status: 'failed',
-        razorpay_order_id: razorpayOrderId,
-        notes: errorDescription ? `${errorCode || 'PAYMENT_FAILED'}: ${errorDescription}` : 'Payment failed',
-      });
-    } else {
-      // Create a failed record if none exists (an older checkout that never stored one)
-      await Payment.create({
-        order_id: orderId,
-        user_id: order.user_id || null,
-        guest_user_id: order.guest_user_id || null,
-        payment_type: 'razorpay',
-        razorpay_order_id: razorpayOrderId,
-        amount_paid: toSmallestUnit(parseFloat(order.final_amount), 'INR'),
-        status: 'failed',
-        payment_gateway: 'Razorpay',
-        notes: errorDescription ? `${errorCode || 'PAYMENT_FAILED'}: ${errorDescription}` : 'Payment failed',
-        brand_id: order.brand_id || 1,
-      });
-    }
+    await require('../services/razorpayCaptureService.js').recordNativeFailure(
+      existingPayment, razorpayOrderId, errorDescription ? `${errorCode || 'PAYMENT_FAILED'}: ${errorDescription}` : 'Payment failed',
+    );
 
     logger.info(`Payment failure recorded for order ${orderId}, razorpay_order_id: ${razorpayOrderId}`);
     res.json({ success: true, message: 'Payment failure recorded' });
@@ -560,57 +324,16 @@ module.exports.razorpayWebhook = async (req, res) => {
         const rzpPaymentId = payment.id;
 
         const stockReservation = require('../services/stockReservationService.js');
-        const orderCreationService = require('../services/orderCreationService.js');
         if (!rzpPaymentId) return res.status(200).json({ status: 'ignored' });
-        if (!rzpOrderId) {
-          await require('../services/prepaidOrderRecovery.js').handleCapture(payment);
-          return res.status(200).json({ status: 'recorded' });
-        }
-        const paymentRecord = await Payment.findOne({ where: { razorpay_order_id: rzpOrderId } });
-        if (paymentRecord?.payment_gateway === 'CustomCheckout') return res.status(200).json({ status: 'ignored' });
-        const session = await stockReservation.getReservationByRazorpayOrder(rzpOrderId);
-
-        if (session) {
-          const expected = toSmallestUnit(Number(session.totals?.final), 'INR');
-          if (payment.currency !== 'INR' || Number(payment.amount) !== expected ||
-              (paymentRecord && Number(paymentRecord.brand_id) !== Number(session.brand_id || 1))) {
-            throw new Error(`Captured payment ${rzpPaymentId} does not match the saved checkout.`);
-          }
-          await orderCreationService.handlePaymentSuccess({
-            session,
-            razorpayPaymentId: rzpPaymentId,
-            razorpayOrderId: rzpOrderId,
-            source: 'webhook',
-          });
-          logger.info(`Webhook: captured payment ${rzpPaymentId} processed for reservation ${session.reservation_id}`);
-        } else {
-          if (paymentRecord && !paymentRecord.order_id) {
-            // A temporary session lookup failure must leave this event
-            // retryable. The payment stays visible for reconciliation.
-            throw new Error(`Captured payment ${rzpPaymentId} has a local checkout but no recoverable session.`);
-          }
-          if (paymentRecord && paymentRecord.order_id) {
-            const order = await Order.findByPk(paymentRecord.order_id);
-            if (!order || Number(order.brand_id) !== Number(paymentRecord.brand_id) || payment.currency !== 'INR' ||
-                Number(payment.amount) !== toSmallestUnit(Number(order.final_amount), 'INR') ||
-                (paymentRecord.transaction_id?.startsWith('pay_') && paymentRecord.transaction_id !== rzpPaymentId)) {
-              throw new Error(`Captured payment ${rzpPaymentId} does not match its linked legacy order.`);
-            }
-            if (order.payment_status !== 'paid') {
-              order.payment_status = 'paid';
-              order.status = 'confirmed';
-              await order.save();
-              const { OrderStatusHistory } = require('../model/orderStatusHistoryModel.js');
-              await OrderStatusHistory.create({ order_id: order.id, status: 'confirmed', updated_by: null, notes: 'Auto-confirmed: webhook payment.captured (legacy)' });
-              setImmediate(() => {
-                const orderEmitter = require('../services/orderEvents.js');
-                const orderService = require('../services/orderService.js');
-                try { orderEmitter.emit('order.confirmed', order); } catch (e) { logger.warn('[razorpayWebhook] order.confirmed emit failed:', e.message); }
-                orderService.syncOrderToShipping(order).catch(e => logger.warn('[razorpayWebhook] Shipping sync failed:', e.message));
-              });
-              await paymentRecord.update({ status: 'successful', transaction_id: rzpPaymentId });
-              logger.info(`Webhook: order ${order.order_number} marked paid via payment.captured (legacy)`);
-            }
+        const paymentRecord = rzpOrderId && await Payment.findOne({
+          where: { razorpay_order_id: rzpOrderId, amount_paid: { [Op.gt]: 0 } },
+        });
+        if (paymentRecord?.payment_gateway !== 'CustomCheckout') {
+          const session = rzpOrderId && await stockReservation.getReservationByRazorpayOrder(rzpOrderId);
+          if (session || paymentRecord?.order_id) {
+            await require('../services/razorpayCaptureService.js').completeNativeCapture(payment, {
+              record: paymentRecord, session, source: 'webhook',
+            });
           } else {
             await require('../services/prepaidOrderRecovery.js').handleCapture(payment);
           }
@@ -622,33 +345,29 @@ module.exports.razorpayWebhook = async (req, res) => {
     if (eventType === 'payment.failed') {
       const payment = event.payload?.payment?.entity;
       if (payment) {
-        const paymentRecord = await Payment.findOne({ where: { razorpay_order_id: payment.order_id } });
-        if (paymentRecord && paymentRecord.status === 'pending') {
-          await paymentRecord.update({ status: 'failed', notes: payment.error_description || 'Payment failed via webhook' });
-          const order = await Order.findByPk(paymentRecord.order_id);
-          if (order && order.payment_status === 'pending') {
-            order.payment_status = 'failed';
-            await order.save();
-          }
+        const paymentRecord = payment.order_id && await Payment.findOne({
+          where: { razorpay_order_id: payment.order_id, amount_paid: { [Op.gt]: 0 } },
+        });
+        if (paymentRecord?.status === 'pending') {
+          await require('../services/razorpayCaptureService.js').recordNativeFailure(
+            paymentRecord, payment.order_id, payment.error_description || 'Payment failed via webhook',
+          );
         }
       }
     }
 
-    // Refund outcome. Our refund call marks the order refunded right away;
-    // Razorpay settles it later and reports here. A FAILED refund must not
-    // stay looking "refunded": the refund row is marked failed, the payment
-    // and order go back to refund_pending (Orders page shows "Retry refund"
-    // and the "Refund due" filter picks it up), and a linked return goes back
-    // to "received" so staff can press Issue refund again.
+    // Tracked refunds settle through the same ledger as API responses and polling.
+    // Older rows retain the legacy webhook handling below.
     if (eventType === 'refund.processed' || eventType === 'refund.failed') {
       const refund = event.payload?.refund?.entity;
       if (refund?.id) {
-        const refundRow = await Payment.findOne({ where: { transaction_id: refund.id, amount_paid: { [Op.lt]: 0 } } });
+        const refundService = require('../services/refundService.js');
+        const refundRow = await refundService.findRazorpayRefundAttempt(refund);
         if (!refundRow) {
+          if (/^pending-[0-9a-f]{30}$/.test(String(refund.receipt || ''))) throw new Error('Razorpay refund attempt is not available yet.');
           logger.warn(`Razorpay ${eventType}: no local refund row for ${refund.id}`);
-        } else if (refundRow.status === 'refund_pending') {
-          if (Number(refund.amount) !== -Number(refundRow.amount_paid)) throw new Error('Refund webhook amount did not match the ledger.');
-          await require('../services/refundService.js').settleRefund(refundRow, eventType === 'refund.processed' ? 'processed' : 'failed');
+        } else if (refundRow.status === 'refund_pending' || refundService.isTrackedRefund(refundRow)) {
+          await refundService.settleRazorpayRefund(refundRow, refund, eventType === 'refund.processed' ? 'processed' : 'failed');
         } else if (eventType === 'refund.processed') {
           await committedTransaction(sequelize, async (t, afterCommit) => {
             const current = await Payment.findByPk(refundRow.id, { transaction: t, lock: true });

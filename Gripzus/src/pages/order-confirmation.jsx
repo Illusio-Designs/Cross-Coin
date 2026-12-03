@@ -28,21 +28,20 @@ const dropSession = (k) => { try { sessionStorage.removeItem(k); } catch { /* bl
 export default function OrderConfirmation() {
   const router = useRouter();
   // The query is only known once the router is ready (static page).
-  if (!router.isReady) return <ThankYou order="" oid="" ost="" waiting />;
+  if (!router.isReady) return <ThankYou order="" oid="" waiting />;
   const q = router.query;
   const order = String(q.order || '').slice(0, 64);
   const oid = String(q.oid || '').slice(0, 64);
-  const ost = String(q.ost || '').toUpperCase().slice(0, 32);
-  return <ThankYou key={order || oid} order={order} oid={oid} ost={ost} />;
+  return <ThankYou key={order || oid} order={order} oid={oid} />;
 }
 
-function ThankYou({ order, oid, ost, waiting = false }) {
-  const { clearCart, openCart, hydrated } = useCart();
+function ThankYou({ order, oid, waiting = false }) {
+  const { clearCart, hydrated } = useCart();
   const [state, setState] = useState(() => {
     if (waiting) return { phase: 'loading' };
     if (order) return { phase: 'loading' };
     if (!oid) return { phase: 'none' };
-    return ost === 'SUCCESS' ? { phase: 'loading' } : { phase: 'failed', ost };
+    return { phase: 'loading' };
   });
   const done = useRef(false);
   const clearPending = useRef(false);
@@ -57,7 +56,7 @@ function ThankYou({ order, oid, ost, waiting = false }) {
       if (data) { try { fbPurchase(order, data); } catch (_) { /* optional tracking */ } }
       return;
     }
-    if (!oid || ost !== 'SUCCESS') return;
+    if (!oid) return;
 
     const fromCart = readSession(SR_SOURCE_KEY) === 'cart';
     let confirmed = false;
@@ -69,6 +68,7 @@ function ThankYou({ order, oid, ost, waiting = false }) {
           dropSession(SR_SOURCE_KEY);
           clearPending.current = fromCart;
           setState({ phase: 'done', orderNumber: o.order_number });
+          if (o.conversion_ready === false) return;
           const contents = o.items || [];
           fbPurchase(o.order_number, {
             content_ids: contents.map((i) => i.id),
@@ -86,7 +86,7 @@ function ThankYou({ order, oid, ost, waiting = false }) {
       stopConfirmation();
       if (!confirmed) done.current = false;
     };
-  }, [waiting, order, oid, ost]);
+  }, [waiting, order, oid]);
 
   // Empty the cart only once it has loaded, so the load can't put it back.
   useEffect(() => {
@@ -97,14 +97,12 @@ function ThankYou({ order, oid, ost, waiting = false }) {
 
   const { phase } = state;
   let hero;
-  if (phase === 'failed') {
-    hero = { eyebrow: 'Payment not completed', title: 'Not placed', accent: 'yet.', intro: `The checkout didn’t go through${state.ost ? ` (${state.ost.toLowerCase()})` : ''}, so we couldn’t confirm the order. Check your payment status before trying again. You can try again whenever you’re ready.` };
-  } else if (phase === 'none') {
+  if (phase === 'none') {
     hero = { eyebrow: 'Orders', title: 'No order', accent: 'to show.', intro: 'Your orders are listed in your account.' };
   } else if (phase === 'done') {
     hero = { eyebrow: 'Thank you', title: 'Order', accent: 'placed.', intro: <>Order <b className="text-ink">#{state.orderNumber}</b> is confirmed. We&rsquo;ll send updates to you on WhatsApp.</> };
   } else if (phase === 'pending') {
-    hero = { eyebrow: 'Thank you', title: 'Confirmation', accent: 'pending.', intro: 'We have not confirmed this order yet. Keep your checkout reference and contact support before paying again.' };
+    hero = { eyebrow: 'Thank you', title: 'Confirmation', accent: 'pending.', intro: 'We’re still checking your payment. If you were charged, please don’t pay again. Revisit this page to check for your order number.' };
   } else {
     hero = { eyebrow: 'Thank you', title: 'Confirming', accent: 'your order…', intro: 'This takes a moment.' };
   }
@@ -122,8 +120,8 @@ function ThankYou({ order, oid, ost, waiting = false }) {
             {phase === 'done' && (
               <Link href={`/track-order?order=${encodeURIComponent(state.orderNumber)}`} className="btn">Track your order</Link>
             )}
-            {phase === 'failed' && (
-              <button type="button" className="btn" onClick={openCart}>Open my cart</button>
+            {phase === 'pending' && oid && (
+              <button type="button" className="btn" onClick={() => window.location.reload()}>Check order status</button>
             )}
             <Link href="/account" className="btn-outline">My orders</Link>
             <Link href="/products" className="btn-outline">Continue shopping</Link>

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { watchCheckoutConfirmation } from '../../lib/buyingFlow';
 import Link from 'next/link';
-import { CheckCircle, Clock, Truck, XCircle } from 'lucide-react';
+import { CheckCircle, Clock, Truck } from 'lucide-react';
 import { useCartContext } from '@/context/CartContext';
 import { confirmShiprocketOrder, SR_SOURCE_KEY } from '@/lib/api/shiprocketCheckout';
 import { fbPurchase, rememberBuyer } from '@/utils/pixel';
@@ -24,12 +24,12 @@ const BTN_LINK = 'text-sm text-brand-black underline underline-offset-4 hover:te
      answers with our order number; any other status means the payment didn't
      complete. A checkout started from the cart empties the cart once the
      order is confirmed; a single Buy now leaves the cart alone. */
-export default function OrderConfirmationClient({ order, oid, ost }) {
-  const { clearCart, setIsDrawerOpen, cartReady } = useCartContext();
+export default function OrderConfirmationClient({ order, oid }) {
+  const { clearCart, cartReady } = useCartContext();
   const [state, setState] = useState(() => {
     if (order) return { phase: 'loading' };
     if (!oid) return { phase: 'none' };
-    return ost === 'SUCCESS' ? { phase: 'loading' } : { phase: 'failed', ost };
+    return { phase: 'loading' };
   });
   // Empty the cart only once it has loaded, so a late load can't refill it.
   const clearPending = useRef(false);
@@ -45,7 +45,7 @@ export default function OrderConfirmationClient({ order, oid, ost }) {
       if (data) { try { fbPurchase(order, data); } catch (_) { /* optional tracking */ } }
       return;
     }
-    if (!oid || ost !== 'SUCCESS') return;
+    if (!oid) return;
 
     const fromCart = readSession(SR_SOURCE_KEY) === 'cart';
     let confirmed = false;
@@ -57,6 +57,7 @@ export default function OrderConfirmationClient({ order, oid, ost }) {
           clearPending.current = fromCart;
           setState({ phase: 'done', orderNumber: o.order_number });
           dropSession(SR_SOURCE_KEY);
+          if (o.conversion_ready === false) return;
           const contents = o.items || [];
           // The buyer's hashed email / phone (from our server): the browser
           // Purchase then matches as well as the server's, and so do their
@@ -78,7 +79,7 @@ export default function OrderConfirmationClient({ order, oid, ost }) {
       stopConfirmation();
       if (!confirmed) done.current = false;
     };
-  }, [order, oid, ost]);
+  }, [order, oid]);
 
   const { phase } = state;
   useEffect(() => {
@@ -87,22 +88,14 @@ export default function OrderConfirmationClient({ order, oid, ost }) {
     clearCart();
   }, [phase, cartReady, clearCart]);
 
-  const Mark = phase === 'failed' ? XCircle : phase === 'loading' || phase === 'pending' ? Clock : CheckCircle;
+  const Mark = phase === 'loading' || phase === 'pending' ? Clock : CheckCircle;
   return (
     <section className="bg-white">
       <div className="flex min-h-[60vh] flex-col items-center justify-center gap-6 px-6 py-16 text-center">
         {phase !== 'none' && (
-          <Mark size={48} strokeWidth={1.5} className={phase === 'failed' ? 'text-error' : phase === 'done' ? 'text-success' : 'text-gray-400'} />
+          <Mark size={48} strokeWidth={1.5} className={phase === 'done' ? 'text-success' : 'text-gray-400'} />
         )}
-        {phase === 'failed' ? (
-          <>
-            <p className="text-xs font-semibold uppercase tracking-widest text-gray-500">Payment not completed</p>
-            <h1 className="font-display text-3xl font-normal text-brand-black">Your order isn&apos;t placed yet</h1>
-            <p className="max-w-md text-base leading-relaxed text-gray-600">
-              The checkout didn&apos;t go through{state.ost ? ` (${state.ost.toLowerCase()})` : ''}, so we couldn’t confirm the order. Check your payment status before trying again. You can try again whenever you&apos;re ready.
-            </p>
-          </>
-        ) : phase === 'none' ? (
+        {phase === 'none' ? (
           <>
             <p className="text-xs font-semibold uppercase tracking-widest text-gray-500">Orders</p>
             <h1 className="font-display text-3xl font-normal text-brand-black">No order to show</h1>
@@ -116,7 +109,7 @@ export default function OrderConfirmationClient({ order, oid, ost }) {
             </h1>
             <p className="max-w-md text-base leading-relaxed text-gray-600">
               {phase === 'done' ? <>Order <b className="text-brand-black">#{state.orderNumber}</b> is confirmed. We&apos;ll send updates to you on WhatsApp.</> : null}
-              {phase === 'pending' ? <>We haven&apos;t confirmed this order in our system yet. Keep your checkout reference and contact support before paying again.</> : null}
+              {phase === 'pending' ? <>We&rsquo;re still checking your payment. If you were charged, please don&rsquo;t pay again. Revisit this page to check for your order number.</> : null}
               {phase === 'loading' ? <>This takes a moment.</> : null}
             </p>
           </>
@@ -127,9 +120,9 @@ export default function OrderConfirmationClient({ order, oid, ost }) {
               <Truck size={16} /> Track your order
             </Link>
           ) : null}
-          {phase === 'failed' ? (
-            <button type="button" className={BTN_PRIMARY} onClick={() => setIsDrawerOpen(true)}>Open my cart</button>
-          ) : null}
+          {phase === 'pending' && oid && (
+            <button type="button" className={BTN_PRIMARY} onClick={() => window.location.reload()}>Check order status</button>
+          )}
           <Link href="/account" className={BTN_LINK}>My orders</Link>
           <Link href="/collections/all" className={BTN_LINK}>Continue shopping</Link>
         </div>

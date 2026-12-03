@@ -1,5 +1,6 @@
 function razorpayPaymentReferences(entry) {
-  return [entry.razorpay_payment_id, entry.pg_transaction_id, entry.txn_id]
+  return [entry.razorpay_payment_id, entry.pg_payment_id, entry.gateway_payment_id, entry.payment_id,
+    entry.pg_transaction_id, entry.txn_id, entry.transaction_id]
     .filter((id) => typeof id === 'string' && /^pay_[a-zA-Z0-9]{6,64}$/.test(id));
 }
 
@@ -9,8 +10,16 @@ function razorpayOrderReferences(entry) {
     .filter((id) => typeof id === 'string' && /^order_[a-zA-Z0-9]{6,64}$/.test(id));
 }
 
+function isSuccessfulPaymentStatus(value) {
+  return ['captured', 'success', 'successful', 'paid', 'completed'].includes(String(value || '').trim().toLowerCase());
+}
+
+function isCompletedCheckout(value) {
+  return ['SUCCESS', 'SUCCESSFUL', 'CONFIRMED', 'COMPLETED'].includes(String(value || '').trim().toUpperCase());
+}
+
 function canImportCapturedCheckout(order) {
-  return ['', 'SUCCESS', 'PENDING', 'CREATED', 'INITIATED', 'PROCESSING']
+  return isCompletedCheckout(order.status) || ['', 'PENDING', 'CREATED', 'INITIATED', 'PROCESSING']
     .includes(String(order.status || '').trim().toUpperCase());
 }
 
@@ -23,8 +32,7 @@ function verifyShiprocketRecovery(order, orderId, payment) {
   if (String(order.payment_type || '').toLowerCase() === 'cod') fail('The referenced checkout is cash on delivery.');
 
   const payments = Array.isArray(order.payments) ? order.payments.filter(Boolean) : [];
-  const captured = payments.filter((entry) =>
-    ['captured', 'success', 'successful', 'paid', 'completed'].includes(String(entry.status || entry.payment_status || '').toLowerCase()));
+  const captured = payments.filter((entry) => isSuccessfulPaymentStatus(entry.status || entry.payment_status));
   const candidates = captured.length === 1 ? captured : payments.length <= 1 ? [payments[0] || {}] : [];
   const matched = candidates.filter((entry) => {
     if ([entry.payment_method, entry.payment_type, entry.payment_mode, entry.gateway, entry.mode]
@@ -42,4 +50,4 @@ function verifyShiprocketRecovery(order, orderId, payment) {
   }
 }
 
-module.exports = { razorpayPaymentReferences, razorpayOrderReferences, verifyShiprocketRecovery, canImportCapturedCheckout };
+module.exports = { razorpayPaymentReferences, razorpayOrderReferences, verifyShiprocketRecovery, canImportCapturedCheckout, isSuccessfulPaymentStatus, isCompletedCheckout };

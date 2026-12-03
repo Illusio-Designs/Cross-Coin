@@ -17,7 +17,7 @@ const { getRtoRiskLevel } = require('./orderService.js');
  * and the sales report (salesReportService):
  *   delivered  → reached the customer (incl. later returned)
  *   spent      → delivered value − refunds on those orders
- *   refunds    → payments rows with amount_paid < 0 (paise, status <> 'failed')
+ *   refunds    → payments rows with amount_paid < 0 (paise, status = 'refunded')
  *                + refunded COD returns (returns.refund_amount, rupees)
  */
 
@@ -235,7 +235,7 @@ async function getCustomerProfile({ kind, id, phone }) {
   for (const r of returns) returnsByOrder.set(r.order_id, [...(returnsByOrder.get(r.order_id) || []), r]);
   const refundByOrder = new Map();
   const addRefund = (oid, amt) => refundByOrder.set(oid, num(refundByOrder.get(oid)) + num(amt));
-  for (const p of payRefunds) if (p.status !== 'failed') addRefund(p.order_id, isCod(p.payment_type) ? -num(p.amount_paid) : -num(p.amount_paid) / 100);
+  for (const p of payRefunds) if (p.status === 'refunded') addRefund(p.order_id, isCod(p.payment_type) ? -num(p.amount_paid) : -num(p.amount_paid) / 100);
   for (const r of returns) if (r.status === 'refunded' && num(r.is_cod) === 1) addRefund(r.order_id, r.refund_amount);
   const failedByOrder = new Map();
   // Failed attempts per order: the most of (cases opened, courier attempt

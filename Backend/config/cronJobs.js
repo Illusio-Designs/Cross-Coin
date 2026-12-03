@@ -76,6 +76,8 @@ async function shippingStatusRefresh() {
   const orderShippingController = require('../controller/orderShippingController.js');
   const mockReq = {
     user: { id: 'system', username: 'cron_job' },
+    // Recent webhook transitions already provided a fresh courier update.
+    shippingRefreshStaleBefore: new Date(Date.now() - 2 * 60 * 60 * 1000),
     query: {
       limit: 100,
       status: 'confirmed,processing,booked,pickup initiated,manifested,in transit,shipped,out for delivery,undelivered,rto,exception',
@@ -114,12 +116,13 @@ async function shippingStatusRefresh() {
 async function releaseHeldPickups() {
   const { Order } = require('../model/orderModel.js');
   const { Op } = require('sequelize');
+  const { ITHINK_RECOVERY_ORDER_STATES } = require('../services/iThinkCourierRouting.js');
   const todayIst = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
   const due = await Order.findAll({
     where: {
       pickup_hold_until: { [Op.ne]: null, [Op.lte]: todayIst },
       shipping_waybill: null,
-      status: { [Op.notIn]: ['cancelled', 'delivered', 'returned', 'rto', 'refunded'] },
+      status: { [Op.in]: ITHINK_RECOVERY_ORDER_STATES },
     },
     attributes: ['id', 'order_number'],
     limit: 500,
@@ -694,10 +697,16 @@ async function staleCleanup() {
   for (const order of staleOrders) {
     const transaction = await sequelize.transaction();
     try {
-      // Cancel the order
-      await order.update({
+      // Recheck under the same order lock used by the capture handler.
+      const current = await Order.findByPk(order.id, { transaction, lock: true });
+      if (!current || !['pending', 'failed'].includes(current.payment_status) ||
+          ['cancelled', 'order cancelled'].includes(current.status)) {
+        await transaction.rollback();
+        continue;
+      }
+      await current.update({
         status: 'cancelled',
-        payment_status: order.payment_status === 'failed' ? 'failed' : 'cancelled',
+        payment_status: current.payment_status === 'failed' ? 'failed' : 'cancelled',
       }, { transaction });
 
       // Restore stock for each item
@@ -753,11 +762,13 @@ const JOBS = [
     cron: '*/5 * * * *', tz: IST, mode: 'queue', queue: 'once', run: cartRecovery },
   { key: 'payment-reconciliation', name: 'Payment reconciliation', schedule: 'Daily 3 am',
     cron: '0 3 * * *', tz: IST, mode: 'inline', run: paymentReconciliation },
-  { key: 'shiprocket-refunds', name: 'Shiprocket refund confirmation', schedule: 'Every 5 min',
-    cron: '*/5 * * * *', tz: IST, mode: 'inline', run: () => require('../services/refundService.js').reconcileShiprocketRefunds() },
-  { key: 'prepaid-recovery', name: 'Missing Shiprocket order recovery', schedule: 'Every minute', messagesCustomers: true,
-    requirements: 'Verified Razorpay capture and matching Shiprocket checkout',
+  { key: 'shiprocket-refunds', name: 'Payment gateway refund confirmation', schedule: 'Every 5 min',
+    cron: '*/5 * * * *', tz: IST, mode: 'inline', run: () => require('../services/refundService.js').reconcilePendingRefunds() },
+  { key: 'prepaid-recovery', name: 'Missing prepaid order recovery', schedule: 'Every minute', messagesCustomers: true,
+    requirements: 'A verified capture and matching checkout details',
     cron: '* * * * *', tz: IST, mode: 'inline', lockMinutes: 10, run: () => require('../services/prepaidOrderRecovery.js').run() },
+  { key: 'prepaid-confirmation', name: 'Prepaid WhatsApp confirmation', schedule: 'Every minute', messagesCustomers: true,
+    cron: '* * * * *', tz: IST, mode: 'inline', run: () => require('../services/prepaidConfirmationService.js').run() },
   { key: 'stale-cleanup', name: 'Unpaid online order cleanup', schedule: 'Every 30 min (:10 and :40)',
     requirements: 'Online payment pending or failed for an order older than 30 minutes',
     cron: '10,40 * * * *', tz: null, mode: 'queue', queue: 'once', run: staleCleanup },

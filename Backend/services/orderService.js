@@ -238,205 +238,24 @@ async function cancelOrder(orderId, { reason, cancelledBy, isAdmin = false }) {
 
 async function syncOrderToShipping(order) {
   const { Order } = require('../model/orderModel.js');
-  const { OrderItem } = require('../model/orderItemModel.js');
-  const { Product } = require('../model/productModel.js');
-  const { ProductVariation } = require('../model/productVariationModel.js');
-  const { ShippingAddress } = require('../model/shippingAddressModel.js');
-  const { User } = require('../model/userModel.js');
-  const { OrderShipment } = require('../model/orderShipmentModel.js');
-  const settingsHelper = require('./settingsHelper.js');
-  const shippingProviderFactory = require('./shippingProviderFactory.js');
-  const { breakers } = require('../utils/circuitBreaker.js');
-  const { sequelize } = require('../config/db.js');
+  const { Op } = require('sequelize');
+  const { ITHINK_RECOVERY_ORDER_STATES, isUnconfirmedIThinkBooking } = require('./iThinkCourierRouting.js');
+  if (isUnconfirmedIThinkBooking(order.shipping_sync_error)) return;
 
-  try {
-    // iThink mandates an explicit courier (no default). The Shipping-style booking
-    // below sends no courier, so iThink throws "Courier selection is REQUIRED"
-    // and the order is marked failed — this fired on every prepaid order the
-    // moment payment was confirmed. Route iThink through enhancedSyncSingleOrder,
-    // which auto-selects the best serviceable courier (with fallback) exactly
-    // like the manual Sync button and the queue worker — so prepaid AND COD book
-    // automatically. Shipping keeps its existing courier-less flow untouched.
-    const providerNameEarly = await shippingProviderFactory.getProviderName(order.brand_id || 1);
-    if (providerNameEarly === 'ithink') {
-      // BATCH BOOKING: iThink orders are NOT booked on payment. Every order is
-      // booked by the 11:00 IST batch cron, so the courier schedules the pickup
-      // for the NEXT day (never same-day) and the pickup schedule can hold a day
-      // cleanly. Queue this order for the next batch; the cron re-checks the
-      // schedule and defers it further if that pickup day is blocked. (The admin
-      // Sync button still books immediately via enhancedSyncSingleOrder.)
-      if (require('./iThinkCourierRouting.js').isUnconfirmedIThinkBooking(order.shipping_sync_error)) return;
-      const batchDate = require('./pickupScheduleService.js').nextBatchDate();
-      const [queued] = await Order.update(
-        { pickup_hold_until: batchDate, shipping_sync_status: 'pending' },
-        { where: { id: order.id, shipping_waybill: null, shipping_sync_error: order.shipping_sync_error ?? null } }
-      ).catch((e) => {
-        logger.warn(`[Shipping] queue-for-batch failed for ${order.order_number}: ${e.message}`);
-        return [0];
-      });
-      if (queued) logger.info(`[Shipping] iThink ${order.order_number} queued for the ${batchDate} 11:00 IST booking batch`);
-      return;
-    }
-
-    // Atomic status check + update to prevent double sync
-    const [affectedRows] = await sequelize.query(
-      `UPDATE orders SET shipping_sync_status = 'syncing', shipping_sync_attempts = shipping_sync_attempts + 1
-       WHERE id = ? AND shipping_sync_status IN ('pending', 'failed')`,
-      { replacements: [order.id] }
-    );
-    if (!affectedRows || affectedRows.affectedRows === 0) {
-      logger.info(`[Shipping] Skipping order ${order.order_number} — already syncing/synced`);
-      return;
-    }
-
-    // Reload order to get latest data
-    order = await Order.findByPk(order.id);
-
-    const [addr, user, items] = await Promise.all([
-      ShippingAddress.findByPk(order.shipping_address_id),
-      User.findByPk(order.user_id, { attributes: ['username', 'email'] }),
-      OrderItem.findAll({
-        where: { order_id: order.id },
-        include: [
-          { model: Product, as: 'Product', attributes: ['name', 'id'] },
-          { model: ProductVariation, as: 'ProductVariation', attributes: ['sku', 'price'] },
-        ],
-      }),
-    ]);
-
-    // ── Comprehensive shipping validation ──────────────────────────────
-    const { validateOrderForShipping } = require('./shippingValidationService');
-    const validation = await validateOrderForShipping(order.id);
-
-    if (!validation.valid) {
-      const errorMsg = validation.errors.join('; ');
-      logger.error(`[Shipping] Validation failed for ${order.order_number}: ${errorMsg}`);
-      if (validation.warnings.length) {
-        logger.warn(`[Shipping] Warnings for ${order.order_number}: ${validation.warnings.join('; ')}`);
-      }
-      await Order.update(
-        { shipping_sync_status: 'failed', shipping_sync_error: errorMsg },
-        { where: { id: order.id } }
-      );
-      return;
-    }
-
-    if (validation.warnings.length) {
-      logger.warn(`[Shipping] Warnings for ${order.order_number}: ${validation.warnings.join('; ')}`);
-    }
-
-    // Clear previous sync error on successful validation
-    if (order.shipping_sync_error) {
-      await Order.update({ shipping_sync_error: null }, { where: { id: order.id } });
-    }
-
-    // Resolve the correct shipping provider for this brand (Shipping or iThink)
-    const brandId = order.brand_id || 1;
-    const providerName = await shippingProviderFactory.getProviderName(brandId);
-    const provider = await shippingProviderFactory.getShippingProvider(brandId);
-
-    logger.debug(`[Shipping] Syncing order ${order.order_number} via ${providerName}`);
-
-    // Read the pickup/warehouse fresh — clear this brand's settings cache first
-    // so a pickup-address change in admin takes effect immediately (otherwise a
-    // value cached before the edit, e.g. Crosscoin's, could still be used and the
-    // parcel books from the wrong warehouse). Mirrors the manual-sync path.
-    settingsHelper.clearCache(brandId);
-
-    const warehouseId = await settingsHelper.getSetting(brandId, 'ITHINK_PICKUP_ADDRESS_ID', null);
-    if (!warehouseId) {
-      throw new Error(`ITHINK_PICKUP_ADDRESS_ID is not configured for brand ${brandId}. Set it in Dashboard → Settings → Shipping.`);
-    }
-    logger.info(`[Shipping] ${order.order_number} brand=${brandId} → iThink pickup_address_id=${warehouseId}`);
-
-    const shippingPayload = {
-      customer_Name: addr.full_name || user?.username || 'Customer',
-      customer_Mobile: String(addr.phone),
-      customer_Emailid: user?.email || '',
-      customer_Address: String(addr.address),
-      landMark: '',
-      customer_Address_Type: 'Home',
-      customer_PinCode: String(addr.pincode),
-      customer_City: String(addr.city),
-      customer_State: String(addr.state || ''),
-      orderId: String(order.order_number),
-      invoice_Number: String(order.order_number),
-      payment_Mode: order.payment_type === 'cod' ? 1 : 2,
-      express_Type: 'surface',
-      is_Ndd: 0,
-      order_Amount: parseFloat(order.total_amount),
-      tax_Amount: 0,
-      extra_Charges: 0,
-      total_Amount: parseFloat(order.final_amount),
-      shipment_Weight: 0.10,
-      shipment_Length: 14,
-      shipment_Width: 3,
-      shipment_Height: 10,
-      pick_Address_ID: warehouseId,
-      return_Address_ID: warehouseId,
-      products: items.map(i => ({
-        productName: i.Product?.name || 'Product',
-        sku: i.ProductVariation?.sku || `PROD-${i.product_id}`,
-        quantity: i.quantity,
-        unitPrice: parseFloat(i.price),
-        productCategory: 'Socks',
-        hsnCode: '6115',
-        taxRate: 0,
-        productDiscount: 0,
-      })),
-    };
-
-    const response = await breakers.shipping.call(() =>
-      provider.createOrUpdateForwardOrder(shippingPayload)
-    );
-
-    if (response.success) {
-      await order.update({
-        shipping_order_id: response.orderId,
-        shipping_waybill: response.waybill,
-        shipping_route_code: response.routeCode,
-        shipping_label_url: response.labelUrl,
-        tracking_number: response.waybill,
-        status: 'processing',
-        shipping_sync_status: 'synced',
-        shipping_last_synced_at: new Date(),
-      });
-
-      // Also update the order_shipments table
-      await OrderShipment.findOne({ where: { order_id: order.id } })
-        .then(shipment => shipment
-          ? shipment.update({
-              provider: providerName,
-              waybill: response.waybill,
-              tracking_number: response.waybill,
-              sync_status: 'synced',
-              last_synced_at: new Date(),
-            })
-          : OrderShipment.create({
-              order_id: order.id,
-              provider: providerName,
-              waybill: response.waybill,
-              tracking_number: response.waybill,
-              sync_status: 'synced',
-              last_synced_at: new Date(),
-            })
-        )
-        .catch(e => logger.warn(`[Shipping] Failed to update order_shipments for ${order.order_number}:`, e.message));
-
-      if (provider.registerPickup) {
-        await provider.registerPickup([response.waybill])
-          .catch(e => logger.warn(`[Shipping] Pickup registration failed for ${order.order_number}:`, e.message));
-      }
-
-      logger.info(`[Shipping] Synced order ${order.order_number} via ${providerName} → waybill ${response.waybill}`);
-    }
-  } catch (e) {
-    logger.error(`[Shipping] Sync failed for ${order.order_number}:`, e.message);
-    await Order.update(
-      { shipping_sync_status: 'failed', shipping_sync_error: e.message },
-      { where: { id: order.id } }
-    ).catch(() => {});
-  }
+  // COD confirmation and prepaid fulfillment both use the next iThink batch.
+  // Manual and scheduled booking then go through orderShippingController.
+  const batchDate = require('./pickupScheduleService.js').nextBatchDate();
+  const [queued] = await Order.update(
+    { pickup_hold_until: batchDate, shipping_sync_status: 'pending' },
+    { where: {
+      id: order.id, shipping_waybill: null, pickup_hold_until: null,
+      status: { [Op.in]: ITHINK_RECOVERY_ORDER_STATES }, shipping_sync_error: order.shipping_sync_error ?? null,
+    } }
+  ).catch((error) => {
+    logger.warn(`[Shipping] Queue for batch failed for ${order.order_number}: ${error.message}`);
+    return [0];
+  });
+  if (queued) logger.info(`[Shipping] iThink ${order.order_number} queued for the ${batchDate} 11:00 IST booking batch`);
 }
 
 /**
@@ -455,7 +274,11 @@ function cancelAtCourier(order, reason) {
         const shp = await OrderShipment.findOne({ where: { order_id: order.id }, attributes: ['waybill', 'tracking_number'] });
         waybill = shp?.waybill || shp?.tracking_number || null;
       }
-      if (!waybill) return; // never synced/booked — nothing to cancel at the courier
+      if (!waybill) {
+        const { getRecordedBookingWaybill } = require('./forwardBookingAttemptService.js');
+        waybill = await getRecordedBookingWaybill(order.id);
+      }
+      if (!waybill) return;
       const { resolveProviderForOrder } = require('../controller/orderShippingController.js');
       const { service: provider, name: providerName } = await resolveProviderForOrder(order);
       await provider.cancelOrder(waybill, reason || 'Order cancelled');

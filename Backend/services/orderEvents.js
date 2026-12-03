@@ -72,7 +72,7 @@ orderEmitter.on('order.confirmed', async (order) => {
     // confirmation on top of it (when the customer taps "Confirm Address" and
     // order.confirmed fires) was a second, duplicate message.
     const isCod = String(order.payment_type || '').toLowerCase() === 'cod';
-    if (addr?.phone && !isCod) {
+    if (addr?.phone && !isCod && !order._queuedPaymentConfirmation) {
       await whatsappService.sendOrderConfirmation(addr.phone, {
         name: (addr.full_name || '').split(' ')[0] || 'there',
         orderNumber: order.order_number,
@@ -101,21 +101,7 @@ orderEmitter.on('order.confirmed', async (order) => {
       logger.info(`[Event] ${order.order_number}: customer confirmed via WhatsApp — auto-booking courier despite manual mode`);
     }
 
-    // BATCH BOOKING: don't book on confirm. Queue the order for the 11:00 IST
-    // batch cron (so the courier schedules pickup for the next day). The cron
-    // re-checks the pickup schedule and defers further if that day is blocked.
-    try {
-      const { Order } = require('../model/orderModel.js');
-      if (require('./iThinkCourierRouting.js').isUnconfirmedIThinkBooking(order.shipping_sync_error)) return;
-      const batchDate = require('./pickupScheduleService.js').nextBatchDate();
-      const [queued] = await Order.update(
-        { pickup_hold_until: batchDate, shipping_sync_status: 'pending' },
-        { where: { id: order.id, shipping_waybill: null, shipping_sync_error: order.shipping_sync_error ?? null } }
-      );
-      if (queued) logger.info(`[Event] ${order.order_number} queued for the ${batchDate} 11:00 IST booking batch`);
-    } catch (syncErr) {
-      logger.warn(`[Event] queue-for-batch failed for ${order.order_number}: ${syncErr.message}`);
-    }
+    await require('./orderService.js').syncOrderToShipping(order);
   } catch (e) { logger.error('[Event] order.confirmed error:', e.message); }
 });
 

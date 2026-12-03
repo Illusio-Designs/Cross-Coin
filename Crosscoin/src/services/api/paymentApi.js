@@ -1,3 +1,4 @@
+import { waitForNativePayment } from '../../lib/buyingFlow';
 import axios from "axios";
 import { API_URL, addBrandHeader, attachFbTracking } from "./config";
 import { trackingIds } from "../../utils/fbqTrack";
@@ -18,12 +19,9 @@ export const createRazorpayOrder = async ({ amount, currency = "INR", receipt, i
 };
 
 export const updateOrderPayment = async ({ orderId, razorpayPaymentId, razorpayOrderId, razorpaySignature, reservation_id }) => {
-  try {
-    const response = await axios.post(`${API_URL}/api/payments/razorpay/verify`, {
-      orderId, razorpayPaymentId, razorpayOrderId, razorpaySignature, reservation_id,
-    }, { headers: { "X-Brand-Name": "crosscoin" } });
-    return response.data;
-  } catch (error) { throw error.response?.data || error.message; }
+  return waitForNativePayment(() => axios.post(`${API_URL}/api/payments/razorpay/verify`, {
+    orderId, razorpayPaymentId, razorpayOrderId, razorpaySignature, reservation_id,
+  }, { headers: { "X-Brand-Name": "crosscoin" }, validateStatus: () => true }));
 };
 
 export const initiateCheckout = async (checkoutData) => {

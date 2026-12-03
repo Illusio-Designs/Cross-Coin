@@ -313,7 +313,7 @@ async function ingestVerifiedOrder(brandId, claimedId, providerOrder, expectedPa
     const created = Date.parse(providerOrder.created_at || providerOrder.createdAt || providerOrder.order_date || '');
     if (Number.isFinite(created) && created < since) return { skipped: 'outside_recovery_window' };
     const payments = Array.isArray(providerOrder.payments) ? providerOrder.payments.filter(Boolean) : [];
-    if ((!expectedPayment && String(providerOrder.payment_status || '').toLowerCase() !== 'success') ||
+    if ((!expectedPayment && !require('../utils/shiprocketPaymentRecovery.js').isSuccessfulPaymentStatus(providerOrder.payment_status)) ||
         svc.isCodOrder(providerOrder) || payments.some((payment) => svc.isCodOrder(providerOrder, payment))) {
       return { skipped: 'not_confirmed_prepaid' };
     }
@@ -345,7 +345,9 @@ async function ingestVerifiedOrder(brandId, claimedId, providerOrder, expectedPa
       brandId = own.id;
     }
   }
-  return svc.ingestCheckoutOrder(brandId, { ...providerOrder, platform_order_id: claimedId }, expectedPayment, { recovery });
+  const result = await svc.ingestCheckoutOrder(brandId, { ...providerOrder, platform_order_id: claimedId }, expectedPayment, { recovery });
+  if (result?.order_number && stamped) return { ...result, brand_id: brandId };
+  return result;
 }
 
 const confirmationInFlight = new Map();
@@ -361,10 +363,13 @@ function confirmCheckout(brandId, checkoutId) {
   if (cached && cached.expires > Date.now()) return Promise.resolve({ ...cached.result, created: false });
   if (cached) recentConfirmations.delete(key);
   if (confirmationInFlight.has(key)) return confirmationInFlight.get(key);
-  const task = verifyAndIngest(brandId, checkoutId).then((result) => {
+  const task = (async () => {
+    const saved = await svc.findSavedCheckout(brandId, checkoutId);
+    return saved || verifyAndIngest(brandId, checkoutId);
+  })().then((result) => {
     if (result?.order_number) {
       if (recentConfirmations.size >= 512) recentConfirmations.delete(recentConfirmations.keys().next().value);
-      recentConfirmations.set(key, { result: { order_number: result.order_number }, expires: Date.now() + CONFIRMATION_CACHE_MS });
+      recentConfirmations.set(key, { result: { order_number: result.order_number, brand_id: result.brand_id }, expires: Date.now() + CONFIRMATION_CACHE_MS });
     }
     return result;
   }).finally(() => confirmationInFlight.delete(key));
@@ -560,14 +565,29 @@ exports.abandonedWebhook = async (req, res) => {
   }
 };
 
-// Admin: refunds — signed pass-throughs to the provider.
+// Admin requests use the same ledger and eligibility checks as the Orders desk.
 exports.refundInitiate = async (req, res) => {
   try {
     const brandId = parseInt(req.query.brand_id, 10) || req.brandId || 1;
-    const data = await svc.initiateRefund(brandId, req.body || {});
-    res.json({ success: true, ...data });
+    const { transaction_id, amount } = req.body || {};
+    if (typeof transaction_id !== 'string' || !transaction_id) {
+      return res.status(400).json({ success: false, message: 'A Shiprocket payment reference is required.' });
+    }
+    const { Op } = require('sequelize');
+    const { Payment } = require('../model/paymentModel.js');
+    const payment = await Payment.findOne({
+      where: {
+        brand_id: brandId, transaction_id, payment_gateway: 'CustomCheckout',
+        payment_type: { [Op.ne]: 'cod' }, amount_paid: { [Op.gt]: 0 }, order_id: { [Op.ne]: null },
+      },
+    });
+    if (!payment) return res.status(404).json({ success: false, message: 'No matching prepaid Shiprocket order was found for this store.' });
+    return require('./orderController.js').adminRefundOrder({
+      params: { id: payment.order_id }, brandId, user: req.user, refundPaymentId: payment.id,
+      body: { amount, reason: req.body?.reason, expected_remaining: req.body?.expected_remaining },
+    }, res);
   } catch (err) {
-    res.status(err.status || 502).json({ success: false, message: err.message, provider: err?.response?.data });
+    return res.status(500).json({ success: false, message: 'Could not look up the Shiprocket payment.' });
   }
 };
 
@@ -592,7 +612,7 @@ exports.confirmReturn = async (req, res) => {
   try {
     const brandId = req.brandId || 1;
     const oid = String(req.body?.oid || '').trim();
-    if (!oid) return res.status(400).json({ ok: false, message: 'oid is required' });
+    if (!/^[a-zA-Z0-9_-]{1,96}$/.test(oid)) return res.status(400).json({ ok: false, message: 'A valid checkout reference is required' });
     const timedOut = Symbol('confirmation timeout');
     const pending = new Promise((resolve) => { timer = setTimeout(() => resolve(timedOut), CONFIRMATION_WAIT_MS); });
     const sendPending = (result) => res.status(202).json({
@@ -601,10 +621,16 @@ exports.confirmReturn = async (req, res) => {
     const result = await Promise.race([confirmCheckout(brandId, oid), pending]);
     if (result === timedOut) return sendPending();
     if (!result?.order_number) return sendPending(result);
-    const track = await Promise.race([svc.purchasePayload(brandId, result.order_number), pending]);
-    if (track === timedOut) return sendPending();
-    if (!track || !Array.isArray(track.items) || !track.items.length) {
-      return res.status(409).json({ ok: false, code: 'CHECKOUT_CONFIRMATION_PENDING', message: 'Order confirmation is still pending for this store' });
+    if (result.brand_id && Number(result.brand_id) !== Number(brandId)) return sendPending();
+    const track = await Promise.race([
+      svc.purchasePayload(brandId, result.order_number).catch((error) => {
+        logger.warn(`[custom-checkout] Purchase details unavailable for ${result.order_number}: ${error.message}`);
+        return null;
+      }),
+      pending,
+    ]);
+    if (track === timedOut || !track?.items?.length) {
+      return res.json({ ok: true, order_number: result.order_number, conversion_ready: false });
     }
     if (track && req.body?.marketing_consent === true) {
       const payload = {

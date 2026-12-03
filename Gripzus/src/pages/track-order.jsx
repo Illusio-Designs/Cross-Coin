@@ -124,6 +124,7 @@ function mapOrder(raw, fallbackId) {
     statusNote: orderStatusNote(status, o.payment_type || o.paymentType),
     awb: o.tracking_number || src.tracking?.tracking_number || '',
     trackUrl: o.tracking_url || src.tracking?.tracking_url || '',
+    verified: src.verified,
     shipTo,
     hasAddress,
     timeline: buildTimeline(src, status),
@@ -364,25 +365,28 @@ export default function TrackOrderPage() {
                 </section>
               )}
 
-              {/* Payment summary */}
-              <section className="bg-paper-deep rounded-xl border border-line p-6 md:p-7">
-                <p className="eyebrow mb-1">Payment</p>
-                <h3 className="font-display text-ink text-2xl uppercase mb-4">Summary</h3>
-                <dl className="divide-y divide-line">
-                  <div className="flex items-center justify-between py-2.5 first:pt-0 text-sm">
-                    <dt className="text-ink-muted text-[10px] tracking-[0.3em] uppercase">Method</dt>
-                    <dd className="text-ink">{data.paymentLabel}</dd>
-                  </div>
-                  <div className="flex items-center justify-between py-2.5 text-sm">
-                    <dt className="text-ink-muted text-[10px] tracking-[0.3em] uppercase">AWB</dt>
-                    <dd className="text-ink font-mono text-xs">{data.awb || 'Not assigned'}</dd>
-                  </div>
-                  <div className="flex items-center justify-between py-2.5 last:pb-0 text-sm">
-                    <dt className="text-ink-muted text-[10px] tracking-[0.3em] uppercase">Total</dt>
-                    <dd className="text-ink font-semibold">₹{data.total.toLocaleString('en-IN')}</dd>
-                  </div>
-                </dl>
-              </section>
+              {data.verified === false ? (
+                <p className="text-sm text-ink-soft"><a className="underline" href={`/login?track_order=${encodeURIComponent(data.orderNumber)}`}>Verify phone number</a> using the phone number from checkout to see your order details here.</p>
+              ) : (
+                <section className="bg-paper-deep rounded-xl border border-line p-6 md:p-7">
+                  <p className="eyebrow mb-1">Payment</p>
+                  <h3 className="font-display text-ink text-2xl uppercase mb-4">Summary</h3>
+                  <dl className="divide-y divide-line">
+                    <div className="flex items-center justify-between py-2.5 first:pt-0 text-sm">
+                      <dt className="text-ink-muted text-[10px] tracking-[0.3em] uppercase">Method</dt>
+                      <dd className="text-ink">{data.paymentLabel}</dd>
+                    </div>
+                    <div className="flex items-center justify-between py-2.5 text-sm">
+                      <dt className="text-ink-muted text-[10px] tracking-[0.3em] uppercase">AWB</dt>
+                      <dd className="text-ink font-mono text-xs">{data.awb || 'Not assigned'}</dd>
+                    </div>
+                    <div className="flex items-center justify-between py-2.5 last:pb-0 text-sm">
+                      <dt className="text-ink-muted text-[10px] tracking-[0.3em] uppercase">Total</dt>
+                      <dd className="text-ink font-semibold">₹{data.total.toLocaleString('en-IN')}</dd>
+                    </div>
+                  </dl>
+                </section>
+              )}
 
               {/* Live courier tracking */}
               {data.trackUrl && (

@@ -1,4 +1,4 @@
-jest.mock('sequelize',()=>({Op:{or:Symbol.for('or')}}),{virtual:true});
+jest.mock('sequelize',()=>({Op:Object.fromEntries(['and','or','ne','lt','gt','gte','in','notLike'].map(key=>[key,Symbol.for(key)]))}),{virtual:true});
 jest.mock('timers',()=>({setImmediate:jest.fn()}));
 jest.mock('../../config/db.js',()=>({sequelize:{query:jest.fn(),transaction:jest.fn()}}));
 jest.mock('../../config/logging.js',()=>({logger:{debug:jest.fn(),info:jest.fn(),warn:jest.fn(),error:jest.fn()}}));
@@ -8,7 +8,7 @@ jest.mock('../../model/orderStatusHistoryModel.js',()=>({OrderStatusHistory:{cre
 jest.mock('../../model/productModel.js',()=>({Product:{}}));
 jest.mock('../../model/productVariationModel.js',()=>({ProductVariation:{}}));
 jest.mock('../../model/shippingAddressModel.js',()=>({ShippingAddress:{findOne:jest.fn()}}));
-jest.mock('../../model/paymentModel.js',()=>({Payment:{findOne:jest.fn()}}));
+jest.mock('../../model/paymentModel.js',()=>({Payment:{findOne:jest.fn(),create:jest.fn(),update:jest.fn()}}));
 jest.mock('../../model/userModel.js',()=>({User:{}}));
 jest.mock('../../model/guestUserModel.js',()=>({GuestUser:{}}));
 jest.mock('../../model/brandModel.js',()=>({}));
@@ -22,7 +22,7 @@ jest.mock('../../model/addressQualityScoreModel.js',()=>({AddressQualityScore:{i
 jest.mock('../../services/orderService.js',()=>({auditLog:jest.fn()}));
 jest.mock('../../controller/returnController.js',()=>({applyReversePickupEvent:jest.fn(async()=>false)}));
 jest.mock('../../services/ndrService.js',()=>({onStatus:jest.fn(async()=>{})}));
-jest.mock('../../services/whatsappService.js',()=>({sendDeliveredWithInvoice:jest.fn(),sendOutForDelivery:jest.fn(),sendDeliveryFailed:jest.fn(),sendOrderPacked:jest.fn(),sendRtoPrepaid:jest.fn()}));
+jest.mock('../../services/whatsappService.js',()=>({sendDeliveredWithInvoice:jest.fn(),sendOutForDelivery:jest.fn(),sendDeliveryFailed:jest.fn(),sendOrderPacked:jest.fn(),sendRtoCod:jest.fn(),sendRtoPrepaid:jest.fn()}));
 jest.mock('../../services/refundService.js',()=>({autoRefundOnRtoReceipt:jest.fn()}));
 jest.mock('../../services/pickupScheduleService.js',()=>({shouldHoldForPickup:jest.fn(async()=>null),getNextPickupDate:jest.fn()}));
 const shipping=require('../../controller/orderShippingController.js');
@@ -43,7 +43,7 @@ const {AddressQualityScore}=require('../../model/addressQualityScoreModel.js');
 const pickup=require('../../services/pickupScheduleService.js');
 const {OrderStatusHistory}=require('../../model/orderStatusHistoryModel.js');
 const {Payment}=require('../../model/paymentModel.js');
-beforeEach(()=>{jest.clearAllMocks();OrderItem.findAll.mockResolvedValue([]);sequelize.query.mockResolvedValue([[]]);OrderShipment.findOne.mockResolvedValue(null);ShippingAddress.findOne.mockResolvedValue({phone:'9999999999',full_name:'Test Buyer'});});
+beforeEach(()=>{jest.clearAllMocks();Payment.findOne.mockResolvedValue(null);OrderItem.findAll.mockResolvedValue([]);sequelize.query.mockResolvedValue([[]]);OrderShipment.findOne.mockResolvedValue(null);ShippingAddress.findOne.mockResolvedValue({phone:'9999999999',full_name:'Test Buyer'});});
 test.each(['refund_pending','partial_refund','refunded'])('courier warehouse receipt preserves existing %s state',async(payment_status)=>{
  const order={id:1,order_number:'ORDER-1',brand_id:3,status:'rto',payment_type:'razorpay',payment_status,shipping_waybill:'AWB-1',shipping_label_url:'https://example.test/label'};
  order.update=jest.fn(async patch=>Object.assign(order,patch));
@@ -52,7 +52,7 @@ test.each(['refund_pending','partial_refund','refunded'])('courier warehouse rec
  const transaction={};const result=await updateOrderStatusFromShipping(order,transaction,provider,'fixture');
  expect(result).toMatchObject({success:true,statusChanged:true,newStatus:'rto delivered'});
  expect(order.payment_status).toBe(payment_status);
- expect(order.update).toHaveBeenCalledWith(expect.objectContaining({status:'rto delivered',payment_status}),{transaction});
+ expect(order.update).toHaveBeenCalledWith(expect.objectContaining({status:'rto delivered'}),{transaction});
  expect(OrderStatusHistory.create).toHaveBeenCalledWith(expect.objectContaining({status:'rto delivered'}),{transaction});
  expect(Payment.findOne).not.toHaveBeenCalled();
 });
@@ -186,4 +186,117 @@ test('a rejected webhook warehouse-receipt commit never starts a refund or messa
  tx.commit.mockImplementationOnce(async()=>{tx.finished='commit';throw Error('webhook commit failed');});const r=response();
  await shipping.handleShippingWebhook({body:{waybill:'AWB-1',status:'rto delivered'}},r);await flushEffects();
  expect(r.status).toHaveBeenCalledWith(500);expect(setImmediate).not.toHaveBeenCalled();expect(refund.autoRefundOnRtoReceipt).not.toHaveBeenCalled();expect(tx.rollback).not.toHaveBeenCalled();
+});
+
+test.each(['webhook', 'poll'])('%s records COD collection once when both receive delivery', async (firstSource) => {
+  const order = Object.assign(orderAt('out for delivery'), {
+    payment_type: 'cod', payment_status: 'pending', final_amount: '499.00',
+  });
+  const provider = providerAt('delivered');
+  const webhookTx = ownedTransaction();
+  const pollTx = { commit: jest.fn() };
+  Order.findOne.mockResolvedValue(order);
+  factory.getProviderByName.mockReturnValue(provider);
+  const runWebhook = () => shipping.handleShippingWebhook({ body: { waybill: 'AWB-1', status: 'delivered' } }, response());
+  const runPoll = async () => {
+    const result = await updateOrderStatusFromShipping(order, pollTx, provider, 'fixture');
+    await commitTransaction(pollTx);
+    return result;
+  };
+
+  if (firstSource === 'webhook') {
+    await runWebhook();
+    expect(await runPoll()).toMatchObject({ statusChanged: false });
+  } else {
+    await runPoll();
+    await runWebhook();
+  }
+
+  expect(order).toMatchObject({ status: 'delivered', payment_status: 'paid' });
+  expect(Payment.create).toHaveBeenCalledTimes(1);
+  expect(Payment.create).toHaveBeenCalledWith(expect.objectContaining({
+    amount_paid: '499.00', brand_id: 3, payment_type: 'cod', status: 'completed',
+  }), { transaction: firstSource === 'webhook' ? webhookTx : pollTx });
+  expect(OrderStatusHistory.create).toHaveBeenCalledTimes(1);
+  await flushEffects();
+  expect(whatsapp.sendDeliveredWithInvoice).toHaveBeenCalledTimes(1);
+});
+
+test('manual refresh repairs a pending COD ledger after an older webhook recorded delivery', async () => {
+  const order = Object.assign(orderAt('delivered'), { payment_type: 'cod', payment_status: 'pending' });
+  const payment = { status: 'pending', amount_paid: 49900, update: jest.fn() };
+  Payment.findOne.mockResolvedValue(payment);
+  const transaction = {};
+  const result = await updateOrderStatusFromShipping(order, transaction, providerAt('delivered'), 'fixture');
+
+  expect(result).toMatchObject({ success: true, statusChanged: false });
+  expect(order.payment_status).toBe('paid');
+  expect(payment.update).toHaveBeenCalledWith({ status: 'completed' }, { transaction });
+  expect(Payment.create).not.toHaveBeenCalled();
+  expect(OrderStatusHistory.create).not.toHaveBeenCalled();
+  expect(setImmediate).not.toHaveBeenCalled();
+});
+
+test('scheduled refresh filters by last update without a separate default-brand probe', async () => {
+  const cutoff = new Date('2026-12-02T10:30:00Z');
+  Order.findAll.mockResolvedValue([]);
+  const res = response();
+
+  await shipping.bulkRefreshShippingStatus({ shippingRefreshStaleBefore: cutoff, query: { limit: '100' } }, res);
+
+  expect(factory.getShippingProvider).not.toHaveBeenCalled();
+  expect(Order.findAll).toHaveBeenCalledWith(expect.objectContaining({
+    where: expect.objectContaining({
+      [Symbol.for('or')]: [
+        { shipping_last_synced_at: null },
+        { shipping_last_synced_at: { [Symbol.for('lt')]: cutoff } },
+      ],
+    }),
+    order: [['shipping_last_synced_at', 'ASC'], ['createdAt', 'ASC']],
+  }));
+  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ total: 0 }) }));
+});
+
+test.each(['webhook', 'poll'])('%s closes uncollected COD when the shipment enters RTO', async (source) => {
+  const order = Object.assign(orderAt('shipped'), { payment_type: 'cod', payment_status: 'pending' });
+  const transaction = ownedTransaction();
+  const provider = providerAt('rto');
+
+  if (source === 'webhook') {
+    Order.findOne.mockResolvedValue(order);
+    factory.getProviderByName.mockReturnValue(provider);
+    await shipping.handleShippingWebhook({ body: { waybill: 'AWB-1', status: 'rto' } }, response());
+  } else {
+    await updateOrderStatusFromShipping(order, transaction, provider, 'fixture');
+    await commitTransaction(transaction);
+  }
+
+  expect(order).toMatchObject({
+    status: 'rto', payment_status: 'cancelled', shipping_last_synced_at: expect.any(Date),
+  });
+  expect(Payment.update).toHaveBeenCalledWith({ status: 'cancelled' }, {
+    where: { order_id: 1, brand_id: 3, payment_type: 'cod', status: ['pending', 'failed'] },
+    transaction,
+  });
+  await flushEffects();
+  expect(refund.autoRefundOnRtoReceipt).not.toHaveBeenCalled();
+});
+
+test('fetching a label updates the shipment without erasing its AWB or courier', async () => {
+  const order = orderAt('processing');
+  order.shipping_order_id = 'REF-1';
+  order.shipping_label_url = null;
+  const shipment = { waybill: order.shipping_waybill, courier_name: 'Delhivery' };
+  shipment.update = jest.fn(async (patch) => Object.assign(shipment, patch));
+  OrderShipment.findOne.mockResolvedValue(shipment);
+  const provider = {
+    getShippingLabel: jest.fn(async () => ({ label_url: 'https://example.test/awb-label.pdf' })),
+    getTrackingHistory: jest.fn(async () => ({ data: { 'AWB-1': { current_status: 'booked' } } })),
+    getShipmentStatus: jest.fn(async () => ({})),
+    mapShippingStatusToCrossCoin: () => 'processing',
+  };
+
+  await expect(updateOrderStatusFromShipping(order, {}, provider, 'ithink')).resolves.toMatchObject({ success: true });
+  expect(shipment.update).toHaveBeenCalledWith({ label_url: 'https://example.test/awb-label.pdf' }, expect.anything());
+  expect(shipment).toMatchObject({ waybill: order.shipping_waybill, courier_name: 'Delhivery' });
 });

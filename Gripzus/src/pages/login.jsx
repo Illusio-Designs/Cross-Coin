@@ -1,3 +1,4 @@
+import { orderTrackingAfterLogin } from '../lib/buyingFlow';
 import { useState, useRef, useEffect } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
@@ -124,7 +125,7 @@ export default function LoginPage() {
       localStorage.setItem('token', data.token);
       await fetchUser();
       toastLoginSuccess();
-      window.location.replace('/account');
+      window.location.replace(orderTrackingAfterLogin(window.location.search) || '/account');
     } catch (err) {
       setError(err.message || 'Login failed');
       toastLoginError(err.message);

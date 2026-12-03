@@ -288,7 +288,7 @@ WITH oagg AS (
     FROM orders o
     LEFT JOIN (
       SELECT order_id, SUM(CASE WHEN payment_type = 'cod' THEN -amount_paid ELSE -amount_paid / 100 END) AS amt
-        FROM payments WHERE amount_paid < 0 AND status <> 'failed' GROUP BY order_id
+        FROM payments WHERE amount_paid < 0 AND status = 'refunded' GROUP BY order_id
     ) pr ON pr.order_id = o.id
     LEFT JOIN (
       SELECT order_id, COUNT(*) AS n,

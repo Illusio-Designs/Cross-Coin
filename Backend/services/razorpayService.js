@@ -173,21 +173,23 @@ class RazorpayService {
     const {
       amount = null,
       notes = {},
+      receipt,
       brandId = 1
     } = options;
 
+    let razorpay;
     try {
-      // Validate payment ID
-      if (!paymentId) {
-        throw new Error('Payment ID is required');
-      }
+      if (!paymentId) throw new Error('Payment ID is required');
+      razorpay = await this.getInstance(brandId);
+    } catch (error) {
+      throw Object.assign(error, { refundNotSubmitted: true });
+    }
 
-      // Get Razorpay instance
-      const razorpay = await this.getInstance(brandId);
-
+    try {
       // Build refund options
       const refundOptions = {
-        notes
+        notes,
+        ...(receipt ? { receipt } : {}),
       };
 
       // Add amount if specified (convert to paise)
@@ -201,6 +203,23 @@ class RazorpayService {
       return refund;
     } catch (error) {
       throw new Error(`Failed to create refund: ${rzpErrorMessage(error)}`);
+    }
+  }
+
+  async getRefund(paymentId, refundId, brandId) {
+    const razorpay = await this.getInstance(brandId);
+    return razorpay.payments.fetchRefund(paymentId, refundId);
+  }
+
+  async findRefundByReceipt(paymentId, receipt, brandId) {
+    const razorpay = await this.getInstance(brandId);
+    const count = 100;
+    for (let skip = 0; ; skip += count) {
+      const result = await razorpay.payments.fetchMultipleRefund(paymentId, { count, skip });
+      const items = result?.items || [];
+      const matching = items.find(refund => refund.receipt === receipt && refund.payment_id === paymentId);
+      if (matching) return matching;
+      if (items.length < count) return null;
     }
   }
 

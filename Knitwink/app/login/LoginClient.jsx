@@ -1,5 +1,6 @@
 'use client'
 
+import { orderTrackingAfterLogin } from '../../lib/buyingFlow';
 import { useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -126,7 +127,7 @@ export default function LoginClient() {
       // out. Fall back to fetchUser() only if the response somehow lacks user.
       if (data.user) setUser(data.user)
       else await fetchUser()
-      router.push('/account')
+      router.push(orderTrackingAfterLogin(window.location.search) || '/account')
     } catch (err) {
       setError(err.message || 'Login failed')
       setLoading(false)

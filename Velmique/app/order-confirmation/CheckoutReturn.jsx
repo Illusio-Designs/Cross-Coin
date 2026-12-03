@@ -22,9 +22,9 @@ const dropSession = (k) => { try { sessionStorage.removeItem(k); } catch { /* bl
             browser Purchase (only with marketing consent) and the server one
             share the event id Purchase_<order number> and Meta counts the
             sale once.
-   retry:   offers to reopen the saved bag. */
+ */
 export default function CheckoutReturn({ mode, orderId, orderNumber, children }) {
-  const { cartHydrated, clearCart, setCartOpen } = useStore();
+  const { cartHydrated, clearCart } = useStore();
   const done = useRef(false);
   const clearPending = useRef(false);
   const [state, setState] = useState({ phase: 'loading' });
@@ -56,6 +56,7 @@ export default function CheckoutReturn({ mode, orderId, orderNumber, children })
             clearPending.current = fromBag;
             dropSession(SR_SOURCE_KEY);
             setState({ phase: 'done', orderNumber: o.order_number });
+            if (o.conversion_ready === false) return;
             const contents = o.items || [];
             // The buyer's hashed email / phone (from our server): the browser
             // Purchase then matches as well as the server's, and so do their
@@ -89,20 +90,15 @@ export default function CheckoutReturn({ mode, orderId, orderNumber, children })
     clearPending.current = false; clearCart(true);
   }, [state.phase, cartHydrated, clearCart]);
 
-  if (mode === 'retry') {
-    return (
-      <div className="m-oc__cta">
-        <button type="button" className="m-btn m-btn--fill" onClick={() => setCartOpen(true)}>Open my bag</button>
-        <Link className="m-btn" href="/contact">Need help?</Link>
-      </div>
-    );
-  }
   if (state.phase !== 'done') return (
     <>
       <h1>{state.phase === 'pending' ? 'Order confirmation pending' : 'Confirming your order…'}</h1>
-      <p className="m-oc__lede">{state.phase === 'pending' ? 'We have not confirmed this order in our system yet. Keep your checkout reference and contact support before paying again.' : 'We are verifying your order. This takes a moment.'}</p>
+      <p className="m-oc__lede">{state.phase === 'pending' ? 'We’re still checking your payment. If you were charged, please don’t pay again. Revisit this page to check for your order number.' : 'We are verifying your order. This takes a moment.'}</p>
+      {state.phase === 'pending' && orderId && (
+        <button type="button" className="m-btn m-btn--fill" onClick={() => window.location.reload()}>Check order status</button>
+      )}
       <Link className="m-btn" href="/contact">Contact support</Link>
     </>
   );
-  return <><p className="m-oc__lede">Order <b>#{state.orderNumber}</b></p>{children}</>;
+  return <><p className="m-oc__lede">Order <b>#{state.orderNumber}</b></p>{orderId && <Link className="m-btn m-btn--fill" href={`/track-order?order=${encodeURIComponent(state.orderNumber)}`}>Track your order</Link>}{children}</>;
 }

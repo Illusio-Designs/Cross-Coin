@@ -1,5 +1,3 @@
-const settingsHelper = require('./settingsHelper');
-
 /**
  * Shipping Provider Factory
  *
@@ -24,7 +22,7 @@ const instanceCache = new Map();
 
 /**
  * Get the shipping provider service for a brand.
- * Reads SHIPPING_PROVIDER from brand_settings (default: 'ithink').
+ * Each brand has its own iThink credentials.
  *
  * @param {number} brandId
  * @returns {Promise<ShippingService|IThinkService>}
@@ -57,13 +55,9 @@ function getProviderByName(providerName, brandId = 1) {
   return service;
 }
 
-/**
- * Get the provider name string for a brand (for storing in order_shipments.provider).
- * Always 'ithink' now — any legacy 'fship' setting is coerced.
- */
-async function getProviderName(brandId = 1) {
-  const name = await settingsHelper.getSetting(brandId, 'SHIPPING_PROVIDER', 'ithink');
-  return name === 'fship' ? 'ithink' : name;
+// Historical shipment records retain the original provider name.
+async function getProviderName() {
+  return 'ithink';
 }
 
 /**

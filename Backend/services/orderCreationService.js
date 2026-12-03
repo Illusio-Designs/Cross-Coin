@@ -128,6 +128,8 @@ async function createOrderFromSession({
 }) {
   const { toSmallestUnit } = require('../utils/amountConverter.js');
 
+  await require('./prepaidRecoveryStore.js').ensureSchema();
+
   return sequelize.transaction({
     isolationLevel: Transaction.ISOLATION_LEVELS.READ_COMMITTED,
   }, async (t) => {
@@ -243,18 +245,23 @@ async function createOrderFromSession({
 
     // Find the pending payment for this razorpay order
     let payment = await Payment.findOne({
-      where: { razorpay_order_id: razorpayOrderId },
+      where: { razorpay_order_id: razorpayOrderId, amount_paid: { [Op.gt]: 0 } },
       transaction: t,
+      lock: true,
     });
 
     if (!payment) {
       payment = await Payment.findOne({
         where: { reservation_id: session.reservation_id, status: 'pending' },
         transaction: t,
+        lock: true,
       });
     }
 
     if (payment) {
+      if (['refund_pending', 'partial_refund', 'refunded'].includes(payment.status)) {
+        throw new Error('This payment already has a refund in progress or completed.');
+      }
       await payment.update({
         order_id: order.id,
         status: 'successful',
@@ -289,6 +296,8 @@ async function createOrderFromSession({
       updated_by: null,
       notes: `Auto-confirmed: prepaid payment verified (${source})`,
     }, { transaction: t });
+
+    if (!stockShortage) await require('./prepaidConfirmationService.js').enqueue(order, t);
 
     return { order, payment, created: true };
   });
@@ -355,6 +364,7 @@ async function handlePaymentSuccess({
       // for prepaid orders exactly like COD — not just order.confirmed.
       try { orderEmitter.emit('order.created', order); } catch (e) { logger.warn('[OrderCreation] order.created emit failed:', e.message); }
       if (hasInventoryHold(order)) return;
+      require('./prepaidConfirmationService.js').sendSoon(order.id);
       try { orderEmitter.emit('order.confirmed', order); } catch (e) { logger.warn('[OrderCreation] order.confirmed emit failed:', e.message); }
       syncOrderToShipping(order).catch(e => logger.warn('[OrderCreation] Shipping sync failed:', e.message));
     });

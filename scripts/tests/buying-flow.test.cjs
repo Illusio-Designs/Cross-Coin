@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), vm = require('node:vm'), path = require('node:path');
 const root = path.join(__dirname, '../..');
 function flow() {
-  const context = vm.createContext({ URL });
+  const context = vm.createContext({ URL, URLSearchParams });
   vm.runInContext(fs.readFileSync(path.join(root, 'shared/frontend/buyingFlow.js'), 'utf8').replace(/^export /gm, ''), context);
   return context;
 }
@@ -96,4 +96,19 @@ test('native retry key survives reload without storing buyer details in the stor
   assert.equal(retry.idempotency_key,'original');
   assert.match([...saved.keys()][0],/^crosscoin:native-order:[a-f0-9]{64}$/);
   fresh.resetNativeOrderAttempts('crosscoin');assert.equal(saved.size,0);
+});
+
+test('a saved checkout can confirm without sending optional conversion details', async () => {
+  const c = flow();
+  const reply = { ok: true, order_number: 'ORDER-1', conversion_ready: false };
+  assert.equal(await c.confirmVerifiedOrder('morbix', 'provider', async () => reply), reply);
+  await assert.rejects(c.confirmVerifiedOrder('morbix', 'provider', async () => ({ ok: true, conversion_ready: false })));
+});
+
+test('customer verification returns to the original public tracking page with a safe reference', () => {
+  const c = flow();
+  assert.equal(c.orderTrackingAfterLogin('?track_order=MX-ORDER-17'), '/track-order?order=MX-ORDER-17');
+  for (const query of ['', '?track_order=%2F%2Fevil.example', '?track_order=AB%26x%3Dyes']) {
+    assert.equal(c.orderTrackingAfterLogin(query), null);
+  }
 });

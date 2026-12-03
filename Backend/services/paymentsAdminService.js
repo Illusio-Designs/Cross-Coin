@@ -304,7 +304,7 @@ async function summary(query = {}) {
     q(`SELECT COUNT(*) AS n, COALESCE(SUM(o.final_amount), 0) AS amt FROM orders o
         WHERE o.payment_type = 'cod' AND o.status IN ${COD_WITH_COURIER} ${bO}`, repl),
     q(`SELECT COUNT(*) AS n, COALESCE(SUM(-p.amount_paid), 0) / 100 AS amt FROM payments p
-        WHERE p.amount_paid < 0 AND p.status <> 'failed' AND p.payment_type <> 'cod' AND p.created_at >= :since ${bP}`, repl),
+        WHERE p.amount_paid < 0 AND p.status = 'refunded' AND p.payment_type <> 'cod' AND p.created_at >= :since ${bP}`, repl),
     q(`SELECT COUNT(*) AS failed, COUNT(DISTINCT p.order_id) AS orders,
               COUNT(DISTINCT CASE WHEN o.payment_status IN ('paid','refunded','partial_refund','refund_pending') THEN p.order_id END) AS retried_paid
          FROM payments p LEFT JOIN orders o ON o.id = p.order_id
@@ -395,7 +395,9 @@ async function scanRazorpayCaptures({ from, offset, until }) {
     nextOffset,
     missing: captured.filter((payment) => {
       const match = matches.get(payment.id);
-      return !match.linked && !match.pending && !match.issue;
+      return !match.issue && (!match.linked || !!match.pending &&
+        ['pending', 'failed'].includes(match.linked.status) &&
+        ['pending', 'failed', 'paid'].includes(match.linked.order_payment_status));
     }),
   };
 }
@@ -420,7 +422,6 @@ async function findMissingRazorpayOrders({ from, until }) {
     for (const payment of unmatched) {
       const { issue, brandId, pending } = matches.get(payment.id);
       const recovery = states.get(payment.id);
-      const canVerify = !issue && !pending && recoveryStore.isCapture(payment);
       const kind = issue ? 'conflict' : 'missing';
       totals[issue ? 'conflicts' : 'missing']++;
       items.push({
@@ -431,8 +432,8 @@ async function findMissingRazorpayOrders({ from, until }) {
         method: normMethod(payment.method),
         at: new Date(Number(payment.created_at) * 1000).toISOString(),
         brandId,
-        canVerify,
-        reason: canVerify ? null : issue || (pending ? 'Review the saved website checkout.' : 'This capture is refunded or ineligible for recovery.'),
+        canVerify: !issue && !pending && recoveryStore.isCapture(payment),
+        reason: issue || (!recoveryStore.isCapture(payment) ? 'This payment has been refunded or needs review.' : null),
         checkoutRef: recovery?.checkout_ref || null,
         checkoutBrandId: recovery?.brand_id || null,
         recovery: recovery ? {
@@ -581,52 +582,20 @@ async function mismatches({ brandId: rawBrand, refresh } = {}) {
 const dropFromCache = (pred) => { for (const v of cache.values()) v.data.items = v.data.items.filter((x) => !pred(x)); };
 const clearRecoveredMismatch = (id) => dropFromCache((item) => item.paymentId === id);
 
-/**
- * Fix one "doesn't match Razorpay" item. Idempotent; returns a plain-English message.
- *   { orderId }                          — "Mark paid & confirm"
- *   { paymentId, action: 'create' }      — charged with no order: make the order
- *   { paymentId, action: 'refund' }      — charged with no order: give the money back
- */
-async function fixMismatch({ orderId, paymentId, action } = {}, actor) {
-  if (paymentId) return fixOrphan(parseInt(paymentId, 10), action, actor);
-  return fixOrder(orderId, actor);
-}
-
-async function fixOrphan(id, action, actor) {
-  const { reconcileOrphanPayment, refundOrphanPayment } = require('./paymentReconciliationService.js');
-  if (!id) return { ok: false, status: 400, message: 'Which payment? The payment id is missing.' };
-  if (!['create', 'refund'].includes(action)) return { ok: false, status: 400, message: 'Choose “Create the order” or “Refund”.' };
-  const res = action === 'refund' ? await refundOrphanPayment(id, actor) : await reconcileOrphanPayment(id, { actor });
-  if (!res.success) return { ok: false, status: res.needsRefund ? 409 : 502, message: `Couldn’t ${action === 'refund' ? 'refund' : 'create the order'}: ${String(res.error || '').replace(/^Razorpay lookup failed:\s*/, '')}.` };
+// Diagnostics are read-only. An admin can still refund an unmatched payment.
+async function fixMismatch({ paymentId, action } = {}, actor) {
+  const id = Number(paymentId);
+  if (!Number.isSafeInteger(id) || id <= 0 || action !== 'refund') {
+    return { ok: false, status: 400, message: 'Order confirmation is automatic. This action only refunds an unmatched payment.' };
+  }
+  const { refundOrphanPayment } = require('./paymentReconciliationService.js');
+  const result = await refundOrphanPayment(id, actor);
+  if (!result.success) return { ok: false, status: 502, message: result.error || 'The refund could not be submitted.' };
   clearRecoveredMismatch(id);
-  if (res.skipped) return { ok: true, changed: false, message: `Nothing to do — ${res.reason}.` };
-  if (res.refunded) return { ok: true, changed: true, message: `Refund of ${inr(res.amount)} sent to the customer’s original payment method.` };
-  return { ok: true, changed: true, message: res.orderAction === 'created' ? `Order ${res.order.order_number} created and confirmed.` : `Order ${res.order.order_number} already existed — the payment is now linked.` };
-}
-
-async function fixOrder(orderId, actor) {
-  const { reconcileOrderPayment } = require('./paymentReconciliationService.js');
-  const id = parseInt(orderId, 10);
-  if (!id) return { ok: false, status: 400, message: 'Which order? The order id is missing.' };
-  const [o] = await q('SELECT order_number FROM orders WHERE id = :id', { id });
-  if (!o) return { ok: false, status: 404, message: 'That order no longer exists.' };
-  const n = o.order_number;
-  const res = await reconcileOrderPayment(id, { actor, reopenCancelled: true });
-  dropFromCache((x) => x.orderId === id);
-
-  if (!res.success) return { ok: false, status: 502, message: `Couldn’t check ${n} with Razorpay: ${String(res.error || '').replace(/^Razorpay lookup failed:\s*/, '')}` };
-  if (res.skipped) {
-    if (res.reason === 'already in sync') return { ok: true, changed: false, message: `${n} is already marked paid — nothing to change.` };
-    if (/non-terminal/.test(res.reason || '')) return { ok: false, status: 409, message: `Razorpay hasn’t captured the money for ${n} yet (status “${res.remote?.status}”) — nothing changed.` };
-    return { ok: false, status: 409, message: `${n}: ${res.reason}.` };
-  }
-  if (res.to !== 'successful') return { ok: true, changed: true, message: `Razorpay says ${n} is “${res.remote?.status}”, so it was marked ${res.to}.` };
-  if (res.outOfStock && res.outOfStock.length) {
-    return { ok: true, changed: true, message: `${n} is marked paid but stays cancelled — out of stock: ${res.outOfStock.slice(0, 3).join(', ')}. Refund the customer from Orders → Problems.` };
-  }
-  if (res.orderAction === 'reopened') return { ok: true, changed: true, message: `${n} is marked paid and re-opened as confirmed.` };
-  if (res.orderAction === 'confirmed') return { ok: true, changed: true, message: `${n} is marked paid and confirmed.` };
-  return { ok: true, changed: true, message: `${n} is marked paid.` };
+  const message = result.pending
+    ? `Refund attempt ${result.attemptReference} saved. Awaiting Razorpay confirmation.`
+    : `Refund of ${inr(result.amount)} sent to the customer’s original payment method.`;
+  return { ok: true, changed: true, message };
 }
 
 module.exports = { ensureSchema, listPayments, summary, scanRazorpayCaptures, findMissingRazorpayOrders, mismatches, fixMismatch, failureReason, clearRecoveredMismatch };

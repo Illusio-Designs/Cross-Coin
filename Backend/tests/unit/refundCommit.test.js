@@ -1,11 +1,11 @@
 jest.mock('../../config/logging.js', () => ({logger:{info:jest.fn(),warn:jest.fn(),error:jest.fn()}}));
 jest.mock('../../config/db.js', () => ({sequelize:{transaction:jest.fn()}}));
-jest.mock('../../model/paymentModel.js', () => ({Payment:{findByPk:jest.fn(),findAll:jest.fn(),create:jest.fn()}}));
+jest.mock('../../model/paymentModel.js', () => ({Payment:{findByPk:jest.fn(),findAll:jest.fn(),findOne:jest.fn(),create:jest.fn(),update:jest.fn()}}));
 jest.mock('../../model/orderModel.js', () => ({Order:{findByPk:jest.fn()}}));
 jest.mock('../../model/orderStatusHistoryModel.js', () => ({OrderStatusHistory:{create:jest.fn()}}));
 jest.mock('../../model/shippingAddressModel.js', () => ({ShippingAddress:{findByPk:jest.fn()}}));
-jest.mock('../../services/razorpayService.js', () => ({createRefund:jest.fn()}));
-jest.mock('../../services/customCheckoutService.js', () => ({initiateRefund:jest.fn()}));
+jest.mock('../../services/razorpayService.js', () => ({createRefund:jest.fn(),findRefundByReceipt:jest.fn(),getRefund:jest.fn()}));
+jest.mock('../../services/customCheckoutService.js', () => ({initiateRefund:jest.fn(),refundReports:jest.fn()}));
 jest.mock('../../services/orderService.js', () => ({auditLog:jest.fn()}));
 jest.mock('../../services/whatsappService.js', () => ({sendRefundProcessed:jest.fn()}));
 jest.mock('../../services/loyaltyService.js', () => ({reversePointsLater:jest.fn()}));
@@ -21,16 +21,23 @@ const whatsapp=require('../../services/whatsappService.js');
 const loyalty=require('../../services/loyaltyService.js');
 const { sendGARefund } = require('../../integration/googleAnalytics.js');
 const {processRefund, settleRefund}=require('../../services/refundService.js');
-let scheduled,releaseCommit,commitError;
+let scheduled,releaseCommit,commitError,ledger;
 const options={paymentId:10,amount:null,reason:'Customer cancelled',adminId:5,brandId:3};
 beforeEach(()=>{
  jest.clearAllMocks();scheduled=[];commitError=null;
  jest.spyOn(global,'setImmediate').mockImplementation(fn=>scheduled.push(fn));
  const committed=new Promise(resolve=>{releaseCommit=resolve;});
- sequelize.transaction.mockImplementation(async work=>{const result=await work({});await committed;if(commitError)throw commitError;return result;});
+ sequelize.transaction.mockImplementation(async work=>{await committed;const result=await work({});if(commitError)throw commitError;return result;});
  const payment={id:10,order_id:1,brand_id:3,status:'successful',payment_type:'razorpay',payment_gateway:'Razorpay',transaction_id:'pay_fixture',amount_paid:79900};
  payment.update=jest.fn(async patch=>Object.assign(payment,patch));Payment.findByPk.mockResolvedValue(payment);
- Payment.findAll.mockResolvedValue([]);
+ ledger=[];
+ Payment.findAll.mockReset().mockImplementation(async()=>ledger);
+ Payment.create.mockReset().mockImplementation(async fields=>{
+  const row={id:50+ledger.length,...fields};
+  row.update=jest.fn(async patch=>Object.assign(row,patch));
+  ledger.push(row);
+  return row;
+ });
  const order={id:1,order_number:'ORDER-1',brand_id:3,user_id:2,shipping_address_id:4,status:'cancelled',payment_status:'refund_pending'};
  order.update=jest.fn(async patch=>Object.assign(order,patch));Order.findByPk.mockResolvedValue(order);
  ShippingAddress.findByPk.mockResolvedValue({phone:'9999999999',full_name:'Test Buyer'});
@@ -42,10 +49,11 @@ const finish=async()=>{while(scheduled.length)await scheduled.shift()();};
 const waitForWork=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
 test('refund notifications and loyalty reversal wait for the refund records to commit',async()=>{
  const result=processRefund(options);await waitForWork();
- expect(gateway.createRefund).toHaveBeenCalledWith('pay_fixture',expect.objectContaining({amount:799,brandId:3}));
+ expect(gateway.createRefund).not.toHaveBeenCalled();
  expect(scheduled).toHaveLength(0);expect(loyalty.reversePointsLater).not.toHaveBeenCalled();expect(whatsapp.sendRefundProcessed).not.toHaveBeenCalled();
  expect(sendGARefund).not.toHaveBeenCalled();
  releaseCommit();await expect(result).resolves.toMatchObject({success:true});await finish();
+ expect(gateway.createRefund).toHaveBeenCalledWith('pay_fixture',expect.objectContaining({amount:799,brandId:3,receipt:expect.stringMatching(/^pending-/)}));
  expect(loyalty.reversePointsLater).toHaveBeenCalledWith(1,expect.objectContaining({ref:'rfnd_fixture'}));
  expect(whatsapp.sendRefundProcessed).toHaveBeenCalledWith('9999999999',expect.objectContaining({orderNumber:'ORDER-1',amount:'799.00'}),3);
  expect(sendGARefund).toHaveBeenCalledWith(expect.objectContaining({ order_number: 'ORDER-1', brand_id: 3 }), 79900);
@@ -57,9 +65,10 @@ test('failed refund commit never sends a success message or reverses loyalty',as
  expect(sendGARefund).not.toHaveBeenCalled();
 });
 test('failed refund audit never queues a success message or loyalty reversal',async()=>{
- OrderStatusHistory.create.mockRejectedValueOnce(new Error('audit failed'));
+ releaseCommit();OrderStatusHistory.create.mockRejectedValueOnce(new Error('audit failed'));
  await expect(processRefund(options)).rejects.toThrow('audit failed');await finish();
  expect(scheduled).toHaveLength(0);expect(loyalty.reversePointsLater).not.toHaveBeenCalled();expect(whatsapp.sendRefundProcessed).not.toHaveBeenCalled();
+ expect(gateway.createRefund).not.toHaveBeenCalled();
 });
 test('a failed optional loyalty callback cannot suppress the refund message or reject the saved refund',async()=>{
  loyalty.reversePointsLater.mockImplementationOnce(()=>{throw Error('loyalty unavailable');});releaseCommit();
@@ -126,7 +135,7 @@ test('a pending Razorpay refund waits for the processed webhook', async () => {
 test('a settled partial refund leaves only the remaining balance refundable', async () => {
   const payment = await Payment.findByPk();
   payment.status = 'partial_refund';
-  Payment.findAll.mockResolvedValue([{ status: 'refunded', amount_paid: -20000 }]);
+  ledger.push({ status: 'refunded', amount_paid: -20000 });
   releaseCommit();
   await expect(processRefund({ ...options, amount: 600 })).rejects.toThrow('Refund amount');
   await processRefund(options);
@@ -150,4 +159,110 @@ test('provider settlement finalizes a pending ledger row exactly once', async ()
   expect(payment.status).toBe('partial_refund');
   expect(whatsapp.sendRefundProcessed).toHaveBeenCalledTimes(1);
   expect(sendGARefund).toHaveBeenCalledTimes(1);
+});
+
+test('a lost gateway response keeps the amount reserved and reconciliation matches the receipt', async () => {
+  const { reconcilePendingRefunds } = require('../../services/refundService.js');
+  releaseCommit();
+  gateway.createRefund.mockRejectedValueOnce(new Error('Gateway timed out'));
+
+  const result = await processRefund({ ...options, amount: 200 });
+  const reference = result.refund.attempt_reference;
+  expect(result.refund).toMatchObject({ status: 'verification_required', completed: false });
+  expect(ledger[0]).toMatchObject({ transaction_id: reference, status: 'refund_pending', amount_paid: -20000 });
+  await expect(processRefund({ ...options, amount: 200 })).rejects.toThrow('already awaiting');
+  expect(gateway.createRefund).toHaveBeenCalledTimes(1);
+
+  gateway.findRefundByReceipt.mockResolvedValueOnce({ id: 'rfnd_recovered', payment_id: 'pay_fixture', amount: 20000, status: 'processed' });
+  await expect(reconcilePendingRefunds()).resolves.toMatchObject({ status: 'ok' });
+  expect(gateway.findRefundByReceipt).toHaveBeenCalledWith('pay_fixture', reference, 3);
+  expect(ledger[0]).toMatchObject({ transaction_id: 'rfnd_recovered', status: 'refunded' });
+  expect(await Payment.findByPk()).toMatchObject({ status: 'partial_refund' });
+  await expect(processRefund({ ...options, amount: 200, expectedRemaining: 799 })).rejects.toThrow('balance changed');
+  expect(gateway.createRefund).toHaveBeenCalledTimes(1);
+});
+
+test('an early Razorpay webhook settles the reserved receipt before the API response', async () => {
+  const { findRazorpayRefundAttempt, settleRazorpayRefund } = require('../../services/refundService.js');
+  releaseCommit();
+  gateway.createRefund.mockImplementationOnce(async (payment_id, { receipt }) => {
+    const event = { id: 'rfnd_early', receipt, amount: 79900, payment_id };
+    Payment.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce(ledger[0]);
+    const attempt = await findRazorpayRefundAttempt(event);
+    await settleRazorpayRefund(attempt, event, 'processed');
+    return { ...event, status: 'pending' };
+  });
+  await expect(processRefund(options)).resolves.toMatchObject({ refund: { completed: true } });
+  await finish();
+  expect(sendGARefund).toHaveBeenCalledTimes(1);
+  expect(ledger).toHaveLength(1);
+  await settleRazorpayRefund(ledger[0], { id: 'rfnd_early', payment_id: 'pay_fixture', amount: 79900 }, 'failed');
+  expect(ledger[0].status).toBe('refunded');
+});
+
+test('after the provider accepts, a failed local write leaves the original attempt reserved', async () => {
+  releaseCommit();
+  gateway.createRefund.mockImplementationOnce(async () => {
+    ledger[0].update.mockRejectedValueOnce(new Error('Database unavailable'));
+    return { id: 'rfnd_accepted', status: 'processed' };
+  });
+  const result = await processRefund(options);
+  expect(result.refund.status).toBe('verification_required');
+  expect(ledger[0].status).toBe('refund_pending');
+  await expect(processRefund(options)).rejects.toThrow('already awaiting');
+  expect(gateway.createRefund).toHaveBeenCalledTimes(1);
+});
+
+test('a confirmed gateway failure frees the reserved amount for a new attempt', async () => {
+  releaseCommit();
+  gateway.createRefund.mockResolvedValueOnce({ id: 'rfnd_failed', status: 'failed' });
+  await expect(processRefund(options)).rejects.toThrow('rejected by the gateway');
+  expect(ledger[0].status).toBe('failed');
+  await expect(processRefund(options)).resolves.toMatchObject({ refund: { completed: true } });
+  expect(ledger.map(row => row.status)).toEqual(['failed', 'refunded']);
+});
+
+test('a payment without an order stays reserved if its refund response is lost', async () => {
+  const { processOrphanRefund } = require('../../services/refundService.js');
+  const payment = await Payment.findByPk();
+  payment.order_id = null;
+  releaseCommit();
+  gateway.createRefund.mockRejectedValueOnce(new Error('Network timeout'));
+  const truth = { id: 'pay_fixture', currency: 'INR', amount: 79900, amount_refunded: 0, status: 'captured' };
+  await expect(processOrphanRefund(payment.id, truth, 5)).resolves.toMatchObject({ refund: { status: 'verification_required' } });
+  await expect(processOrphanRefund(payment.id, truth, 5)).rejects.toThrow('already awaiting');
+  expect(gateway.createRefund).toHaveBeenCalledTimes(1);
+  expect(ledger[0]).toMatchObject({ order_id: null, status: 'refund_pending' });
+});
+
+test('an unconfirmed Shiprocket attempt is surfaced for review and never submitted by reconciliation', async () => {
+  const { reconcilePendingRefunds } = require('../../services/refundService.js');
+  const payment = await Payment.findByPk();
+  Object.assign(payment, { payment_gateway: 'CustomCheckout', transaction_id: 'shiprocket-payment' });
+  releaseCommit();
+  custom.initiateRefund.mockRejectedValueOnce(new Error('Network timeout'));
+
+  const result = await processRefund({ ...options, amount: 200 });
+  expect(result.refund.status).toBe('verification_required');
+  await expect(reconcilePendingRefunds()).resolves.toMatchObject({ status: 'failed', error: expect.stringContaining('Verify the refund in Shiprocket') });
+  await expect(processRefund({ ...options, amount: 200 })).rejects.toThrow('already awaiting');
+  expect(custom.initiateRefund).toHaveBeenCalledTimes(1);
+  expect(custom.refundReports).not.toHaveBeenCalled();
+});
+
+test('a known Shiprocket refund settles from its matching report record', async () => {
+  const { reconcilePendingRefunds } = require('../../services/refundService.js');
+  const payment = await Payment.findByPk();
+  Object.assign(payment, { payment_gateway: 'CustomCheckout', transaction_id: 'shiprocket-payment' });
+  releaseCommit();
+  custom.initiateRefund.mockResolvedValueOnce({ result: { refund_id: 'shiprocket-refund', status: 'INITIATED' } });
+  await processRefund({ ...options, amount: 200 });
+  custom.refundReports.mockResolvedValueOnce({ result: { refunds: [
+    { refund_id: 'different-refund', refund_status: 'failed' },
+    { refund_id: 'shiprocket-refund', refund_status: 'completed' },
+  ] } });
+
+  await expect(reconcilePendingRefunds()).resolves.toMatchObject({ status: 'ok' });
+  expect(custom.refundReports).toHaveBeenCalledWith(3, { refund_id: 'shiprocket-refund', transaction_id: 'shiprocket-payment' });
+  expect(ledger[0]).toMatchObject({ transaction_id: 'shiprocket-refund', status: 'refunded' });
 });

@@ -18,7 +18,7 @@ import { showSuccess, showError } from '../../../utils/toastNotification';
 import { PromptModal, ConfirmModal } from '../../../components/common/AlertModal';
 import { getProductImageSrc } from '../../../utils/imageUtils';
 import { getAttributeComponents } from '../../../utils/productAttributeFormatter';
-import RefundAmountInput, { formatRefundAmount, validRefundAmount } from "../../../components/orders/RefundAmountInput";
+import RefundAmountInput, { validRefundAmount } from "../../../components/orders/RefundAmountInput";
 import OrderStory from '../../../components/orders/OrderStory';
 import ExceptionsDesk from '../exceptions/ExceptionsDesk';
 import { PageHeader, StatGrid, StatTile, ResponsiveTable } from '../../../components/Dashboard/primitives';
@@ -632,6 +632,33 @@ const Orders = ({ initialTab } = {}) => {
         }
     };
 
+    const checkBooking = async (orderId) => {
+        if (syncingOrders.has(orderId)) return;
+        setSyncingOrders(prev => new Set(prev).add(orderId));
+        try {
+            const result = await orderService.checkIThinkBooking(orderId);
+            if (!result.success) {
+                showError('syncFailed', result.message || 'iThink could not verify an AWB.');
+                return;
+            }
+            showSuccess('orderSynced', result.message);
+            setSelectedOrder(prev => prev?.id === orderId ? {
+                ...prev, status: result.status, shipping_waybill: result.waybill,
+                shipping_sync_status: 'synced', shipping_sync_error: null,
+            } : prev);
+            fetchOrders(currentPage, { silent: true });
+            fetchAllOrdersForStats();
+        } catch (error) {
+            showError('syncFailed', error.message || 'Could not check iThink for an AWB.');
+        } finally {
+            setSyncingOrders(prev => {
+                const updated = new Set(prev);
+                updated.delete(orderId);
+                return updated;
+            });
+        }
+    };
+
     const cancelOrder = (orderId, orderNumber) => {
         setCancelPrompt({ orderId, orderNumber });
     };
@@ -692,14 +719,14 @@ const Orders = ({ initialTab } = {}) => {
 
     const handleRefundConfirm = async () => {
         if (!refundPrompt || refunding || !validRefundAmount(refundPrompt.amount, refundPrompt.maximum)) return;
-        const { orderId, orderNumber, amount } = refundPrompt;
+        const { orderId, amount, maximum } = refundPrompt;
         setRefunding(true);
         setRefundError("");
         try {
-            const result = await orderService.refundOrder(orderId, undefined, amount.trim());
+            const result = await orderService.refundOrder(orderId, undefined, amount.trim(), maximum);
             if (!result.success) throw new Error(result.message || 'Failed to process refund');
             setRefundPrompt(null);
-            showSuccess('orderRefunded', `Refund of ${formatRefundAmount(amount)} submitted for order ${orderNumber}`);
+            showSuccess('orderRefunded', result.message);
             highlightRow(orderId);
             fetchOrders(currentPage, { silent: true });
             fetchAllOrdersForStats();
@@ -951,7 +978,16 @@ const Orders = ({ initialTab } = {}) => {
         if (!order || !order.OrderItems || order.OrderItems.length === 0) return parseFloat(order.final_amount || 0);
         return calculateOrderTotal(calculateOrderSubtotal(order.OrderItems), order.shipping_fee || 0, order.discount_amount || 0);
     };
-    const getPaymentStatusDisplay = (order) => ({ pending: 'Pending', paid: 'Paid', failed: 'Failed', refunded: 'Refunded', partial_refund: 'Part refunded', cancelled: 'Cancelled', refund_pending: 'Refund Pending' }[order.payment_status?.toLowerCase()] || 'Unknown');
+    const getPaymentStatusDisplay = (order) => {
+        if (order.refund_awaiting_provider) return 'Refund processing';
+        const status = String(order.payment_status || '').toLowerCase();
+        if (String(order.payment_type || '').toLowerCase() === 'cod') {
+            if (status === 'paid') return 'Collected';
+            if (status === 'pending') return 'To collect';
+            if (['failed', 'cancelled'].includes(status)) return 'Not collected';
+        }
+        return ({ pending: 'Pending', paid: 'Paid', failed: 'Failed', refunded: 'Refunded', partial_refund: 'Part refunded', cancelled: 'Cancelled', refund_pending: 'Refund due' })[status] || 'Unknown';
+    };
     const getPaymentStatusClass = (order) => ({ pending: 'pending', paid: 'paid', failed: 'failed', refunded: 'refunded', partial_refund: 'refunded', cancelled: 'cancelled', refund_pending: 'refund-pending' }[order.payment_status?.toLowerCase()] || 'unknown');
     const formatPaymentType = (paymentType) => {
         const type = String(paymentType || '').toLowerCase();
@@ -1042,12 +1078,12 @@ const Orders = ({ initialTab } = {}) => {
                 : a === 'new_address' ? { tone: 'bad', tag: 'NDR', text: `New address sent: ${ndr.new_address || '—'}` }
                 : a === 'cancel' ? { tone: 'bad', tag: 'NDR', text: 'Customer wants to cancel — RTO it' }
                 : { tone: 'bad', tag: 'NDR', text: `Delivery failed${ndr.reason ? `: ${ndr.reason}` : ''} — waiting for the customer` };
+        } else if (row.refund_awaiting_provider) {
+            issue = { tone: 'info', tag: 'Refund processing', text: 'Awaiting payment provider confirmation.' };
         } else if (ret) {
             issue = { tone: 'violet', tag: 'Return', text: ret.status === 'received'
                 ? `${ret.return_number} received — enter the refund amount`
                 : `${ret.return_number}: ${String(ret.status).replace(/_/g, ' ')}${ret.is_cod ? ' · COD (UPI refund)' : ''}` };
-        } else if (row.refund_awaiting_provider) {
-            issue = { tone: 'info', tag: 'Refund pending', text: 'Awaiting payment provider confirmation.' };
         } else if (canRefund) {
             issue = { tone: 'bad', tag: 'Refund', text: pmt === 'refund_pending' ? 'Refund pending — retry it' : 'Refund owed to the customer' };
         } else if (canConfirm && ageHours(row.createdAt) >= 24) {
@@ -1075,7 +1111,7 @@ const Orders = ({ initialTab } = {}) => {
             onClick: () => syncSingleOrder(row.id, row.order_number),
         };
         else if (ndr) primary = { label: 'Resolve NDR', onClick: () => openDesk('ndr', row.order_number) };
-        else if (ret) primary = { label: ret.status === 'received' ? 'Refund' : 'Open return', onClick: () => openDesk(ret.status === 'received' ? 'refund' : 'return', row.order_number) };
+        else if (ret) primary = { label: ret.status === 'received' && !row.refund_awaiting_provider ? 'Refund' : 'Open return', onClick: () => openDesk(ret.status === 'received' ? 'refund' : 'return', row.order_number) };
         else if (canRefund) primary = { label: pmt === 'refund_pending' ? 'Retry refund' : 'Refund', onClick: () => refundOrder(row) };
         else if (waybill && !row.shipping_label_url && !isFinal && !rtoReceived && st !== 'rto') primary = { label: generatingLabel.has(row.id) ? 'Getting…' : 'Get label', disabled: generatingLabel.has(row.id), onClick: () => generateLabelForOrder(row.id) };
         else if (st === 'delivered') primary = { label: 'Invoice', onClick: () => downloadInvoice(row.id, row.order_number) };
@@ -1811,8 +1847,12 @@ const Orders = ({ initialTab } = {}) => {
                                 <div className="odm-card-title">{hasPincodeServiceabilityIssue(selectedOrder) ? 'Pincode not serviceable · Review booking' : 'Booking review'}</div>
                                 <p>{hasPincodeServiceabilityIssue(selectedOrder)
                                     ? pincodeServiceabilityNotice(selectedOrder) : orderBookingError(selectedOrder)}</p>
+                                <Button variant="secondary" disabled={syncingOrders.has(selectedOrder.id)}
+                                    onClick={() => checkBooking(selectedOrder.id)}>
+                                    {syncingOrders.has(selectedOrder.id) ? 'Checking iThink…' : 'Check iThink for AWB'}
+                                </Button>
                                 {rowState(selectedOrder).canRetryReviewedBooking && (
-                                    <Button variant="secondary" onClick={() => {
+                                    <Button variant="secondary" disabled={syncingOrders.has(selectedOrder.id)} onClick={() => {
                                         setIsViewModalOpen(false);
                                         setBookingRetryPrompt(selectedOrder);
                                     }}>Retry after iThink check</Button>

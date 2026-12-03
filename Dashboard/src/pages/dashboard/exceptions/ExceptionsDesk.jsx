@@ -409,6 +409,12 @@ function ItemPanel({ item, onChanged, onOpenOrder }) {
       <section className="exc-card exc-act">
         <b className="exc-ask">{item.ask}</b>
 
+        {refund?.pending && (
+          <p className="exc-hint" role="status">
+            {money(refund.pending.amount)} awaiting confirmation
+            {refund.pending.reference && <> · <code>{refund.pending.reference}</code></>}
+          </p>
+        )}
         {item.actions.includes('refund') && (
           <RefundBox item={item} amount={amount} setAmount={setAmount} amountOk={amountOk} busy={busy}
             setBusy={setBusy} setMsg={setMsg} onChanged={onChanged} open={open} setOpen={setOpen}
@@ -535,7 +541,7 @@ function ItemPanel({ item, onChanged, onOpenOrder }) {
                 <ConfirmRow busy={busy} disabled={!validRefundAmount(amount, refund?.refundAmount)}
                   label={validRefundAmount(amount, refund?.refundAmount) ? `Refund ${formatRefundAmount(amount)}` : 'Confirm refund'}
                   onCancel={() => setOpen(null)}
-                  onConfirm={() => run(() => orderService.refundOrder(item.order.id, 'Refund from Orders → Problems', String(amount).trim()), 'Refund submitted.')} />
+                  onConfirm={() => run(() => orderService.refundOrder(item.order.id, 'Refund from Orders → Problems', String(amount).trim(), refund?.remaining), 'Refund submitted.')} />
               </>
             )}
           </div>

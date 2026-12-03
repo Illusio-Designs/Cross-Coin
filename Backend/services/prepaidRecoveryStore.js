@@ -46,6 +46,11 @@ function ensureSchema() {
       id TINYINT PRIMARY KEY, next_at DATETIME NOT NULL, lease VARCHAR(36), lease_until DATETIME,
       recent_due_at DATETIME
     ) ENGINE=InnoDB`);
+    await query(`CREATE TABLE IF NOT EXISTS prepaid_order_confirmations (
+      order_id INT PRIMARY KEY, next_at DATETIME NOT NULL, state VARCHAR(12) NOT NULL DEFAULT 'pending',
+      attempts INT NOT NULL DEFAULT 0, reason VARCHAR(120), lease VARCHAR(36), lease_until DATETIME,
+      KEY idx_prepaid_confirmation_due (state, next_at), KEY idx_prepaid_confirmation_lease (lease)
+    ) ENGINE=InnoDB`);
     await query(`CREATE TABLE IF NOT EXISTS prepaid_capture_cursor (
       id TINYINT PRIMARY KEY, completed_through BIGINT NOT NULL,
       window_until BIGINT, next_offset INT NOT NULL DEFAULT 0
@@ -73,7 +78,9 @@ async function queueCaptures(payments, { historical = false } = {}) {
   // Use the same grace for a batch and leave terminal rows untouched on replay.
   await query(`INSERT INTO prepaid_recovery (payment_id, gateway_order_id, amount_paise, source_at, historical, next_at)
     VALUES ${values.join(', ')}
-    ON DUPLICATE KEY UPDATE gateway_order_id = COALESCE(prepaid_recovery.gateway_order_id, VALUES(gateway_order_id))`, replacements);
+    ON DUPLICATE KEY UPDATE gateway_order_id = COALESCE(prepaid_recovery.gateway_order_id, VALUES(gateway_order_id)),
+      historical = IF(VALUES(historical) = FALSE AND VALUES(source_at) >= UTC_TIMESTAMP() - INTERVAL 48 HOUR,
+        FALSE, prepaid_recovery.historical)`, replacements);
 }
 
 async function rememberCheckout(brandId, checkoutRef, references = {}, resolved = false) {

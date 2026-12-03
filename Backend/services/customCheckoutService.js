@@ -455,11 +455,10 @@ async function listCheckoutOrders(brandId, { page = 0, limit = 250 } = {}) {
 const REFUND_INITIATE_URL = 'https://checkout-api.shiprocket.com/api/v1/external/refund/initiate';
 const REFUND_REPORTS_URL = 'https://checkout-api.shiprocket.com/api/v1/external/refund/reports';
 
-// Signed pass-throughs: the dashboard supplies the provider's own fields
-// (transaction/cart ids, amount, refund type …) and reads the raw response.
+// Submit an attempt already reserved in the refund ledger.
 async function initiateRefund(brandId, payload = {}) {
   const cfg = await getPushConfig(brandId);
-  if (!cfg) { const e = new Error('Custom checkout is not configured for this store'); e.status = 400; throw e; }
+  if (!cfg) throw Object.assign(new Error('Custom checkout is not configured for this store'), { refundNotSubmitted: true });
   const res = await signedPost(REFUND_INITIATE_URL, payload, cfg, 20000);
   return res.data;
 }
@@ -531,6 +530,17 @@ async function customerIdFor(brandId, email) {
   } catch (_) { return null; }
 }
 
+async function findSavedCheckout(brandId, checkoutId) {
+  const order = await Order.findOne({
+    where: { brand_id: brandId, idempotency_key: `cco:${checkoutId}` },
+    attributes: ['order_number', 'payment_type', 'payment_status'],
+  });
+  if (order && (order.payment_type === 'cod' || order.payment_status === 'paid')) {
+    return { created: false, order_number: order.order_number };
+  }
+  return null;
+}
+
 // Purchase payload for an already-saved checkout order (Meta CAPI fields).
 async function purchasePayload(brandId, orderNumber) {
   const order = await Order.findOne({
@@ -598,7 +608,7 @@ async function verifyRecoveryPrices(brandId, order, payment) {
 
 async function ingestCheckoutOrder(brandId, p, verifiedRazorpayPayment, { recovery = false } = {}) {
   const status = String(p?.status || '').toUpperCase();
-  const { razorpayPaymentReferences, razorpayOrderReferences, canImportCapturedCheckout } = require('../utils/shiprocketPaymentRecovery.js');
+  const { razorpayPaymentReferences, razorpayOrderReferences, canImportCapturedCheckout, isSuccessfulPaymentStatus, isCompletedCheckout } = require('../utils/shiprocketPaymentRecovery.js');
   if (recovery && !verifiedRazorpayPayment) throw Object.assign(new Error('A verified Razorpay capture is required.'), { status: 422 });
   if (!canImportCapturedCheckout(p)) return { skipped: `status_${status}` };
   const platformId = String(p?.platform_order_id || p?.order_id || '').trim();
@@ -606,12 +616,12 @@ async function ingestCheckoutOrder(brandId, p, verifiedRazorpayPayment, { recove
   if (!platformId || !items.length) { const e = new Error('platform_order_id and cart_data.items are required'); e.status = 400; throw e; }
 
   const payments = Array.isArray(p.payments) ? p.payments : [];
-  const successfulPayments = payments.filter((payment) =>
-    ['captured', 'success', 'successful', 'paid', 'completed'].includes(String(payment?.status || payment?.payment_status || '').toLowerCase()));
+  const successfulPayments = payments.filter((payment) => isSuccessfulPaymentStatus(payment?.status || payment?.payment_status));
   const pay = (successfulPayments.length === 1 ? successfulPayments[0] : payments[0]) || {};
   const isCod = isCodOrder(p, pay);
-  const paid = !isCod && (recovery || ((!status || status === 'SUCCESS') && String(p.payment_status || '').toLowerCase() === 'success'));
-  const providerTransactionId = pay.txn_id || pay.pg_transaction_id || p.txn_id || p.pg_transaction_id || null;
+  const paid = !isCod && (recovery || ((!status || isCompletedCheckout(status)) && isSuccessfulPaymentStatus(p.payment_status)));
+  const providerTransactionId = pay.txn_id || pay.pg_transaction_id || pay.transaction_id || p.txn_id || p.pg_transaction_id || p.transaction_id
+    || razorpayPaymentReferences(pay)[0] || razorpayPaymentReferences(p)[0] || null;
   const paymentMethod = [verifiedRazorpayPayment?.method, pay.payment_method, pay.method, p.payment_method]
     .map((value) => typeof value === 'string' ? value.trim().toLowerCase().replace(/\s+/g, '_') : '')
     .find((value) => /^[a-z][a-z0-9_-]{0,29}$/.test(value));
@@ -650,9 +660,10 @@ async function ingestCheckoutOrder(brandId, p, verifiedRazorpayPayment, { recove
     return { created: false, order_number: already.order_number };
   }
 
-  if (status && status !== 'SUCCESS' && !recovery) return { skipped: `status_${status}` };
+  if (status && !isCompletedCheckout(status) && !recovery) return { skipped: `status_${status}` };
   // The SDK return alone does not confirm a prepaid payment.
   if (!isCod && !paid) return { skipped: 'awaiting_payment' };
+  if (paid && !recoveryStore) await require('./prepaidRecoveryStore.js').ensureSchema();
 
   const packQuote = recovery ? await verifyRecoveryPrices(brandId, p, verifiedRazorpayPayment) : await readOrderPackQuote(brandId, p);
 
@@ -790,6 +801,7 @@ async function ingestCheckoutOrder(brandId, p, verifiedRazorpayPayment, { recove
       brand_id: brandId,
     }, { transaction: t });
     if (claim) await recoveryStore.bindOrder(claim.refs, order.id, t);
+    if (paid && !stockShortage) await require('./prepaidConfirmationService.js').enqueue(order, t);
 
     logger.info(`[custom-checkout] ingested order ${order.order_number} (platform ${platformId}, brand ${brandId})`);
     const track = {
@@ -831,6 +843,7 @@ async function ingestCheckoutOrder(brandId, p, verifiedRazorpayPayment, { recove
           return;
         }
         if (o.payment_type !== 'cod') {
+          require('./prepaidConfirmationService.js').sendSoon(o.id);
           try { orderEmitter.emit('order.confirmed', o); } catch (e) { logger.warn('[custom-checkout] order.confirmed emit failed: ' + e.message); }
           return;
         }
@@ -911,7 +924,7 @@ module.exports = {
   mapProduct, mapProductStrict, mapCollection, productIncludes,
   pushProduct, pushCollection, pushProductAllBrands, pushCollectionAllBrands, PRICE_QUOTE_ATTRIBUTE,
   createCheckoutToken, fetchCheckoutOrder, listCheckoutOrders,
-  initiateRefund, refundReports, ingestCheckoutOrder, purchasePayload, isConfigured, verifyRecoveryPrices,
+  initiateRefund, refundReports, ingestCheckoutOrder, purchasePayload, findSavedCheckout, isConfigured, verifyRecoveryPrices,
   trackingFromAttributes, visitIdFor, customerIdFor, parseAttrs,
   getPushConfig,
 };
