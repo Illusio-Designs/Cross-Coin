@@ -1067,304 +1067,237 @@ module.exports.createOrderInShipping = async (order, transaction, provider = nul
 // Update order status from the provider that originally shipped it.
 // Method name kept for backward compatibility — it dispatches to whatever
 // provider the order's shipment row was created under.
-module.exports.updateOrderStatusFromShipping = async (order, transaction, provider = null, providerName = null) => {
+module.exports.updateOrderStatusFromShipping = async (order, transaction = null, provider = null, providerName = null, { refreshLabel = true } = {}) => {
+  let ownedTransaction;
   try {
     if (!provider) {
       const resolved = await resolveProviderForOrder(order);
       provider = resolved.service;
       providerName = resolved.name;
     }
-
-    logger.debug(`🔄 Updating status for order ${order.order_number} from ${providerName}...`);
-    logger.debug(`📋 Current order details - Label URL: ${order.shipping_label_url || 'MISSING'}, Waybill: ${order.shipping_waybill || 'MISSING'}`);
-
     const waybill = order.shipping_waybill || order.tracking_number;
+    if (!waybill) return { success: false, error: 'No waybill found for order' };
 
-    if (!waybill) {
-      return {
-        success: false,
-        error: 'No waybill found for order'
-      };
-    }
-
-    // Fetch label URL if not already present (check for both NULL and empty string)
-    if ((!order.shipping_label_url || order.shipping_label_url.trim() === '') && waybill) {
-      logger.debug(`📄 Label URL missing. Attempting to fetch for waybill: ${waybill}`);
-
-      const orderId = order.shipping_order_id;
-
-      if (orderId) {
-        let labelUrl = null;
-
-        // Construct label URL based on provider
-        if (providerName === 'ithink') {
-          // iThink typically provides the label URL via API, so we'll try to fetch it
-          logger.debug(`📄 Fetching iThink label URL via API for waybill: ${waybill}`);
-          try {
-            const labelData = await provider.getShippingLabel(waybill);
-            if (labelData) {
-              if (Array.isArray(labelData.data) && labelData.data.length > 0) {
-                labelUrl = labelData.data[0].labelurl || labelData.data[0].label_url || labelData.data[0].LabelUrl;
-              } else if (labelData.data && typeof labelData.data === 'object') {
-                labelUrl = labelData.data.labelurl || labelData.data.label_url || labelData.data.LabelUrl;
-              } else if (labelData.labelurl || labelData.label_url || labelData.LabelUrl) {
-                labelUrl = labelData.labelurl || labelData.label_url || labelData.LabelUrl;
-              }
-              if (labelUrl) logger.debug(`✅ iThink label URL fetched: ${labelUrl}`);
-            }
-          } catch (fetchErr) {
-            logger.debug(`⚠️ Could not fetch iThink label URL: ${fetchErr.message}`);
-          }
-        }
-
-        if (labelUrl) {
-          try {
-            await order.update({
-              shipping_label_url: labelUrl,
-              notes: order.notes ? `${order.notes}\niThink Manifest: Label URL obtained` : `iThink Manifest: Label URL obtained`
-            }, { transaction });
-            await upsertShipment(order.id, { label_url: labelUrl }, transaction);
-            await order.reload({ transaction });
-            logger.debug(`💾 Manifest URL saved to database`);
-          } catch (updateError) {
-            logger.error('❌ Failed to save label URL:', updateError.message);
-          }
-        } else {
-          logger.debug(`⚠️ Could not fetch label URL`);
-        }
-      } else {
-        logger.debug(`⚠️ Order ID not found, cannot fetch label`);
+    let labelUrl;
+    if (refreshLabel && providerName === 'ithink' && order.shipping_order_id && !order.shipping_label_url?.trim()) {
+      try {
+        const response = await provider.getShippingLabel(waybill);
+        const label = (Array.isArray(response?.data) ? response.data[0] : response?.data) || response;
+        labelUrl = label?.labelurl || label?.label_url || label?.LabelUrl;
+      } catch (error) {
+        logger.debug(`Could not fetch iThink label for ${order.order_number}: ${error.message}`);
       }
-    } else {
-      logger.debug(`✓ Manifest URL already exists: ${order.shipping_label_url}`);
     }
-
-    // Get tracking history from provider
     const trackingResult = await provider.getTrackingHistory(waybill);
-    logger.debug(`📡 ${providerName} tracking response:`, JSON.stringify(trackingResult, null, 2));
 
-    // The provider call can take seconds. Lock and reload AFTER it returns so
-    // a webhook or another poll cannot apply the same transition twice.
-    // Lock the base order row without has-many joins/subqueries. Poll side
-    // effects fetch their address separately and do not need eager associations.
-    if (!transaction) throw new Error('A transaction is required for shipping status updates');
-    await order.reload({ transaction, lock: true, include: [] });
-    if (String(order.shipping_waybill || order.tracking_number) !== String(waybill)) {
-      return { success: true, statusChanged: false, message: 'Tracking reference changed; stale response ignored' };
+    if (!transaction) {
+      ownedTransaction = await sequelize.transaction();
+      transaction = ownedTransaction;
     }
-
-    // Extract tracking data based on provider format
-    let statusData = null;
-    let providerStatus = null;
-
-    if (providerName === 'ithink') {
-      // iThink V3 format: { status_code: 200, data: { "<AWB>": { current_status, ... } } }
-      // The response key is the AWB string, but iThink occasionally returns it
-      // trimmed/normalised. Try several lookups before giving up.
-      const data = trackingResult?.data;
-      if (data && typeof data === 'object' && !Array.isArray(data)) {
-        const wbStr = String(waybill).trim();
-        statusData =
-          data[waybill] ||
-          data[wbStr] ||
-          data[wbStr.replace(/^0+/, '')] ||  // some couriers strip leading zeros
-          null;
-
-        // Fallback: single-AWB query usually returns exactly one entry, so if
-        // we asked for one waybill and got exactly one back, use that entry
-        // regardless of how it's keyed.
-        if (!statusData) {
-          const entries = Object.values(data).filter(v => v && typeof v === 'object');
-          if (entries.length === 1) statusData = entries[0];
-        }
-
-        if (statusData) providerStatus = statusData.current_status;
-      }
-    } else {
-      // Shipping format: { summary: { status, courier_name, ... } }
-      if (trackingResult && trackingResult.summary) {
-        statusData = trackingResult.summary;
-        providerStatus = statusData.status;
-      }
+    const result = await applyTrackingRefresh(order, { transaction, provider, providerName, waybill, trackingResult, labelUrl });
+    if (ownedTransaction) {
+      if (result.success) await commitTransaction(ownedTransaction);
+      else await rollbackTransaction(ownedTransaction);
     }
-
-    if (statusData && providerStatus) {
-      const newStatus = provider.mapShippingStatusToCrossCoin(providerStatus);
-
-      // Extract courier name from tracking data (try every possible field)
-      const courierFromTracking = statusData.courier_name
-        || statusData.courierName
-        || statusData.courier
-        || statusData.Courier
-        || trackingResult.courier_name
-        || trackingResult.courierName
-        || null;
-      if (courierFromTracking && courierFromTracking !== order.courier_name) {
-        await order.update({ courier_name: courierFromTracking }, { transaction });
-        await upsertShipment(order.id, { courier_name: courierFromTracking }, transaction);
-        logger.debug(`📦 Courier name updated from tracking: ${courierFromTracking}`);
-      }
-
-      // Extract tracking URL from tracking data
-      const trackingUrl = statusData.tracking_url
-        || statusData.trackingUrl
-        || statusData.tracking_link
-        || trackingResult.tracking_url
-        || trackingResult.trackingUrl
-        || null;
-      if (trackingUrl && trackingUrl !== order.tracking_url) {
-        await order.update({ tracking_url: trackingUrl }, { transaction });
-        await upsertShipment(order.id, { tracking_url: trackingUrl }, transaction);
-        logger.debug(`🔗 Tracking URL updated: ${trackingUrl}`);
-      }
-
-      logger.debug(`📊 ${providerName} status: "${providerStatus}" → CrossCoin status: "${newStatus}"`);
-
-      const { statusAdvanced: statusChanged, previousStatus: prevStatusForRto, paymentStatusChanged } = await applyShipmentTransition(order, newStatus, {
-        transaction,
-        tracking: { shipping_last_synced_at: new Date() },
-        source: 'shipping_sync',
-        historyActor: `${providerName}_sync_system`,
-        reason: statusData.remark || statusData.ndr_reason || statusData.reason,
-        notes: `Status updated from ${providerName}. Provider status: ${providerStatus}`,
-      });
-
-      if (statusChanged) {
-        // Audit trail: record every shipping-driven status transition.
-        try {
-          await orderAuditLog(
-            order.id,
-            'shipping_status_change',
-            null,
-            `${providerName || 'shipping'}_sync`,
-            {
-              from: prevStatusForRto,
-              to: newStatus,
-              provider: providerName,
-              provider_status: providerStatus,
-            },
-            transaction,
-          );
-        } catch (auditErr) {
-          logger.warn(`Audit log skipped for ${order.order_number}: ${auditErr.message}`);
-        }
-
-        // Update address-quality success / failure counters on terminal states.
-        // Runs after the transaction commits so it can't fail the status update.
-        // Uses raw SQL UPDATE on the unique address_hash so we don't have to
-        // round-trip through a SELECT first.
-        const _qualityOrder = order;
-        const _qualityNewStatus = newStatus;
-        deferTransactionEffect(transaction, `address quality ${order.order_number}`, async () => {
-          try {
-            const addr = _qualityOrder.ShippingAddress
-              || (_qualityOrder.shipping_address_id
-                  ? await ShippingAddress.findOne({ where: { id: _qualityOrder.shipping_address_id } })
-                  : null);
-            if (!addr || !addr.address || !addr.pincode) return;
-            // Prefer the persisted hash on shipping_addresses; fall back to
-            // recompute for legacy rows that pre-date the migration.
-            const hash = addr.address_hash || getAddressHash({
-              line1: addr.address,
-              line2: addr.landmark || '',
-              city:  addr.city,
-              state: addr.state,
-              pincode: addr.pincode,
-            });
-            if (_qualityNewStatus === 'delivered') {
-              await AddressQualityScore.increment('delivery_success_count', { where: { address_hash: hash } });
-            } else if (['undelivered', 'rto', 'rto delivered', 'returned_rto'].includes(_qualityNewStatus)) {
-              await AddressQualityScore.increment('delivery_failure_count', { where: { address_hash: hash } });
-            }
-          } catch (qErr) {
-            logger.warn(`Address quality counter update skipped for ${_qualityOrder.order_number}: ${qErr.message}`);
-          }
-        });
-
-        return {
-          success: true,
-          statusChanged: true,
-          paymentStatusChanged,
-          newStatus: newStatus,
-          previousStatus: prevStatusForRto,
-          message: `Status updated from ${prevStatusForRto} to ${newStatus}`
-        };
-      } else {
-        logger.debug(`📋 Order ${order.order_number} status unchanged: ${order.status}`);
-
-        // Even if status unchanged, ensure we have label URL
-        if (!order.shipping_label_url && waybill) {
-          logger.debug(`📄 Status unchanged but label URL missing. Already fetched above.`);
-        }
-
-        return {
-          success: true,
-          statusChanged: false,
-          message: 'Status unchanged'
-        };
-      }
-
-      // Fallback: if courier name or tracking URL still missing, try shipment summary
-      await order.reload({ transaction });
-      if (!order.courier_name || !order.tracking_url) {
-        try {
-          const summary = await provider.getShipmentStatus(waybill);
-          logger.debug(`📡 ${providerName} shipment summary fallback:`, JSON.stringify(summary, null, 2));
-          const updates = {};
-          const shipmentUpdates = {};
-
-          if (!order.courier_name) {
-            const cn = summary?.courier_name || summary?.courierName || summary?.data?.courier_name
-              || summary?.summary?.courier_name || null;
-            if (cn) { updates.courier_name = cn; shipmentUpdates.courier_name = cn; }
-          }
-          if (!order.tracking_url) {
-            const tu = summary?.tracking_url || summary?.trackingUrl || summary?.data?.tracking_url
-              || summary?.summary?.tracking_url || null;
-            if (tu) { updates.tracking_url = tu; shipmentUpdates.tracking_url = tu; }
-          }
-
-          if (Object.keys(updates).length > 0) {
-            await order.update(updates, { transaction });
-            await upsertShipment(order.id, shipmentUpdates, transaction);
-            logger.debug(`📦 Shipment summary fallback filled: ${JSON.stringify(updates)}`);
-          }
-        } catch (summaryErr) {
-          logger.debug(`⚠️ Shipment summary fallback failed: ${summaryErr.message}`);
-        }
-      }
-
-    } else {
-      const dataObj = trackingResult?.data;
-      const responseKeys = (dataObj && typeof dataObj === 'object' && !Array.isArray(dataObj))
-        ? Object.keys(dataObj)
-        : [];
-      const topStatusCode = trackingResult?.status_code ?? null;
-      const topMessage = trackingResult?.status_message || trackingResult?.message || null;
-      logger.warn(
-        `⚠️ No tracking data in ${providerName} for AWB "${waybill}" ` +
-        `(order ${order.order_number}). status_code=${topStatusCode}, ` +
-        `response keys=[${responseKeys.join(',')}], message=${topMessage || 'none'}. ` +
-        `Full response: ${JSON.stringify(trackingResult)}`
-      );
-      return {
-        success: false,
-        error: `No tracking data in ${providerName} for AWB ${waybill}` +
-          (responseKeys.length > 0 ? ` (response keyed by: ${responseKeys.join(', ')})` : '') +
-          (topMessage ? ` — ${topMessage}` : ''),
-        awb: waybill,
-        response_keys: responseKeys,
-      };
-    }
-
+    return result;
   } catch (error) {
-    logger.error(`❌ Failed to update status for order ${order.order_number}:`, error.message);
-    return {
-      success: false,
-      error: error.message
-    };
+    if (ownedTransaction) {
+      await rollbackTransaction(ownedTransaction).catch((rollbackError) =>
+        logger.warn(`Shipping refresh rollback failed for ${order.order_number}: ${rollbackError.message}`));
+    }
+    logger.error(`Failed to update shipping status for ${order.order_number}: ${error.message}`);
+    return { success: false, error: error.message };
   }
 };
+
+async function applyTrackingRefresh(order, { transaction, provider, providerName, waybill, trackingResult, labelUrl }) {
+  // Use the current row after the provider responds. A label or scan from a
+  // previous AWB must not overwrite a shipment that was changed in the meantime.
+  await order.reload({ transaction, lock: true, include: [] });
+  if (String(order.shipping_waybill || order.tracking_number) !== String(waybill)) {
+    return { success: true, statusChanged: false, message: 'Tracking reference changed; stale response ignored' };
+  }
+  if (labelUrl && !order.shipping_label_url?.trim()) {
+    const note = 'iThink Manifest: Label URL obtained';
+    await order.update({ shipping_label_url: labelUrl, notes: order.notes ? `${order.notes}\n${note}` : note }, { transaction });
+    await upsertShipment(order.id, { label_url: labelUrl }, transaction);
+  }
+
+  // Extract tracking data based on provider format
+  let statusData = null;
+  let providerStatus = null;
+
+  if (providerName === 'ithink') {
+    // iThink V3 format: { status_code: 200, data: { "<AWB>": { current_status, ... } } }
+    // The response key is the AWB string, but iThink occasionally returns it
+    // trimmed/normalised. Try several lookups before giving up.
+    const data = trackingResult?.data;
+    if (data && typeof data === 'object' && !Array.isArray(data)) {
+      const wbStr = String(waybill).trim();
+      statusData =
+        data[waybill] ||
+        data[wbStr] ||
+        data[wbStr.replace(/^0+/, '')] ||  // some couriers strip leading zeros
+        null;
+
+      // Fallback: single-AWB query usually returns exactly one entry, so if
+      // we asked for one waybill and got exactly one back, use that entry
+      // regardless of how it's keyed.
+      if (!statusData) {
+        const entries = Object.values(data).filter(v => v && typeof v === 'object');
+        if (entries.length === 1) statusData = entries[0];
+      }
+
+      if (statusData) providerStatus = statusData.current_status;
+    }
+  } else {
+    // Shipping format: { summary: { status, courier_name, ... } }
+    if (trackingResult && trackingResult.summary) {
+      statusData = trackingResult.summary;
+      providerStatus = statusData.status;
+    }
+  }
+
+  if (statusData && providerStatus) {
+    const newStatus = provider.mapShippingStatusToCrossCoin(providerStatus);
+
+    // Extract courier name from tracking data (try every possible field)
+    const courierFromTracking = statusData.courier_name
+      || statusData.courierName
+      || statusData.courier
+      || statusData.Courier
+      || trackingResult.courier_name
+      || trackingResult.courierName
+      || null;
+    if (courierFromTracking && courierFromTracking !== order.courier_name) {
+      await order.update({ courier_name: courierFromTracking }, { transaction });
+      await upsertShipment(order.id, { courier_name: courierFromTracking }, transaction);
+      logger.debug(`📦 Courier name updated from tracking: ${courierFromTracking}`);
+    }
+
+    // Extract tracking URL from tracking data
+    const trackingUrl = statusData.tracking_url
+      || statusData.trackingUrl
+      || statusData.tracking_link
+      || trackingResult.tracking_url
+      || trackingResult.trackingUrl
+      || null;
+    if (trackingUrl && trackingUrl !== order.tracking_url) {
+      await order.update({ tracking_url: trackingUrl }, { transaction });
+      await upsertShipment(order.id, { tracking_url: trackingUrl }, transaction);
+      logger.debug(`🔗 Tracking URL updated: ${trackingUrl}`);
+    }
+
+    logger.debug(`📊 ${providerName} status: "${providerStatus}" → CrossCoin status: "${newStatus}"`);
+
+    const { statusAdvanced: statusChanged, previousStatus: prevStatusForRto, paymentStatusChanged } = await applyShipmentTransition(order, newStatus, {
+      transaction,
+      tracking: { shipping_last_synced_at: new Date() },
+      source: 'shipping_sync',
+      historyActor: `${providerName}_sync_system`,
+      reason: statusData.remark || statusData.ndr_reason || statusData.reason,
+      notes: `Status updated from ${providerName}. Provider status: ${providerStatus}`,
+    });
+
+    if (statusChanged) {
+      // Audit trail: record every shipping-driven status transition.
+      try {
+        await orderAuditLog(
+          order.id,
+          'shipping_status_change',
+          null,
+          `${providerName || 'shipping'}_sync`,
+          {
+            from: prevStatusForRto,
+            to: newStatus,
+            provider: providerName,
+            provider_status: providerStatus,
+          },
+          transaction,
+        );
+      } catch (auditErr) {
+        logger.warn(`Audit log skipped for ${order.order_number}: ${auditErr.message}`);
+      }
+
+      // Update address-quality success / failure counters on terminal states.
+      // Runs after the transaction commits so it can't fail the status update.
+      // Uses raw SQL UPDATE on the unique address_hash so we don't have to
+      // round-trip through a SELECT first.
+      const _qualityOrder = order;
+      const _qualityNewStatus = newStatus;
+      deferTransactionEffect(transaction, `address quality ${order.order_number}`, async () => {
+        try {
+          const addr = _qualityOrder.ShippingAddress
+            || (_qualityOrder.shipping_address_id
+                ? await ShippingAddress.findOne({ where: { id: _qualityOrder.shipping_address_id } })
+                : null);
+          if (!addr || !addr.address || !addr.pincode) return;
+          // Prefer the persisted hash on shipping_addresses; fall back to
+          // recompute for legacy rows that pre-date the migration.
+          const hash = addr.address_hash || getAddressHash({
+            line1: addr.address,
+            line2: addr.landmark || '',
+            city:  addr.city,
+            state: addr.state,
+            pincode: addr.pincode,
+          });
+          if (_qualityNewStatus === 'delivered') {
+            await AddressQualityScore.increment('delivery_success_count', { where: { address_hash: hash } });
+          } else if (['undelivered', 'rto', 'rto delivered', 'returned_rto'].includes(_qualityNewStatus)) {
+            await AddressQualityScore.increment('delivery_failure_count', { where: { address_hash: hash } });
+          }
+        } catch (qErr) {
+          logger.warn(`Address quality counter update skipped for ${_qualityOrder.order_number}: ${qErr.message}`);
+        }
+      });
+
+      return {
+        success: true,
+        statusChanged: true,
+        paymentStatusChanged,
+        newStatus: newStatus,
+        previousStatus: prevStatusForRto,
+        message: `Status updated from ${prevStatusForRto} to ${newStatus}`
+      };
+    } else {
+      logger.debug(`📋 Order ${order.order_number} status unchanged: ${order.status}`);
+
+      // Even if status unchanged, ensure we have label URL
+      if (!order.shipping_label_url && waybill) {
+        logger.debug(`📄 Status unchanged but label URL missing. Already fetched above.`);
+      }
+
+      return {
+        success: true,
+        statusChanged: false,
+        message: 'Status unchanged'
+      };
+    }
+
+  } else {
+    const dataObj = trackingResult?.data;
+    const responseKeys = (dataObj && typeof dataObj === 'object' && !Array.isArray(dataObj))
+      ? Object.keys(dataObj)
+      : [];
+    const topStatusCode = trackingResult?.status_code ?? null;
+    const topMessage = trackingResult?.status_message || trackingResult?.message || null;
+    logger.warn(
+      `⚠️ No tracking data in ${providerName} for AWB "${waybill}" ` +
+      `(order ${order.order_number}). status_code=${topStatusCode}, ` +
+      `response keys=[${responseKeys.join(',')}], message=${topMessage || 'none'}. ` +
+      `Full response: ${JSON.stringify(trackingResult)}`
+    );
+    return {
+      success: false,
+      error: `No tracking data in ${providerName} for AWB ${waybill}` +
+        (responseKeys.length > 0 ? ` (response keyed by: ${responseKeys.join(', ')})` : '') +
+        (topMessage ? ` — ${topMessage}` : ''),
+      awb: waybill,
+      response_keys: responseKeys,
+    };
+  }
+
+}
 
 // Prepare order data for Shipping API
 module.exports.prepareShippingOrderData = async (order, providerName = 'ithink', selectedLogistics = null, serviceType = null) => {
@@ -1591,171 +1524,39 @@ module.exports.syncSingleOrderWithShipping = async (req, res) => {
   }
 };
 
-// ══════════════════════════════════════════════════════════════════════════════
-// Bulk Status Refresh — fetch latest Shipping status for old/synced orders.
-// Run by the twice-daily cron:shipping-status-refresh job (no HTTP route).
-// Query params: ?limit=50&status=processing,booked,shipped&older_than_days=0
-// ══════════════════════════════════════════════════════════════════════════════
-module.exports.bulkRefreshShippingStatus = async (req, res) => {
-  try {
-    const staleBefore = req.shippingRefreshStaleBefore;
-    if (!staleBefore) {
-      const defaultBrandId = parseInt(req.query?.brand_id, 10) || 1;
-      const defaultProvider = await shippingProviderFactory.getShippingProvider(defaultBrandId);
-      const testResult = await defaultProvider.testConnection();
-      if (!testResult.success) {
-        const defaultProviderName = await shippingProviderFactory.getProviderName(defaultBrandId);
-        return res.status(400).json({
-          success: false,
-          message: `${defaultProviderName} connection failed`,
-          provider: defaultProviderName,
-          error: testResult.message,
-        });
-      }
-    }
-
-    // STEP 2: Parse filters
-    const limit = Math.min(parseInt(req.query.limit) || 50, 300);
-    const olderThanDays = parseInt(req.query.older_than_days) || 0;
-    const statusFilter = req.query.status
-      ? req.query.status.split(',').map(s => s.trim()).filter(s => !['delivered', 'rto delivered', 'cancelled', 'order cancelled'].includes(s))
-      : ['confirmed', 'processing', 'booked', 'pickup initiated', 'manifested', 'in transit', 'shipped', 'out for delivery', 'undelivered', 'rto', 'exception'];
-
-    const dateFilter = olderThanDays > 0
-      ? { [Op.lt]: new Date(Date.now() - olderThanDays * 24 * 60 * 60 * 1000) }
-      : { [Op.ne]: null };
-
-    // STEP 3: Fetch orders that have a waybill and are in active statuses
-    const orders = await Order.findAll({
-      where: {
-        shipping_waybill: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: '' }] },
-        status: { [Op.in]: statusFilter },
-        order_number: { [Op.notLike]: '%TEST%' },
-        createdAt: dateFilter,
-        ...(staleBefore && {
-          [Op.or]: [
-            { shipping_last_synced_at: null },
-            { shipping_last_synced_at: { [Op.lt]: staleBefore } },
-          ],
-        }),
-      },
-      include: [
-        { model: OrderItem, as: 'OrderItems', include: [{ model: Product, as: 'Product' }, { model: ProductVariation, as: 'ProductVariation' }] },
-        { model: User, as: 'User', attributes: ['id', 'username', 'email'], required: false },
-        { model: GuestUser, as: 'GuestUser', attributes: ['id', 'email', 'firstName', 'lastName', 'phone'], required: false },
-        { model: ShippingAddress, as: 'ShippingAddress' },
-        { model: Payment, as: 'Payment' },
+// Scheduled fallback for shipments whose courier status has gone stale.
+module.exports.refreshStaleShipments = async ({ staleBefore, limit = 100 }) => {
+  const orders = await Order.findAll({
+    where: {
+      shipping_waybill: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: '' }] },
+      status: { [Op.in]: ['confirmed', 'processing', 'booked', 'pickup initiated', 'manifested',
+        'in transit', 'shipped', 'out for delivery', 'undelivered', 'rto', 'exception'] },
+      order_number: { [Op.notLike]: '%TEST%' },
+      [Op.or]: [
+        { shipping_last_synced_at: null },
+        { shipping_last_synced_at: { [Op.lt]: staleBefore } },
       ],
-      order: staleBefore ? [['shipping_last_synced_at', 'ASC'], ['createdAt', 'ASC']] : [['createdAt', 'ASC']],
-      limit,
-    });
-
-    logger.debug(`📦 Found ${orders.length} synced orders to refresh (limit: ${limit}, statuses: ${statusFilter.join(',')})`);
-
-    const results = {
-      total: orders.length,
-      updated: 0,
-      unchanged: 0,
-      validation_failed: 0,
-      errors: 0,
-      details: [],
-      validation_issues: [],
-      errors_list: [],
-    };
-
-    // STEP 4: Process each order with its own transaction, in bounded batches.
-    // Each order opens a transaction + several sub-queries + a courier API call,
-    // so a batch can hold up to BATCH_SIZE DB connections at once. Keep this a
-    // few UNDER the DB pool (DB_POOL_MAX, default 10) so a batch can never drain
-    // the whole pool — otherwise, on a slow/loaded DB, orders time out waiting
-    // for a connection ("Operation timeout"). Env-tunable: raise it once the DB
-    // is healthy (disk freed) for faster refreshes.
-    const BATCH_SIZE = Math.max(1, parseInt(process.env.SHIPPING_REFRESH_BATCH, 10) || 5);
-    for (let i = 0; i < orders.length; i += BATCH_SIZE) {
-      const batch = orders.slice(i, i + BATCH_SIZE);
-
-      const batchPromises = batch.map(async (order) => {
-        // ── Pre-refresh validation ──────────────────────────────────────
-        // A malformed address must not abort the whole batch (Promise.all).
-        let issues;
-        try { issues = module.exports.validateOrderForShipping(order); }
-        catch (e) { issues = [`Could not validate: ${e.message}`]; }
-        if (issues.length > 0) {
-          results.validation_failed++;
-          results.validation_issues.push({
-            order_number: order.order_number,
-            order_id: order.id,
-            status: order.status,
-            waybill: order.shipping_waybill,
-            issues,
-          });
-          // Still attempt refresh — validation issues don't block status reads
-          logger.warn(`⚠️ Order ${order.order_number} has validation issues: ${issues.join('; ')}`);
-        }
-
-        const orderTx = await sequelize.transaction();
-        try {
-          const refreshResult = await module.exports.updateOrderStatusFromShipping(order, orderTx);
-
-          if (refreshResult.success) {
-            await commitTransaction(orderTx);
-
-            if (refreshResult.statusChanged) {
-              results.updated++;
-              results.details.push({
-                order_number: order.order_number,
-                order_id: order.id,
-                previous_status: refreshResult.previousStatus,
-                new_status: refreshResult.newStatus,
-                waybill: order.shipping_waybill,
-                payment_status_changed: refreshResult.paymentStatusChanged,
-                message: refreshResult.message,
-              });
-            } else {
-              results.unchanged++;
-            }
-          } else {
-            await rollbackTransaction(orderTx);
-            results.errors++;
-            results.errors_list.push({
-              order_number: order.order_number,
-              awb: refreshResult.awb || order.shipping_waybill || order.tracking_number || null,
-              error: refreshResult.error,
-              ...(refreshResult.response_keys ? { ithink_response_keys: refreshResult.response_keys } : {}),
-            });
-          }
-        } catch (err) {
-          await rollbackTransaction(orderTx);
-          results.errors++;
-          results.errors_list.push({
-            order_number: order.order_number,
-            awb: order.shipping_waybill || order.tracking_number || null,
-            error: err.message,
-          });
-        }
-      });
-
-      await Promise.all(batchPromises);
-
-      // Rate-limit between batches
-      if (i + BATCH_SIZE < orders.length) {
-        await new Promise(r => setTimeout(r, 1000));
+    },
+    order: [['shipping_last_synced_at', 'ASC'], ['createdAt', 'ASC']],
+    limit,
+  });
+  const results = { total: orders.length, updated: 0, unchanged: 0, errors: 0, errors_list: [] };
+  const batchSize = Math.max(1, parseInt(process.env.SHIPPING_REFRESH_BATCH, 10) || 5);
+  for (let i = 0; i < orders.length; i += batchSize) {
+    const batch = orders.slice(i, i + batchSize);
+    const refreshes = await Promise.all(batch.map((order) =>
+      module.exports.updateOrderStatusFromShipping(order, null, null, null, { refreshLabel: false })));
+    refreshes.forEach((result, index) => {
+      if (result.success) {
+        results[result.statusChanged ? 'updated' : 'unchanged']++;
+      } else {
+        results.errors++;
+        results.errors_list.push({ order_number: batch[index].order_number, error: result.error });
       }
-    }
-
-    logger.debug("\n=== BULK REFRESH SUMMARY ===");
-    logger.debug(`📦 Total: ${results.total} | ✅ Updated: ${results.updated} | ➖ Unchanged: ${results.unchanged} | ⚠️ Validation issues: ${results.validation_failed} | ❌ Errors: ${results.errors}`);
-
-    return res.json({
-      success: true,
-      message: `Bulk status refresh completed: ${results.updated} updated, ${results.unchanged} unchanged, ${results.errors} errors`,
-      data: results,
     });
-
-  } catch (error) {
-    logger.error("❌ BULK REFRESH FAILED:", error);
-    return res.status(500).json({ success: false, message: 'Bulk status refresh failed', error: error.message });
+    if (i + batchSize < orders.length) await new Promise(resolve => setTimeout(resolve, 1000));
   }
+  return results;
 };
 
 // ══════════════════════════════════════════════════════════════════════════════

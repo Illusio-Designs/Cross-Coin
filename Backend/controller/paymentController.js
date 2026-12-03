@@ -1,18 +1,13 @@
 const { Payment } = require('../model/paymentModel.js');
 const { Order } = require('../model/orderModel.js');
-const { User } = require('../model/userModel.js');
-const { GuestUser } = require('../model/guestUserModel.js');
 const { Op } = require('sequelize');
 const { sequelize } = require('../config/db.js');
 const razorpayService = require('../services/razorpayService');
 const crypto = require('crypto');
 const settingsHelper = require('../services/settingsHelper');
 const { logger } = require('../config/logging.js');
-const { sendFacebookEvent } = require('../integration/facebookPixel.js');
-const { sendGAEvent, sendGARefund } = require('../integration/googleAnalytics.js');
+const { sendGARefund } = require('../integration/googleAnalytics.js');
 const { committedTransaction } = require('../utils/committedTransaction.js');
-const { OrderItem } = require('../model/orderItemModel.js');
-const { setImmediate } = require('timers');
 
 // ── Admin: Dashboard → Payments (services/paymentsAdminService.js) ─────────
 // GET  /api/payments/admin/list?period=1|7|30&tab=all|paid|failed|pending|refund|cod|cancelled&q=&brandId=&page=&limit=
@@ -152,51 +147,6 @@ module.exports.updateOrderPayment = async (req, res) => {
       record: pendingRow, session, signature: razorpaySignature, source: 'verify', req,
     });
     res.json({ success: true, message: changed ? 'Payment verified and order saved' : 'Payment already processed', order });
-    if (!changed || session) return;
-
-    // Analytics (non-blocking)
-    setImmediate(async () => {
-      try {
-        const [items, orderUser, guestUser, shippingAddr] = await Promise.all([
-          OrderItem.findAll({
-            where: { order_id: order.id },
-            include: [{ model: require('../model/productModel.js').Product, as: 'Product', attributes: ['id', 'name'] }]
-          }),
-          order.user_id ? User.findByPk(order.user_id, { attributes: ['email', 'username'] }) : null,
-          order.guest_user_id ? GuestUser.findByPk(order.guest_user_id, { attributes: ['email', 'firstName', 'lastName', 'phone'] }) : null,
-          order.shipping_address_id ? require('../model/shippingAddressModel.js').ShippingAddress.findByPk(order.shipping_address_id) : null,
-        ]);
-        const email = orderUser?.email || guestUser?.email || null;
-        const phone = shippingAddr?.phone || guestUser?.phone || null;
-        let firstName, lastName;
-        if (orderUser) {
-          const parts = (orderUser.username || '').trim().split(/\s+/);
-          firstName = parts[0] || null;
-          lastName = parts.slice(1).join(' ') || null;
-        } else {
-          firstName = guestUser?.firstName || null;
-          lastName = guestUser?.lastName || null;
-        }
-        const eventPayload = {
-          brand_id: order.brand_id || 1, external_id: order.user_id || null, order_number: order.order_number,
-          total_amount: parseFloat(order.final_amount), final_amount: parseFloat(order.final_amount),
-          currency: 'INR', ip_address: req.ip || null, user_agent: req.headers['user-agent'] || null,
-          email, phone, first_name: firstName, last_name: lastName,
-          zip_code: shippingAddr?.pincode || null, city: shippingAddr?.city || null,
-          state: shippingAddr?.state || null, country: 'in',
-          fbc: req.body?.fbc || req.cookies?._fbc || null, fbp: req.body?.fbp || req.cookies?._fbp || null,
-          marketing_consent: req.body?.marketing_consent, consent_session_id: req.cookies?.session_id || null,
-          items: items.map(i => ({ product_id: i.product_id, quantity: i.quantity, price: parseFloat(i.price || 0), name: i.Product?.name || '' })),
-        };
-        await Promise.allSettled([
-              Promise.resolve().then(() => sendFacebookEvent('Purchase', eventPayload)),
-              Promise.resolve().then(() => sendGAEvent('purchase', eventPayload)),
-            ]).then((results) => {
-              const failed = results.find((result) => result.status === 'rejected');
-              if (failed) throw failed.reason;
-            });
-      } catch (err) { logger.error('Analytics Purchase event error:', err.message); }
-    });
 
   } catch (error) {
     logger.error('Error updating order payment:', error);

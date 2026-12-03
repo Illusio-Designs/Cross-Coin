@@ -868,16 +868,10 @@ async function ingestCheckoutOrder(brandId, p, verifiedRazorpayPayment, { recove
       if (track) {
         setImmediate(async () => {
           try {
-            const { sendFacebookEvent } = require('../integration/facebookPixel.js');
-            const { sendGAEvent } = require('../integration/googleAnalytics.js');
+
+            const { sendOrderPurchase } = require('./orderPurchaseService.js');
             track.external_id = await customerIdFor(brandId, track.email);
-            await Promise.allSettled([
-              Promise.resolve().then(() => sendFacebookEvent('Purchase', track)),
-              Promise.resolve().then(() => sendGAEvent('purchase', track)),
-            ]).then((results) => {
-              const failed = results.find((result) => result.status === 'rejected');
-              if (failed) throw failed.reason;
-            });
+            await sendOrderPurchase(track);
           } catch (e) { logger.warn('[custom-checkout] Purchase analytics failed: ' + e.message); }
         });
       }
@@ -924,7 +918,7 @@ module.exports = {
   mapProduct, mapProductStrict, mapCollection, productIncludes,
   pushProduct, pushCollection, pushProductAllBrands, pushCollectionAllBrands, PRICE_QUOTE_ATTRIBUTE,
   createCheckoutToken, fetchCheckoutOrder, listCheckoutOrders,
-  initiateRefund, refundReports, ingestCheckoutOrder, purchasePayload, findSavedCheckout, isConfigured, verifyRecoveryPrices,
+  initiateRefund, refundReports, ingestCheckoutOrder, purchasePayload, findSavedCheckout, isConfigured,
   trackingFromAttributes, visitIdFor, customerIdFor, parseAttrs,
   getPushConfig,
 };

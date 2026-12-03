@@ -175,18 +175,8 @@ async function resolvePayment(payment, hint, searchRecent) {
   }
   const candidate = await discoverCheckout(payment, hint, searchRecent);
   requireOriginalCheckout(candidate.details);
-  const checkout = require('./customCheckoutService.js');
-  const stamp = checkout.parseAttrs(candidate.details.cart_data?.custom_attributes).store ||
-    checkout.parseAttrs(candidate.details.custom_attributes).store;
-  let orderBrandId = candidate.brandId;
-  if (stamp) {
-    const Brand = require('../model/brandModel.js');
-    const brand = await Brand.findOne({ where: { slug: String(stamp).trim().toLowerCase() }, attributes: ['id'] });
-    if (!brand) throw message('The original Shiprocket store could not be identified.');
-    orderBrandId = brand.id;
-  }
-  await checkout.verifyRecoveryPrices(orderBrandId, candidate.details, payment);
-  return { candidate: { ...candidate, orderBrandId } };
+  // The common import checks the store stamp and original prices before saving.
+  return { candidate };
 }
 
 async function recover(row, { hint, actorId = null, verified, searchRecent = false } = {}) {
@@ -296,14 +286,11 @@ async function refreshInbox() {
   const entries = await store.rows(`SELECT brand_id, checkout_ref, attempts FROM prepaid_checkout_inbox
     WHERE resolved = FALSE AND next_at <= UTC_TIMESTAMP() AND attempts < 7
     ORDER BY next_at, brand_id, checkout_ref LIMIT 8`);
-  const { verifyAndIngest } = require('../controller/customCheckoutController.js');
+  const { confirmCheckout } = require('../controller/customCheckoutController.js');
   await Promise.all(entries.map(async (entry) => {
     try {
-      const result = await verifyAndIngest(entry.brand_id, entry.checkout_ref);
-      if (result?.order_number) {
-        await store.rememberCheckout(entry.brand_id, entry.checkout_ref, {}, true);
-        return;
-      }
+      const result = await confirmCheckout(entry.brand_id, entry.checkout_ref);
+      if (result?.order_number) return;
     } catch (error) {
       logger.warn(`[prepaid-recovery] checkout details unavailable for ${entry.checkout_ref}: ${error.message}`);
     }

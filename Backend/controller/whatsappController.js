@@ -1244,9 +1244,7 @@ async function handleAutoReply(phone, text, brandId) {
 // shipping sync can proceed. Called from the LIVE webhook handler below.
 async function processCodReply(phone, kind, value, brandId) {
   const { Order } = require('../model/orderModel.js');
-  const { OrderStatusHistory } = require('../model/orderStatusHistoryModel.js');
   const { ShippingAddress } = require('../model/shippingAddressModel.js');
-  const { sequelize: sq } = require('../config/db.js');
   const { Op: OpCod } = require('sequelize');
   const whatsappSvc = require('../services/whatsappService.js');
   const notificationService = require('../services/notificationService.js');
@@ -1305,35 +1303,14 @@ async function processCodReply(phone, kind, value, brandId) {
 
   if (!pendingOrder) return;
 
+  const { confirmOrder, matchesOrderShippingPhone } = require('../services/orderService.js');
   if (intent === 'confirm') {
-    const t = await sq.transaction();
-    try {
-      // Conditional atomic update: only the FIRST confirmation wins. Two inbound
-      // confirmations racing (button tap + "yes", or a Meta double-delivery
-      // across parallel requests) both read status='awaiting_confirmation'
-      // before either commits; without this guard both would emit order.confirmed
-      // → duplicate confirmation message + shipping sync run twice (double ship).
-      const [affected] = await Order.update(
-        { cod_address_confirmed: true, cod_address_confirmed_at: new Date(), status: 'confirmed' },
-        { where: { id: pendingOrder.id, status: 'awaiting_confirmation', cod_address_confirmed: false }, transaction: t }
-      );
-      if (!affected) { await t.rollback(); return; } // already confirmed by a concurrent reply
-      await OrderStatusHistory.create({
-        order_id: pendingOrder.id, status: 'confirmed',
-        notes: `Auto-confirmed: customer ${kind === 'button' ? 'tapped Confirm Address' : 'replied YES'} via WhatsApp`,
-        updated_by: null,
-      }, { transaction: t });
-      await t.commit();
-    } catch (txErr) { await t.rollback(); throw txErr; }
-
-    // Emitting order.confirmed sends the 'order_confirmation' (thank-you +
-    // processing) template — no separate text here, so the customer gets ONE
-    // clean confirmation message per the merged-stage design.
-    const orderEmitter = require('../services/orderEvents.js');
-    setImmediate(() => { try { pendingOrder._customerConfirmed = true; orderEmitter.emit('order.confirmed', pendingOrder); } catch (e) { logger.warn('[WhatsApp] order.confirmed emit failed: ' + e.message); } });
-    notificationService.emitNewOrder({ ...pendingOrder.toJSON(), _event: 'cod_address_confirmed' });
-    logger.info(`[WhatsApp] COD address confirmed → order ${pendingOrder.order_number}`);
+    const confirmed = await confirmOrder(pendingOrder.id, null, { whatsapp: { phone, kind } });
+    if (!confirmed) return;
+    notificationService.emitNewOrder({ ...confirmed.toJSON(), _event: 'cod_address_confirmed' });
+    logger.info(`[WhatsApp] COD address confirmed → order ${confirmed.order_number}`);
   } else {
+    if (!await matchesOrderShippingPhone(pendingOrder, phone)) return;
     // Wrong address → ask for the corrected address and remember which order the
     // customer's next message should update.
     const { WhatsappConversation } = require('../model/whatsappConversationModel.js');

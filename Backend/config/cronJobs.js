@@ -73,31 +73,13 @@ function gateParts(gateSkips) {
 
 // Courier status refresh (moved here from integrationQueueWorkers.js).
 async function shippingStatusRefresh() {
-  const orderShippingController = require('../controller/orderShippingController.js');
-  const mockReq = {
-    user: { id: 'system', username: 'cron_job' },
-    // Recent webhook transitions already provided a fresh courier update.
-    shippingRefreshStaleBefore: new Date(Date.now() - 2 * 60 * 60 * 1000),
-    query: {
-      limit: 100,
-      status: 'confirmed,processing,booked,pickup initiated,manifested,in transit,shipped,out for delivery,undelivered,rto,exception',
-    },
-  };
-  let result = null;
-  let failure = null;
-  const mockRes = {
-    json: (data) => { result = data; },
-    status: (code) => ({ json: (body) => { failure = { code, body }; } }),
-  };
-  await orderShippingController.bulkRefreshShippingStatus(mockReq, mockRes);
-  if (failure) {
-    const why = failure.body?.error || failure.body?.message || `error ${failure.code}`;
-    return { status: 'failed', summary: `Couldn't refresh: ${why}`.slice(0, 200), error: JSON.stringify(failure.body || {}).slice(0, 2000) };
-  }
-  const r = result?.data || {};
+  const { refreshStaleShipments } = require('../controller/orderShippingController.js');
+  const r = await refreshStaleShipments({
+    staleBefore: new Date(Date.now() - 2 * 60 * 60 * 1000),
+  });
   if (!r.total) return 'No shipments to check';
   const ok = (r.updated || 0) + (r.unchanged || 0);
-  const errs = (r.errors || 0) + (r.validation_failed || 0);
+  const errs = r.errors || 0;
   return {
     status: statusFor(ok, errs),
     summary: countLine(`${plural(r.total, 'shipment', 'shipments')} checked · ${r.updated || 0} updated`, [[errs, "couldn't be checked"]]),

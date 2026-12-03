@@ -7,9 +7,9 @@ jest.mock('../../services/prepaidRecoveryStore.js', () => ({
 jest.mock('../../services/razorpayService.js', () => ({ getPayment: jest.fn(), getOrder: jest.fn(), getInstance: jest.fn() }));
 jest.mock('../../services/razorpayOrderMatching.js', () => ({ findRazorpayOrderMatches: jest.fn() }));
 jest.mock('../../services/stockReservationService.js', () => ({ getReservationByRazorpayOrder: jest.fn() }));
-jest.mock('../../controller/customCheckoutController.js', () => ({ fetchProviderOrder: jest.fn(), ingestVerifiedOrder: jest.fn(), verifyAndIngest: jest.fn() }));
+jest.mock('../../controller/customCheckoutController.js', () => ({ fetchProviderOrder: jest.fn(), ingestVerifiedOrder: jest.fn(), confirmCheckout: jest.fn() }));
 jest.mock('../../services/customCheckoutService.js', () => ({
-  parseAttrs: () => ({}), isCodOrder: jest.fn(), verifyRecoveryPrices: jest.fn(),
+  parseAttrs: () => ({}), isCodOrder: jest.fn(),
   isConfigured: jest.fn(), listCheckoutOrders: jest.fn(),
 }));
 jest.mock('../../services/errorReporter.js', () => ({ notify: jest.fn() }));
@@ -277,8 +277,8 @@ test('the scheduled scan imports recent verified COD and prepaid orders after mi
     { ...completed, platform_order_id: 'old-cod', created_at: new Date(now - 7200000).toISOString() },
     { ...completed, platform_order_id: 'prepaid', payment_type: 'PREPAID', payment_status: 'success' },
   ] } });
-  const { verifyAndIngest } = require('../../controller/customCheckoutController.js');
-  verifyAndIngest.mockResolvedValue({ created: true, order_number: 'CC-1' });
+  const { confirmCheckout } = require('../../controller/customCheckoutController.js');
+  confirmCheckout.mockResolvedValue({ created: true, order_number: 'CC-1' });
   const { scanRazorpayCaptures } = require('../../services/paymentsAdminService.js');
   scanRazorpayCaptures.mockResolvedValue({ missing: [], nextOffset: null });
   store.rows.mockImplementation(async (sql) => {
@@ -290,9 +290,9 @@ test('the scheduled scan imports recent verified COD and prepaid orders after mi
   });
   try {
     await expect(recovery.run()).resolves.toMatchObject({ status: 'ok' });
-    expect(store.rememberCheckout.mock.calls).toEqual([[8, 'unsaved-cod'], [8, 'prepaid'], [8, 'unsaved-cod', {}, true], [8, 'prepaid', {}, true]]);
-    expect(verifyAndIngest).toHaveBeenCalledWith(8, 'unsaved-cod');
-    expect(verifyAndIngest).toHaveBeenCalledWith(8, 'prepaid');
+    expect(store.rememberCheckout.mock.calls).toEqual([[8, 'unsaved-cod'], [8, 'prepaid']]);
+    expect(confirmCheckout).toHaveBeenCalledWith(8, 'unsaved-cod');
+    expect(confirmCheckout).toHaveBeenCalledWith(8, 'prepaid');
     expect(ingestVerifiedOrder).not.toHaveBeenCalled();
   } finally {
     clock.mockRestore();

@@ -46,8 +46,8 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
   const shippingProviderFactory = require("../services/shippingProviderFactory.js");
   const { generateOrderNumber, generateUniqueOrderNumber } = require("../services/orderCreationService.js");
   const { setImmediate } = require("timers");
-  const { sendFacebookEvent } = require("../integration/facebookPixel.js");
-  const { sendGAEvent } = require("../integration/googleAnalytics.js");
+
+  const { sendOrderPurchase } = require('../services/orderPurchaseService.js');
   const settingsHelper = require("../services/settingsHelper");
   const { calculateAddressQuality, getAddressHash } = require("../services/addressQualityService.js");
   const { AddressQualityScore } = require("../model/addressQualityScoreModel.js");
@@ -922,13 +922,7 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
                 name: i.Product?.name || '',
               })),
             };
-            await Promise.allSettled([
-              Promise.resolve().then(() => sendFacebookEvent('Purchase', eventPayload)),
-              Promise.resolve().then(() => sendGAEvent('purchase', eventPayload)),
-            ]).then((results) => {
-              const failed = results.find((result) => result.status === 'rejected');
-              if (failed) throw failed.reason;
-            });
+            await sendOrderPurchase(eventPayload);
           } catch (fbErr) {
             logger.error("createOrder: analytics event error:", fbErr.message);
           }

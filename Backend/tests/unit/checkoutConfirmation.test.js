@@ -8,7 +8,7 @@ jest.mock('../../config/logging.js', () => ({ logger: { error: jest.fn(), warn: 
 jest.mock('../../services/customCheckoutService.js', () => ({ findSavedCheckout: jest.fn(), fetchCheckoutOrder: jest.fn(), ingestCheckoutOrder: jest.fn(), purchasePayload: jest.fn(), parseAttrs: (attrs) => attrs || {}, isCodOrder: (order) => order.payment_method === 'COD' }));
 jest.mock('../../integration/facebookPixel.js', () => ({ buyerMatchKeys: jest.fn(() => ({})), sendFacebookEvent: jest.fn() }));
 const svc = require('../../services/customCheckoutService');
-const { confirmReturn, verifyAndIngest, orderWebhook } = require('../../controller/customCheckoutController');
+const { confirmReturn, confirmCheckout, verifyAndIngest, orderWebhook } = require('../../controller/customCheckoutController');
 let immediate;
 let browserCheckout = 0;
 beforeEach(() => {
@@ -37,9 +37,28 @@ test('a committed order still confirms when optional conversion metadata is unav
 test('a saved order confirms after a restart without asking Shiprocket for it again', async () => {
   svc.findSavedCheckout.mockResolvedValueOnce({ order_number: 'SAVED-ORDER', created: false });
   const response = res();
-  await confirmReturn(req(), response);
+  const request = req();
+  await confirmReturn(request, response);
   expect(svc.fetchCheckoutOrder).not.toHaveBeenCalled();
+  expect(require('../../services/prepaidRecoveryStore.js').rememberCheckout)
+    .toHaveBeenCalledWith(1, request.body.oid, undefined, true);
   expect(response.json).toHaveBeenCalledWith(expect.objectContaining({ ok: true, order_number: 'SAVED-ORDER' }));
+});
+
+test('a saved checkout confirms while closing the inbox entry is still pending', async () => {
+  const { rememberCheckout } = require('../../services/prepaidRecoveryStore.js');
+  let closeInbox;
+  rememberCheckout.mockImplementationOnce(() => new Promise(resolve => { closeInbox = resolve; }));
+  svc.findSavedCheckout.mockResolvedValueOnce({ order_number: 'SAVED-ORDER', created: false });
+  const response = res();
+  try {
+    await confirmReturn(req(), response);
+    expect(rememberCheckout).toHaveBeenCalled();
+    expect(response.json).toHaveBeenCalledWith(expect.objectContaining({ ok: true, order_number: 'SAVED-ORDER' }));
+    expect(svc.fetchCheckoutOrder).not.toHaveBeenCalled();
+  } finally {
+    closeInbox?.();
+  }
 });
 
 test('provider verification failure never imports or returns a success',async()=>{
@@ -91,14 +110,15 @@ test('a signed successful checkout imports directly even if the recovery worker 
   const { resumeCaptureForCheckout } = require('../../services/prepaidOrderRecovery.js');
   const { rememberCheckout } = require('../../services/prepaidRecoveryStore.js');
   svc.fetchCheckoutOrder.mockResolvedValue({ result: {
-    platform_order_id: 'provider-1', status: 'SUCCESS', payment_status: 'success',
+    platform_order_id: 'provider-paid-confirmed', status: 'SUCCESS', payment_status: 'success',
     pg_transaction_id: 'pay_fixture123', cart_data: { items: [{ variant_id: 12, quantity: 1 }] },
   } });
-  await expect(verifyAndIngest(1, 'provider-1')).resolves.toEqual({ order_number: 'ORDER-1' });
+  await expect(confirmCheckout(1, 'provider-paid-confirmed')).resolves.toEqual({ order_number: 'ORDER-1' });
   expect(resumeCaptureForCheckout).not.toHaveBeenCalled();
-  expect(rememberCheckout).toHaveBeenLastCalledWith(1, 'provider-1', {
+  expect(rememberCheckout).toHaveBeenNthCalledWith(1, 1, 'provider-paid-confirmed', {
     paymentId: 'pay_fixture123', gatewayOrderId: null,
-  }, true);
+  });
+  expect(rememberCheckout).toHaveBeenLastCalledWith(1, 'provider-paid-confirmed', undefined, true);
 });
 
 test('the Shiprocket webhook saves a paid order without any storefront confirmation request', async () => {

@@ -316,8 +316,8 @@ async function handlePaymentSuccess({
   req = null,
 }) {
   const { syncOrderToShipping } = require('./orderService.js');
-  const { sendFacebookEvent } = require('../integration/facebookPixel.js');
-  const { sendGAEvent } = require('../integration/googleAnalytics.js');
+
+  const { sendOrderPurchase } = require('./orderPurchaseService.js');
   const { Product } = require('../model/productModel.js');
   const { User } = require('../model/userModel.js');
   const { GuestUser } = require('../model/guestUserModel.js');
@@ -427,13 +427,7 @@ async function handlePaymentSuccess({
             name: i.Product?.name || '',
           })),
         };
-        await Promise.allSettled([
-              Promise.resolve().then(() => sendFacebookEvent('Purchase', eventPayload)),
-              Promise.resolve().then(() => sendGAEvent('purchase', eventPayload)),
-            ]).then((results) => {
-              const failed = results.find((result) => result.status === 'rejected');
-              if (failed) throw failed.reason;
-            });
+        await sendOrderPurchase(eventPayload);
       } catch (err) {
         logger.error('Analytics Purchase event error:', err.message);
       }

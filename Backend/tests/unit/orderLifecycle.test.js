@@ -1,6 +1,7 @@
 jest.mock('../../config/logging.js', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
 jest.mock('../../config/db.js', () => ({ sequelize: { transaction: jest.fn(), query: jest.fn() } }));
 jest.mock('../../model/orderModel.js', () => ({ Order: { findByPk: jest.fn() } }));
+jest.mock('../../model/shippingAddressModel.js', () => ({ ShippingAddress: { findByPk: jest.fn() } }));
 jest.mock('../../model/orderItemModel.js', () => ({ OrderItem: { findAll: jest.fn() } }));
 jest.mock('../../model/orderStatusHistoryModel.js', () => ({ OrderStatusHistory: { create: jest.fn() } }));
 jest.mock('../../model/productVariationModel.js', () => ({ ProductVariation: { increment: jest.fn() } }));
@@ -12,6 +13,7 @@ jest.mock('../../services/orderEvents.js', () => ({ emit: jest.fn() }));
 jest.mock('../../controller/orderShippingController.js', () => ({ resolveProviderForOrder: jest.fn() }));
 const { sequelize } = require('../../config/db.js');
 const { Order } = require('../../model/orderModel.js');
+const { ShippingAddress } = require('../../model/shippingAddressModel.js');
 const { OrderItem } = require('../../model/orderItemModel.js');
 const { OrderStatusHistory } = require('../../model/orderStatusHistoryModel.js');
 const { ProductVariation } = require('../../model/productVariationModel.js');
@@ -98,4 +100,37 @@ test.each(['pending','failed','refunded','partial_refund','refund_pending','canc
 test('unpaid COD confirmation is allowed', async () => {
   Object.assign(order,{payment_type:'cod',payment_status:'pending'});releaseCommit();await service.confirmOrder(1,5);await flush();
   expect(order.status).toBe('confirmed');expect(events.emit).toHaveBeenCalledTimes(1);
+});
+
+
+test('a WhatsApp COD reply confirms through the same locked transition and emits once after commit', async () => {
+  Object.assign(order, { status: 'awaiting_confirmation', payment_type: 'cod',
+    payment_status: 'pending', cod_address_confirmed: false, shipping_address_id: 7 });
+  ShippingAddress.findByPk.mockResolvedValue({ phone: '9876543210' });
+  const reply = { whatsapp: { phone: '+919876543210', kind: 'button' } };
+  const saving = service.confirmOrder(1, null, reply);
+  await waitForWork();
+  expect(Order.findByPk).toHaveBeenCalledWith(1, expect.objectContaining({ lock: true }));
+  expect(order).toMatchObject({ status: 'confirmed', cod_address_confirmed: true });
+  expect(events.emit).not.toHaveBeenCalled();
+
+  releaseCommit();
+  await saving;
+  await expect(service.confirmOrder(1, null, reply)).resolves.toBeNull();
+  await flush();
+  expect(OrderStatusHistory.create).toHaveBeenCalledTimes(1);
+  expect(events.emit).toHaveBeenCalledTimes(1);
+  expect(events.emit).toHaveBeenCalledWith('order.confirmed', expect.objectContaining({ status: 'confirmed', _customerConfirmed: true }));
+});
+
+test('a WhatsApp reply from a different shipping phone never confirms the order', async () => {
+  Object.assign(order, { status: 'awaiting_confirmation', payment_type: 'cod',
+    payment_status: 'pending', cod_address_confirmed: false, shipping_address_id: 7 });
+  ShippingAddress.findByPk.mockResolvedValue({ phone: '9876543210' });
+  releaseCommit();
+
+  await expect(service.confirmOrder(1, null, { whatsapp: { phone: '9123456789', kind: 'button' } })).resolves.toBeNull();
+  expect(order.update).not.toHaveBeenCalled();
+  expect(OrderStatusHistory.create).not.toHaveBeenCalled();
+  expect(scheduled).toHaveLength(0);
 });

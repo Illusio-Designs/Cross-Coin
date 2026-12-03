@@ -15,7 +15,7 @@ function verifyCapture(payment, { orderRef, total }) {
   }
 }
 
-async function confirmLinkedCapture(record, payment, { signature, source } = {}) {
+async function confirmLinkedCapture(record, payment, { signature, source, req, actor } = {}) {
   const { Order } = require('../model/orderModel.js');
   const { Payment } = require('../model/paymentModel.js');
   const { OrderStatusHistory } = require('../model/orderStatusHistoryModel.js');
@@ -43,10 +43,10 @@ async function confirmLinkedCapture(record, payment, { signature, source } = {})
       }, { transaction });
     }
     if (changed) {
-      const status = ['pending', 'awaiting_confirmation'].includes(order.status) ? 'confirmed' : order.status;
+      const status = ['pending', 'pending_payment', 'awaiting_confirmation'].includes(order.status) ? 'confirmed' : order.status;
       await order.update({ payment_status: 'paid', status }, { transaction });
       await OrderStatusHistory.create({
-        order_id: order.id, status, notes: `Razorpay payment confirmed (${source || 'verified capture'})`,
+        order_id: order.id, status, updated_by: actor?.id || null, notes: `Razorpay payment confirmed (${source || 'verified capture'})`,
       }, { transaction });
       const confirmation = require('./prepaidConfirmationService.js');
       await confirmation.enqueue(order, transaction);
@@ -55,15 +55,17 @@ async function confirmLinkedCapture(record, payment, { signature, source } = {})
         require('./orderEvents.js').emit('order.confirmed', order);
         return require('./orderService.js').syncOrderToShipping(order);
       });
+      afterCommit(`purchase ${order.order_number}`, () =>
+        require('./orderPurchaseService.js').sendLinkedOrderPurchase(order, req));
     }
     return { order, changed };
   });
 }
 
-async function completeNativeCapture(payment, { record, session, signature, source, req } = {}) {
+async function completeNativeCapture(payment, { record, session, signature, source, req, actor } = {}) {
   if (!session) {
     if (!record?.order_id) throw failure('The saved checkout details are not available yet.');
-    return confirmLinkedCapture(record, payment, { signature, source });
+    return confirmLinkedCapture(record, payment, { signature, source, req, actor });
   }
 
   if (record && (record.payment_gateway === 'CustomCheckout' ||

@@ -54,18 +54,6 @@ function getRtoRiskLevel(score) {
   return 'HIGH';
 }
 
-// ── Row lock helper ───────────────────────────────────────────────────────────
-
-async function getOrderForUpdate(orderId, transaction) {
-  const { Order } = require('../model/orderModel.js');
-  const [rows] = await require('../config/db.js').sequelize.query(
-    'SELECT * FROM orders WHERE id = ? FOR UPDATE',
-    { replacements: [orderId], transaction, type: require('sequelize').QueryTypes.SELECT }
-  );
-  if (!rows) throw new Error('Order not found');
-  return Order.build(rows, { isNewRecord: false, raw: true });
-}
-
 // ── Audit log ─────────────────────────────────────────────────────────────────
 
 async function auditLog(orderId, action, performedBy, role, metadata = {}, transaction = null) {
@@ -79,23 +67,33 @@ async function auditLog(orderId, action, performedBy, role, metadata = {}, trans
   });
 }
 
-// ── Confirm order (admin) ─────────────────────────────────────────────────────
+// ── Confirm order ─────────────────────────────────────────────────────────────
 
-async function confirmOrder(orderId, adminId) {
+async function matchesOrderShippingPhone(order, phone, transaction) {
+  const { ShippingAddress } = require('../model/shippingAddressModel.js');
+  const address = await ShippingAddress.findByPk(order.shipping_address_id, {
+    attributes: ['id', 'phone'], transaction, ...(transaction ? { lock: true } : {}),
+  });
+  const localNumber = (value) => String(value || '').replace(/\D/g, '').slice(-10);
+  const incoming = localNumber(phone);
+  return incoming.length === 10 && incoming === localNumber(address?.phone);
+}
+
+async function confirmOrder(orderId, adminId, { whatsapp } = {}) {
   const { Order } = require('../model/orderModel.js');
   const { OrderStatusHistory } = require('../model/orderStatusHistoryModel.js');
   const { sequelize } = require('../config/db.js');
 
   return committedTransaction(sequelize, async (t, afterCommit) => {
-    // Row lock — prevents race condition if admin clicks confirm twice
-    const [rows] = await sequelize.query(
-      'SELECT * FROM orders WHERE id = ? FOR UPDATE',
-      { replacements: [orderId], transaction: t }
-    );
-    if (!rows.length) throw new Error('Order not found');
-    const order = await Order.findByPk(orderId, { transaction: t });
-
+    const order = await Order.findByPk(orderId, { transaction: t, lock: true });
+    if (!order) {
+      if (whatsapp) return null;
+      throw Object.assign(new Error('Order not found'), { status: 404 });
+    }
     const shortage = hasInventoryHold(order);
+    if (whatsapp && (shortage || order.status !== 'awaiting_confirmation' ||
+        String(order.payment_type).toLowerCase() !== 'cod' || order.cod_address_confirmed !== false ||
+        !await matchesOrderShippingPhone(order, whatsapp.phone, t))) return null;
     if (!shortage) assertTransition(order.status, 'confirmed');
     assertPaymentCanConfirm(order);
     if (shortage) {
@@ -118,32 +116,24 @@ async function confirmOrder(orderId, adminId) {
       ]));
     }
 
-    await order.update({ status: 'confirmed', ...(shortage ? { shipping_sync_error: null } : {}) }, { transaction: t });
+    const addressConfirmation = whatsapp ? { cod_address_confirmed: true, cod_address_confirmed_at: new Date() } : {};
+    await order.update({
+      status: 'confirmed', ...addressConfirmation, ...(shortage ? { shipping_sync_error: null } : {}),
+    }, { transaction: t });
     await OrderStatusHistory.create({
       order_id: order.id,
       status: 'confirmed',
-      updated_by: adminId,
-      notes: 'Order confirmed by admin',
+      updated_by: whatsapp ? null : adminId,
+      notes: whatsapp
+        ? `Auto-confirmed: customer ${whatsapp.kind === 'button' ? 'tapped Confirm Address' : 'replied YES'} via WhatsApp`
+        : 'Order confirmed by admin',
     }, { transaction: t });
+    await auditLog(order.id, 'confirm', whatsapp ? order.user_id : adminId, whatsapp ? 'customer' : 'admin',
+      whatsapp ? { source: 'whatsapp' } : {}, t);
 
-    await auditLog(order.id, 'confirm', adminId, 'admin', {}, t);
-
-    // Emit events AFTER commit
-    afterCommit(`confirm ${order.order_number}`, async () => {
-      try { orderEmitter.emit('order.confirmed', order); } catch (e) { logger.warn('[orderService] order.confirmed emit failed:', e.message); }
-      // Courier booking is done from the Dashboard; just log the sync state.
-      const { OrderShipment } = require('../model/orderShipmentModel.js');
-
-      try {
-        const shipment = await OrderShipment.findOne({ where: { order_id: order.id } });
-        if (shipment) {
-          logger.info(`[orderService] Order ${order.order_number} already synced with ${shipment.provider}`);
-        } else {
-          logger.info(`[orderService] Order ${order.order_number} confirmed — awaiting courier booking.`);
-        }
-      } catch (e) {
-        logger.warn('[orderService] Auto-sync logic failed:', e.message);
-      }
+    afterCommit(`confirm ${order.order_number}`, () => {
+      if (whatsapp) order._customerConfirmed = true;
+      orderEmitter.emit('order.confirmed', order);
     });
 
     return order;
@@ -293,6 +283,7 @@ function cancelAtCourier(order, reason) {
 
 module.exports = {
   confirmOrder,
+  matchesOrderShippingPhone,
   cancelOrder,
   cancelAtCourier,
   syncOrderToShipping,

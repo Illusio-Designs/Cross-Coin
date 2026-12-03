@@ -170,17 +170,26 @@ test('nested courier selection sends one packed notice after the outer commit',a
   release();expect(await result).toMatchObject({success:true});await flushEffects();expect(whatsapp.sendOrderPacked).toHaveBeenCalledTimes(1);
  }finally{create.mockRestore();select.mockRestore();}
 });
-test.each([false,true])('bulk refresh commit failure=%s gates the background work',async(fail)=>{
- const order=orderAt('out for delivery'),tx=ownedTransaction(),provider=providerAt('delivered');Order.findAll.mockResolvedValue([order]);
- provider.testConnection=jest.fn(async()=>({success:true}));factory.getShippingProvider.mockResolvedValue(provider);factory.getProviderName.mockResolvedValue('fixture');
- if(fail)tx.commit.mockImplementationOnce(async()=>{tx.finished='commit';throw Error('bulk commit failed');});
- const validate=jest.spyOn(shipping,'validateOrderForShipping').mockReturnValue([]),r=response();
- try{
-  await shipping.bulkRefreshShippingStatus({query:{limit:'1'}},r);await flushEffects();
-  expect(r.json).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({updated:fail?0:1,errors:fail?1:0})}));
-  expect(whatsapp.sendDeliveredWithInvoice).toHaveBeenCalledTimes(fail?0:1);
- }finally{validate.mockRestore();}
+test.each([false, true])('scheduled refresh commit failure=%s gates the background work', async (failedCommit) => {
+  const order = orderAt('out for delivery');
+  const transaction = ownedTransaction();
+  const provider = providerAt('delivered');
+  provider.getShippingLabel = jest.fn();
+  Order.findAll.mockResolvedValue([order]);
+  factory.getShippingProvider.mockResolvedValue(provider);
+  factory.getProviderName.mockResolvedValue('fixture');
+  if (failedCommit) transaction.commit.mockImplementationOnce(async () => {
+    transaction.finished = 'commit';
+    throw Error('scheduled refresh commit failed');
+  });
+
+  const result = await shipping.refreshStaleShipments({ staleBefore: new Date(), limit: 1 });
+  await flushEffects();
+  expect(result).toMatchObject({ updated: failedCommit ? 0 : 1, errors: failedCommit ? 1 : 0 });
+  expect(provider.getShippingLabel).not.toHaveBeenCalled();
+  expect(whatsapp.sendDeliveredWithInvoice).toHaveBeenCalledTimes(failedCommit ? 0 : 1);
 });
+
 test('a rejected webhook warehouse-receipt commit never starts a refund or message',async()=>{
  const order=orderAt('rto');Order.findOne.mockResolvedValue(order);const tx=ownedTransaction();factory.getProviderByName.mockReturnValue(providerAt('rto delivered'));
  tx.commit.mockImplementationOnce(async()=>{tx.finished='commit';throw Error('webhook commit failed');});const r=response();
@@ -240,9 +249,7 @@ test('manual refresh repairs a pending COD ledger after an older webhook recorde
 test('scheduled refresh filters by last update without a separate default-brand probe', async () => {
   const cutoff = new Date('2026-12-02T10:30:00Z');
   Order.findAll.mockResolvedValue([]);
-  const res = response();
-
-  await shipping.bulkRefreshShippingStatus({ shippingRefreshStaleBefore: cutoff, query: { limit: '100' } }, res);
+  const result = await shipping.refreshStaleShipments({ staleBefore: cutoff });
 
   expect(factory.getShippingProvider).not.toHaveBeenCalled();
   expect(Order.findAll).toHaveBeenCalledWith(expect.objectContaining({
@@ -254,7 +261,7 @@ test('scheduled refresh filters by last update without a separate default-brand 
     }),
     order: [['shipping_last_synced_at', 'ASC'], ['createdAt', 'ASC']],
   }));
-  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ total: 0 }) }));
+  expect(result).toMatchObject({ total: 0 });
 });
 
 test.each(['webhook', 'poll'])('%s closes uncollected COD when the shipment enters RTO', async (source) => {
@@ -299,4 +306,21 @@ test('fetching a label updates the shipment without erasing its AWB or courier',
   await expect(updateOrderStatusFromShipping(order, {}, provider, 'ithink')).resolves.toMatchObject({ success: true });
   expect(shipment.update).toHaveBeenCalledWith({ label_url: 'https://example.test/awb-label.pdf' }, expect.anything());
   expect(shipment).toMatchObject({ waybill: order.shipping_waybill, courier_name: 'Delhivery' });
+});
+
+test('scheduled tracking waits for iThink before acquiring a database transaction', async () => {
+  const order = orderAt('in transit');
+  const transaction = ownedTransaction();
+  const provider = providerAt('in transit');
+  let reply;
+  provider.getTrackingHistory.mockImplementationOnce(() => new Promise((resolve) => { reply = resolve; }));
+  const result = updateOrderStatusFromShipping(order, null, provider, 'fixture', { refreshLabel: false });
+  await settleWork();
+  expect(provider.getTrackingHistory).toHaveBeenCalledWith('AWB-1');
+  expect(sequelize.transaction).not.toHaveBeenCalled();
+  reply({ summary: { status: 'in transit' } });
+
+  await expect(result).resolves.toMatchObject({ success: true, statusChanged: false });
+  expect(sequelize.transaction).toHaveBeenCalledTimes(1);
+  expect(transaction.commit).toHaveBeenCalledTimes(1);
 });

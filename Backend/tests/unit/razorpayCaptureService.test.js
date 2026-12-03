@@ -6,6 +6,7 @@ jest.mock('../../services/prepaidConfirmationService.js', () => ({ enqueue: jest
 jest.mock('../../model/orderModel.js', () => ({ Order: { findByPk: jest.fn() } }));
 jest.mock('../../model/paymentModel.js', () => ({ Payment: { findByPk: jest.fn() } }));
 jest.mock('../../model/orderStatusHistoryModel.js', () => ({ OrderStatusHistory: { create: jest.fn() } }));
+jest.mock('../../services/orderPurchaseService.js', () => ({ sendLinkedOrderPurchase: jest.fn() }));
 jest.mock('../../services/orderCreationService.js', () => ({ handlePaymentSuccess: jest.fn() }));
 
 const { completeNativeCapture } = require('../../services/razorpayCaptureService.js');
@@ -30,9 +31,9 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
-test('browser and webhook share the locked payment transition and enqueue one confirmation', async () => {
-  await completeNativeCapture(captured, { record: row, source: 'verify' });
+test('webhook-first capture enqueues one confirmation and one Purchase when the browser retries', async () => {
   await completeNativeCapture(captured, { record: row, source: 'webhook' });
+  await completeNativeCapture(captured, { record: row, source: 'verify' });
 
   expect(order).toMatchObject({ payment_status: 'paid', status: 'confirmed' });
   expect(row).toMatchObject({ status: 'successful', transaction_id: captured.id });
@@ -40,7 +41,10 @@ test('browser and webhook share the locked payment transition and enqueue one co
   expect(Payment.findByPk).toHaveBeenCalledWith(4, { transaction: {}, lock: true });
   expect(OrderStatusHistory.create).toHaveBeenCalledTimes(1);
   expect(enqueue).toHaveBeenCalledTimes(1);
-  expect(setImmediate).toHaveBeenCalledTimes(1);
+  expect(setImmediate).toHaveBeenCalledTimes(2);
+  const purchase = setImmediate.mock.calls[1][0];
+  await purchase();
+  expect(require('../../services/orderPurchaseService.js').sendLinkedOrderPurchase).toHaveBeenCalledWith(order, undefined);
 });
 
 test('a capture repairs the legacy ledger when the order already says paid', async () => {

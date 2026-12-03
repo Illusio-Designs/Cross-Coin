@@ -272,9 +272,8 @@ async function verifyAndIngest(brandId, claimedId, expectedPayment, options) {
     throw Object.assign(new Error('Shiprocket returned a different order reference.'), { status: 409 });
   }
   let refs;
-  let rememberCheckout;
   if (providerId === claimedId) {
-    ({ rememberCheckout } = require('../services/prepaidRecoveryStore.js'));
+    const { rememberCheckout } = require('../services/prepaidRecoveryStore.js');
     const isCod = svc.isCodOrder(providerOrder, providerOrder.payments?.[0]);
     if (!isCod) refs = require('../services/prepaidOrderRecovery.js').referencesOf(providerOrder);
     try { await rememberCheckout(brandId, claimedId, refs); } catch (error) {
@@ -295,11 +294,6 @@ async function verifyAndIngest(brandId, claimedId, expectedPayment, options) {
     const resumed = await resumeCaptureForCheckout(brandId, claimedId, providerOrder, refs);
     if (resumed?.order && Number(resumed.order.brand_id) === Number(brandId)) {
       result = { created: resumed.state === 'recovered', order_number: resumed.order.order_number };
-    }
-  }
-  if (result?.order_number && rememberCheckout) {
-    try { await rememberCheckout(brandId, claimedId, refs, true); } catch (error) {
-      logger.warn(`[custom-checkout] Could not close recovery for ${claimedId}: ${error.message}`);
     }
   }
   if (importError && !result?.order_number) throw importError;
@@ -370,6 +364,10 @@ function confirmCheckout(brandId, checkoutId) {
     if (result?.order_number) {
       if (recentConfirmations.size >= 512) recentConfirmations.delete(recentConfirmations.keys().next().value);
       recentConfirmations.set(key, { result: { order_number: result.order_number, brand_id: result.brand_id }, expires: Date.now() + CONFIRMATION_CACHE_MS });
+      // The committed order can be confirmed while the inbox marker is updated.
+      Promise.resolve()
+        .then(() => require('../services/prepaidRecoveryStore.js').rememberCheckout(brandId, checkoutId, undefined, true))
+        .catch((error) => logger.warn(`[custom-checkout] Could not close recovery for ${checkoutId}: ${error.message}`));
     }
     return result;
   }).finally(() => confirmationInFlight.delete(key));
@@ -377,6 +375,7 @@ function confirmCheckout(brandId, checkoutId) {
   return task;
 }
 
+exports.confirmCheckout = confirmCheckout;
 exports.verifyAndIngest = verifyAndIngest;
 exports.fetchProviderOrder = fetchProviderOrder;
 exports.ingestVerifiedOrder = ingestVerifiedOrder;
@@ -642,8 +641,8 @@ exports.confirmReturn = async (req, res) => {
       };
       setImmediate(async () => {
         try {
-          const { sendFacebookEvent } = require('../integration/facebookPixel.js');
-          await sendFacebookEvent('Purchase', payload);
+          const { sendOrderPurchase } = require('../services/orderPurchaseService.js');
+          await sendOrderPurchase(payload, { metaOnly: true });
         } catch (e) { logger.warn('[custom-checkout] confirm Purchase failed: ' + e.message); }
       });
     }

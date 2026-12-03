@@ -263,47 +263,60 @@ async function reconcileOrderPayment(orderId, { dryRun = false, actor = null, re
   // admin and the nightly run) can't both apply it.
   let outcome;
   try {
-    outcome = await sequelize.transaction(async (t) => {
-      const locked = await Order.findByPk(order.id, { transaction: t, lock: t.LOCK.UPDATE });
-      const pay = await Payment.findByPk(payment.id, { transaction: t, lock: t.LOCK.UPDATE });
-      const res = { orderAction: null, short: null, before: { payment: pay.status, order: locked.status, orderPayment: locked.payment_status } };
-
-      if (pay.status !== desiredLocal && !(desiredLocal === 'successful' && pay.status === 'completed')) {
-        await pay.update({ status: desiredLocal, transaction_id: pay.transaction_id || truth.id }, { transaction: t });
+    if (orderAwaiting && payment.razorpay_order_id) {
+      const { completeNativeCapture } = require('./razorpayCaptureService.js');
+      const result = await completeNativeCapture(truth, { record: payment, source: 'reconciliation', actor });
+      if (!result.changed && !paymentDiffers) {
+        return { success: true, skipped: true, reason: 'already in sync', remote };
       }
+      outcome = {
+        orderAction: result.changed ? 'confirmed' : null,
+        before: { order: order.status },
+        effectsScheduled: true,
+      };
+    } else {
+      outcome = await sequelize.transaction(async (t) => {
+        const locked = await Order.findByPk(order.id, { transaction: t, lock: t.LOCK.UPDATE });
+        const pay = await Payment.findByPk(payment.id, { transaction: t, lock: t.LOCK.UPDATE });
+        const res = { orderAction: null, short: null, before: { payment: pay.status, order: locked.status, orderPayment: locked.payment_status } };
 
-      if (paid) {
-        const { OrderStatusHistory } = require('../model/orderStatusHistoryModel.js');
-        if (AWAITING_PAYMENT.includes(locked.status) && locked.payment_status !== 'paid') {
-          await locked.update({ status: 'confirmed', payment_status: 'paid' }, { transaction: t });
-          await OrderStatusHistory.create({
-            order_id: locked.id, status: 'confirmed', updated_by: actor?.id || null,
-            notes: actor ? 'Confirmed by staff: payment found captured at Razorpay' : 'Auto-confirmed: payment found captured at Razorpay (reconciliation)',
-          }, { transaction: t });
-          res.orderAction = 'confirmed';
-        } else if (CANCELLED.includes(locked.status)) {
-          if (reopenCancelled) {
-            const r = await reopenCancelledOrder(locked, t);
-            if (r.ok) {
-              await locked.update({ status: 'confirmed', payment_status: 'paid' }, { transaction: t });
-              await OrderStatusHistory.create({
-                order_id: locked.id, status: 'confirmed', updated_by: actor?.id || null,
-                notes: 'Re-opened by staff: the customer had paid at Razorpay after the order was auto-cancelled',
-              }, { transaction: t });
-              res.orderAction = 'reopened';
-            } else {
-              res.short = r.short;
+        if (pay.status !== desiredLocal && !(desiredLocal === 'successful' && pay.status === 'completed')) {
+          await pay.update({ status: desiredLocal, transaction_id: pay.transaction_id || truth.id }, { transaction: t });
+        }
+
+        if (paid) {
+          const { OrderStatusHistory } = require('../model/orderStatusHistoryModel.js');
+          if (AWAITING_PAYMENT.includes(locked.status) && locked.payment_status !== 'paid') {
+            await locked.update({ status: 'confirmed', payment_status: 'paid' }, { transaction: t });
+            await OrderStatusHistory.create({
+              order_id: locked.id, status: 'confirmed', updated_by: actor?.id || null,
+              notes: actor ? 'Confirmed by staff: payment found captured at Razorpay' : 'Auto-confirmed: payment found captured at Razorpay (reconciliation)',
+            }, { transaction: t });
+            res.orderAction = 'confirmed';
+          } else if (CANCELLED.includes(locked.status)) {
+            if (reopenCancelled) {
+              const r = await reopenCancelledOrder(locked, t);
+              if (r.ok) {
+                await locked.update({ status: 'confirmed', payment_status: 'paid' }, { transaction: t });
+                await OrderStatusHistory.create({
+                  order_id: locked.id, status: 'confirmed', updated_by: actor?.id || null,
+                  notes: 'Re-opened by staff: the customer had paid at Razorpay after the order was auto-cancelled',
+                }, { transaction: t });
+                res.orderAction = 'reopened';
+              } else {
+                res.short = r.short;
+              }
+            }
+            if (res.orderAction !== 'reopened' && locked.payment_status !== 'paid') {
+              // Money is captured — say so, so the order shows up as "refund due".
+              await locked.update({ payment_status: 'paid' }, { transaction: t });
+              res.orderAction = 'marked_paid';
             }
           }
-          if (res.orderAction !== 'reopened' && locked.payment_status !== 'paid') {
-            // Money is captured — say so, so the order shows up as "refund due".
-            await locked.update({ payment_status: 'paid' }, { transaction: t });
-            res.orderAction = 'marked_paid';
-          }
         }
-      }
-      return res;
-    });
+        return res;
+      });
+    }
   } catch (err) {
     logger.error(`[reconcile] order ${order.order_number} write failed: ${err.message}`);
     return { success: false, error: err.message };
@@ -323,7 +336,7 @@ async function reconcileOrderPayment(orderId, { dryRun = false, actor = null, re
     });
   } catch (e) { /* audit is advisory */ }
 
-  if (outcome.orderAction === 'confirmed' || outcome.orderAction === 'reopened') {
+  if (!outcome.effectsScheduled && ['confirmed', 'reopened'].includes(outcome.orderAction)) {
     const fresh = await Order.findByPk(order.id);
     setImmediate(() => {
       try { require('./orderEvents.js').emit('order.confirmed', fresh); } catch (e) { logger.warn(`[reconcile] order.confirmed emit failed: ${e.message}`); }
