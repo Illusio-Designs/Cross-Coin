@@ -35,7 +35,9 @@ const Modal = ({
 
       // Focus management and focus trap
       const timer = setTimeout(() => {
-        if (modalRef.current) {
+        const active = document.activeElement;
+        // A user can reach a field or its portaled menu during the opening transition.
+        if (modalRef.current && (active === previousActiveElement.current || active === document.body)) {
           // Find first focusable element
           const focusableElements = modalRef.current.querySelectorAll(
             'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'

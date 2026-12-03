@@ -1516,7 +1516,7 @@ const Orders = ({ initialTab } = {}) => {
                         ]} action={<Button size="sm" variant="secondary" onClick={() => openDesk('ndr')}>Review failed deliveries</Button>} />
                     )}
 
-                    {statusFilter !== 'problems' && <div className="ord-toolbar" role="group" aria-label="Order list filters">
+                    {statusFilter !== 'problems' && <div className="ord-toolbar" data-boardui-component="" role="group" aria-label="Order list filters">
                         <div className="sl-search-wrap">
                             <span className="sl-search-icon" aria-hidden="true"><HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={2} /></span>
                             <input type="search" className="sl-search-input" placeholder="Order, customer, AWB, payment ID" aria-label="Search orders"
@@ -1526,33 +1526,31 @@ const Orders = ({ initialTab } = {}) => {
                             <DateRangePicker label="" startDate={statsStartDate} endDate={statsEndDate}
                                 onStartChange={setStatsStartDate} onEndChange={setStatsEndDate}
                                 onClear={() => { setStatsStartDate(''); setStatsEndDate(''); }} inline />
-                            <button type="button" className="order-sync-main-btn order-sync-main-btn--ghost"
+                            <Button variant="secondary"
                                 onClick={() => setLiveUpdates((v) => !v)}
                                 aria-pressed={liveUpdates} aria-label="Live updates"
                                 title={liveUpdates ? 'Live updates on — the table auto-refreshes' : 'Live updates paused — the table won’t move under you'}>
                                 <span style={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: liveUpdates ? 'var(--ds-color-success)' : 'var(--ds-color-text-faint)' }} />
                                 {liveUpdates ? 'Live' : 'Paused'}
-                            </button>
-                            <button type="button" className="order-sync-main-btn order-sync-main-btn--ghost" onClick={() => setFilterOpen(true)}>
-                                <HugeiconsIcon icon={FilterIcon} size={16} strokeWidth={2} />
-                                Filter
-                            </button>
+                            </Button>
+                            <Button variant="secondary" onClick={() => setFilterOpen(true)}
+                                icon={<HugeiconsIcon icon={FilterIcon} size={16} strokeWidth={2} />}>Filter</Button>
                         </div>
                         {selectedOrders.size > 0 && (
                             <div className="ord-selection" role="group" aria-label="Selected order actions">
                                 <span style={{ fontSize: '.8rem', fontWeight: 600, color: 'var(--ds-color-text-muted)' }}>{selectedOrders.size} selected</span>
-                                <button type="button" className="order-sync-main-btn" onClick={handleBulkDownload}
-                                    disabled={isDownloadingBulk || !selectedWithLabel.length}
+                                <Button variant="secondary" onClick={handleBulkDownload}
+                                    loading={isDownloadingBulk} loadingText="Downloading…" disabled={!selectedWithLabel.length}
+                                    icon={<HugeiconsIcon icon={Download04Icon} size={16} strokeWidth={2} />}
                                     title={selectedWithLabel.length ? 'One PDF with every selected label' : 'None of the selected orders has a label yet'}>
-                                    <HugeiconsIcon icon={Download04Icon} size={16} strokeWidth={2} />
-                                    {isDownloadingBulk ? 'Downloading…' : `Labels (${selectedWithLabel.length})`}
-                                </button>
+                                    {`Labels (${selectedWithLabel.length})`}
+                                </Button>
                                 {selectedToConfirm.length > 0 && (
-                                    <button type="button" className="order-sync-main-btn order-sync-main-btn--primary" onClick={handleBulkConfirm} disabled={bulkConfirming}>
-                                        {bulkConfirming ? 'Confirming…' : `Confirm ${selectedToConfirm.length}`}
-                                    </button>
+                                    <Button onClick={handleBulkConfirm} loading={bulkConfirming} loadingText="Confirming…">
+                                        { `Confirm ${selectedToConfirm.length}` }
+                                    </Button>
                                 )}
-                                <button type="button" className="order-sync-main-btn order-sync-main-btn--ghost" onClick={() => setSelectedOrders(new Set())}>Clear</button>
+                                <Button variant="quiet" onClick={() => setSelectedOrders(new Set())}>Clear</Button>
                             </div>
                         )}
                     </div>}

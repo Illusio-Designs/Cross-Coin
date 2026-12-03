@@ -2,7 +2,7 @@
 
 import { useTemplateCopy } from "@/components/foundations/template-copy/template-copy";
 
-import { useState, type ComponentType } from "react";
+import { useState, type ComponentType, type ReactNode } from "react";
 import {
   RiArrowDownCircleFill,
   RiArrowUpCircleFill,
@@ -48,9 +48,9 @@ export type StatTone = "blue" | "orange" | "purple" | "pink" | "sky" | "emerald"
 export type Stat = {
   icon: IconComponent;
   label: string;
-  value: string;
-  delta: string;
-  deltaColor: "lime" | "rose" | "neutral";
+  value: ReactNode;
+  delta?: string;
+  deltaColor?: "lime" | "rose" | "neutral";
   /** Footer variant: icon tile tint (defaults to blue). */
   tone?: StatTone;
   /** Footer variant: comparison caption in the band ("From last month"). */
@@ -116,7 +116,7 @@ const TILE_TONES: Record<StatTone, string> = {
 };
 
 const DELTA_STYLES: Record<
-  Stat["deltaColor"],
+  NonNullable<Stat["deltaColor"]>,
   { icon: IconComponent; className: string; pill: string }
 > = {
   lime: {
@@ -138,9 +138,10 @@ const DELTA_STYLES: Record<
 
 /** Tinted pill with a direction glyph — the footer band's delta readout, in
  *  the same lime and rose the chart cards use for their trend chips. */
-function DeltaPill({ delta, deltaColor }: Pick<Stat, "delta" | "deltaColor">) {
+function DeltaPill({ delta, deltaColor = "neutral" }: Pick<Stat, "delta" | "deltaColor">) {
   const localize = useTemplateCopy();
-  const { icon: Icon, className, pill } = DELTA_STYLES[deltaColor];
+  const { icon, className, pill } = DELTA_STYLES[deltaColor];
+  const Icon = delta?.startsWith("-") ? RiArrowDownCircleFill : delta?.startsWith("+") ? RiArrowUpCircleFill : icon;
   return localize((
     <span
       className={cx(
@@ -190,9 +191,9 @@ function PlainStatCard({ stat }: { stat: Stat }) {
         <p className="w-full text-body-medium text-text-secondary">{stat.label}</p>
         <div className="flex w-full flex-wrap items-center gap-2">
           <p className="text-title-1-medium whitespace-nowrap text-text-primary">{stat.value}</p>
-          <Chip variant="bold" color={stat.deltaColor}>
+          {stat.delta && <Chip variant="bold" color={stat.deltaColor}>
             {stat.delta}
-          </Chip>
+          </Chip>}
         </div>
       </div>
     </section>
@@ -219,17 +220,17 @@ function FooterStatCard({ stat }: { stat: Stat }) {
       {/* Label sits directly over the number, as on the plain cards */}
       <div className="flex flex-col gap-0.5 px-2 pt-2.5 pb-3.5">
         <p className="truncate text-body-medium text-text-secondary">{stat.label}</p>
-        <p className="text-display-4-medium whitespace-nowrap text-text-primary tabular-nums">
+        <div className="boardui-stat-value text-display-4-medium text-text-primary tabular-nums">
           {stat.value}
-        </p>
+        </div>
       </div>
 
       {/* Footer band: comparison caption + delta pill on an inner tile */}
       <div className="mt-auto flex w-full items-center justify-between gap-2 rounded-2lg bg-background-inner-default py-1.5 pe-1.5 ps-2.5 shadow-card">
-        <p className="truncate text-body-regular text-text-secondary">
+        <p className="text-body-regular text-text-secondary">
           {stat.caption ?? "From last month"}
         </p>
-        <DeltaPill delta={stat.delta} deltaColor={stat.deltaColor} />
+        {stat.delta && <DeltaPill delta={stat.delta} deltaColor={stat.deltaColor} />}
       </div>
     </section>
   ));
@@ -258,6 +259,7 @@ export function StatCards({
     stats ?? (variant === "footer" ? DEFAULT_FOOTER_STATS : DEFAULT_STATS);
   return localize((
     <div
+      data-boardui-component=""
       className={cx(
         "grid w-full gap-4",
         // The footer cards carry a display-size value, so they go one per

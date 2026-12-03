@@ -200,7 +200,7 @@ export default function Dashboard() {
 
   return (
     <ProtectedRoute>
-      <div className="dl">
+      <div className="dl boardui-workspace">
         <Sidebar
           collapsed={isCollapsed}
           isMobile={isMobile}
@@ -221,13 +221,15 @@ export default function Dashboard() {
         />
         <div className="dl-main">
           <main className="dl-content" aria-label="Page content">
-            {loading ? (
-              <LoadingAccess />
-            ) : currentView !== 'main' && !canAccessView(currentView) ? (
-              <NoAccess />
-            ) : (
-              <Fragment key={visit}>{renderContent()}</Fragment>
-            )}
+            <div className="boardui-workspace-page">
+              {loading ? (
+                <LoadingAccess />
+              ) : currentView !== 'main' && !canAccessView(currentView) ? (
+                <NoAccess />
+              ) : (
+                <Fragment key={visit}>{renderContent()}</Fragment>
+              )}
+            </div>
           </main>
         </div>
       </div>

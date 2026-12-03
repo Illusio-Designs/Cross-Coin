@@ -1,4 +1,7 @@
 import React, { useState, useRef, useEffect, useId } from 'react';
+import BoardChoice from './BoardChoice';
+import { Button as BoardButton } from '../base/buttons/button';
+import { MENU_ITEM, MENU_ITEM_ACTIVE, MENU_POPOVER_SURFACE } from '../base/dropdown/menu-styles';
 
 const ChevronDown = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -16,7 +19,22 @@ const SearchIcon = () => (
   </svg>
 );
 
-const Select = ({
+function Select(props) {
+  const generatedId = useId();
+  if (props.multiple || props.searchable || props.clearable) return <SearchableSelect {...props} />;
+  const id = props.id || generatedId;
+  const described = props.error || props.helperText ? `${id}-hint` : undefined;
+  return (
+    <div className="sel-container">
+      <BoardChoice {...props} id={id} triggerRef={props.ref} descriptionId={described}
+        triggerClassName={['boardui-choice-trigger', props.size === 'lg' && 'boardui-choice-large', props.className].filter(Boolean).join(' ')}
+        className={undefined} />
+      {described && <div id={described} className={props.error ? 'sel-error-text' : 'sel-helper-text'}>{props.error || props.helperText}</div>}
+    </div>
+  );
+}
+
+const SearchableSelect = ({
   options = [], value, onChange, placeholder = 'Select an option',
   multiple = false, searchable = false, disabled = false, error = false,
   size = 'md', className = '', label, required = false, helperText, clearable = false,
@@ -94,7 +112,7 @@ const Select = ({
   ].filter(Boolean).join(' ');
 
   return (
-    <div className={['sel-container', disabled && 'sel-container-disabled'].filter(Boolean).join(' ')} ref={selectRef}
+    <div data-boardui-component="" className={['sel-container', disabled && 'sel-container-disabled'].filter(Boolean).join(' ')} ref={selectRef}
       onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close(); }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || !isOpen) return;
@@ -163,7 +181,7 @@ const Select = ({
 
         {/* ── Dropdown ── */}
         {isOpen && !disabled && (
-          <div className="sel-dropdown" id={`${triggerId}-options`}>
+          <div className={`sel-dropdown boardui-search-select-menu ${MENU_POPOVER_SURFACE}`} id={`${triggerId}-options`}>
             {searchable && (
               <div className="sel-search-wrap">
                 <span className="sel-search-icon"><SearchIcon /></span>
@@ -189,7 +207,7 @@ const Select = ({
                 return (
                   <button type="button"
                     key={opt.value}
-                    className={['sel-option', isSel && 'sel-option-selected', opt.disabled && 'sel-option-disabled'].filter(Boolean).join(' ')}
+                    className={[MENU_ITEM, 'sel-option', isSel && MENU_ITEM_ACTIVE, isSel && 'sel-option-selected', opt.disabled && 'sel-option-disabled'].filter(Boolean).join(' ')}
                     disabled={opt.disabled}
                     aria-pressed={isSel}
                     onClick={() => handleOptionSelect(opt.value)}
@@ -217,7 +235,7 @@ const Select = ({
             {multiple && (
               <div className="sel-footer">
                 <span className="sel-count">{selectedValues.length} selected</span>
-                <button type="button" className="sel-done-btn" onClick={closeAndFocus}>Done</button>
+                <BoardButton size="small" onClick={closeAndFocus}>Done</BoardButton>
               </div>
             )}
           </div>

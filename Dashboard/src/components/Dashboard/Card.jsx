@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useQuery } from '@tanstack/react-query';
 import { Skeleton, SkeletonList, SkeletonTableRows } from '../ui/Skeleton';
 import { ErrorState, FilterChips } from '../ui';
@@ -7,12 +8,20 @@ import { PageHeader } from './primitives';
 import { dashboardService, brandService } from '../../services';
 import Dropdown from '../ui/Dropdown';
 import ProviderWalletBalances from './ProviderWalletBalances';
+import TodayMetrics from './TodayMetrics';
+import { Button as BoardButton } from '../base/buttons/button';
+import { Chip } from '../base/badges/chip';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
   Package01Icon, ArrowRight01Icon, WhatsappIcon, Building01Icon,
   SlidersHorizontalIcon, News01Icon, Search01Icon, File01Icon, DashboardSquare01Icon,
   Alert02Icon, ArrowTurnBackwardIcon, Notification01Icon, Tick02Icon,
 } from '@hugeicons/core-free-icons';
+
+const DailyTrendCard = dynamic(() => import('../application/dashboard/daily-trend-card'), {
+  loading: () => <Skeleton w="100%" h={230} />,
+});
+const PRIORITY_COLOR = { urgent: 'rose', today: 'blue', later: 'neutral' };
 
 /* Navigate the dashboard shell to another view (same pattern as the
    notification bell): push the path and fire popstate so index.jsx swaps
@@ -103,27 +112,6 @@ const rupee = (n) => '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN');
 const plural = (n, w) => `${Number(n || 0).toLocaleString('en-IN')} ${w}${Number(n) === 1 ? '' : 's'}`;
 const PRIORITY_LABEL = { urgent: 'Urgent', today: 'Today', later: 'When free' };
 
-function PaymentMixCard({ mix }) {
-  const total = mix ? mix.cod + mix.prepaid : 0;
-  const codTenths = total ? Math.round(1000 * mix.cod / total) : 0;
-  return (
-    <div className="hm-kpi">
-      <span className="kl">COD vs prepaid · today</span>
-      {!mix ? <span className="kf">Payment split unavailable.</span> : total === 0 ? (
-        <span className="kf">No orders placed today.</span>
-      ) : (
-        <>
-          <dl className="hm-payment-mix">
-            <div><dt>COD</dt><dd><strong>{codTenths / 10}%</strong><span>{plural(mix.cod, 'order')}</span></dd></div>
-            <div><dt>Prepaid</dt><dd><strong>{(1000 - codTenths) / 10}%</strong><span>{plural(mix.prepaid, 'order')}</span></dd></div>
-          </dl>
-          <div className="hm-payment-mix-bar" aria-hidden="true"><span style={{ width: `${codTenths / 10}%` }} /></div>
-        </>
-      )}
-    </div>
-  );
-}
-
 // Card copy for each queue the backend returns.
 function queueCard(q) {
   switch (q.key) {
@@ -203,18 +191,10 @@ function TodayHome() {
   const p = data?.pipeline || {};
   const k = data?.kpis || {};
   const week = data?.week || [];
-  const weekMax = Math.max(1, ...week.map((w) => w.value));
-  const weekTotal = week.reduce((n, w) => n + w.value, 0);
   const deliveries = data?.deliveredWeek;
-  const deliveryTotal = (deliveries || []).reduce((total, day) => total + day.orders, 0);
-  const deliveryMax = Math.max(1, ...(deliveries || []).map((day) => day.orders));
-  const todayYmd = week.at(-1)?.day || deliveries?.at(-1)?.day;
-  const dayName = (ymd) => (ymd === todayYmd ? 'Today' : new Date(ymd + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' }));
-  const Delta = ({ v, suffix = '%' }) => (v == null ? null : <b className={v >= 0 ? 'up' : 'down'}>{v >= 0 ? '▲' : '▼'} {Math.abs(v)}{suffix}</b>);
-  const rtoDelta = k.rto30 != null && k.rto30Prev ? Math.round((k.rto30 - k.rto30Prev) * 10) / 10 : null;
 
   return (
-    <div className="obz-home">
+    <div className="obz-home" data-boardui-component="">
       <div className="hm-head">
         <div>
           <h1>{getGreeting()}{user?.username ? `, ${user.username}` : ''}</h1>
@@ -239,24 +219,9 @@ function TodayHome() {
       {error && <ErrorState message={data ? "Couldn’t refresh today’s dashboard." : "Couldn’t load today’s dashboard."} onRetry={() => refetch()} retrying={isFetching} />}
       {(data || !error) && <>
 
-      {first ? (
-        <section className="hm-kpis" aria-label="Numbers" role="status" aria-busy="true">
-          <span className="ds-sr-only">Loading figures…</span>
-          {['Orders today', 'Booked today', 'Net sales · this month', 'RTO rate · 30 days', 'COD vs prepaid · today'].map((l) => (
-            <div className="hm-kpi" key={l}><span className="kl">{l}</span><Skeleton w="55%" h={26} /><Skeleton w="80%" h={11} /></div>
-          ))}
-        </section>
-      ) : (
-      <section className="hm-kpis" aria-label="Numbers">
-        <div className="hm-kpi"><span className="kl">Orders today</span><span className="kv">{(k.ordersToday || 0).toLocaleString('en-IN')}</span><span className="kf"><Delta v={k.ordersDelta} /> vs same time yesterday</span></div>
-        <div className="hm-kpi"><span className="kl">Booked today</span><span className="kv">{rupee(k.bookedToday)}</span><span className="kf"><Delta v={k.bookedDelta} /> avg order {rupee(k.aovToday)}</span></div>
-        <div className="hm-kpi"><span className="kl">Net sales · this month</span><span className="kv">{rupee(k.netSalesMonth)}</span><span className="kf">delivered minus {rupee(k.refundsMonth)} refunds</span></div>
-        <div className="hm-kpi"><span className="kl">RTO rate · 30 days</span><span className="kv">{k.rto30 ?? 0}%</span><span className="kf">{rtoDelta != null && <b className={rtoDelta <= 0 ? 'up' : 'down'}>{rtoDelta <= 0 ? '▼' : '▲'} {Math.abs(rtoDelta)} pts </b>}COD {k.codRto30 ?? 0}% · prepaid {k.prepaidRto30 ?? 0}%</span></div>
-        <PaymentMixCard mix={k.paymentMixToday} />
-      </section>
-      )}
+      <TodayMetrics metrics={k} loading={first} />
 
-      <section className="panel" aria-label="Today's work">
+      <section className="panel hm-board-panel" aria-label="Today's work">
         <div className="panel-h">
           <h3>Today’s work</h3>
           <FilterChips ariaLabel="Filter work" value={tab} onChange={setTab}
@@ -283,9 +248,9 @@ function TodayHome() {
               const c = queueCard(q);
               return (
                 <article key={q.key} className={`hm-card p-${q.priority}`}>
-                  <div className="top"><span className="tag">{PRIORITY_LABEL[q.priority]}</span><span className="count">{q.count.toLocaleString('en-IN')}</span></div>
+                  <div className="top"><Chip variant="caption" color={PRIORITY_COLOR[q.priority]}>{PRIORITY_LABEL[q.priority]}</Chip><span className="count">{q.count.toLocaleString('en-IN')}</span></div>
                   <div><h3>{c.title}</h3><p>{c.detail}</p></div>
-                  <button type="button" className="go" onClick={() => openQueue(q, brandId)}>{c.action} →</button>
+                  <BoardButton variant={q.priority === 'urgent' ? 'primary' : 'secondary'} onClick={() => openQueue(q, brandId)}>{c.action} →</BoardButton>
                 </article>
               );
             })}
@@ -294,7 +259,7 @@ function TodayHome() {
       </section>
 
       <div className="hm-operations">
-        <section className="panel" aria-label="Orders right now">
+        <section className="panel hm-board-panel" aria-label="Orders right now">
           <div className="panel-h"><h3>Orders right now</h3></div>
           <div className="hm-flow">
             {[
@@ -304,66 +269,40 @@ function TodayHome() {
               { l: 'Delivered today', v: p.deliveredToday, sub: rupee(p.deliveredTodayValue), tab: 'delivered' },
             ].map((s) => (
               <div className="step" key={s.l}>
-                <button type="button" onClick={() => goToView('orders', s.tab, brandId)}>
+                <BoardButton variant="secondary" wrapLabel={false} onClick={() => goToView('orders', s.tab, brandId)}>
                   <span className="l">{s.l}</span>
                   <span className="v">{num(Number(s.v || 0).toLocaleString('en-IN'), 48, 26)}</span>
                   {s.sub && <span className="l">{num(s.sub, 60, 11)}</span>}
-                </button>
+                </BoardButton>
               </div>
             ))}
           </div>
           <div className="hm-chips">
-            <button type="button" className="hm-chip" onClick={() => goToView('orders', 'out_for_delivery', brandId)}>Out for delivery · {num(Number(p.outForDelivery || 0).toLocaleString('en-IN'), 20, 12)}</button>
-            <button type="button" className="hm-chip bad" onClick={() => goToView('orders', 'problems', brandId)}>Delivery problems · {first ? '–' : p.problems || 0}</button>
-            <button type="button" className="hm-chip ret" onClick={() => goToView('orders', 'returns', brandId)}>Returns open · {first ? '–' : p.returnsOpen || 0}</button>
-            <button type="button" className="hm-chip" onClick={() => goToView('orders', 'cancelled', brandId)}>Cancelled today · {first ? '–' : p.cancelledToday || 0}</button>
-            <button type="button" className="hm-chip ret" onClick={() => goToView('orders', 'rto', brandId)}>RTO updates today · {first ? '–' : p.rtoToday || 0}</button>
+            <BoardButton size="small" variant="secondary" wrapLabel={false} className="hm-chip" onClick={() => goToView('orders', 'out_for_delivery', brandId)}>Out for delivery · {num(Number(p.outForDelivery || 0).toLocaleString('en-IN'), 20, 12)}</BoardButton>
+            <BoardButton size="small" variant="secondary" wrapLabel={false} className="hm-chip bad" onClick={() => goToView('orders', 'problems', brandId)}>Delivery problems · {first ? '–' : p.problems || 0}</BoardButton>
+            <BoardButton size="small" variant="secondary" wrapLabel={false} className="hm-chip ret" onClick={() => goToView('orders', 'returns', brandId)}>Returns open · {first ? '–' : p.returnsOpen || 0}</BoardButton>
+            <BoardButton size="small" variant="secondary" wrapLabel={false} className="hm-chip" onClick={() => goToView('orders', 'cancelled', brandId)}>Cancelled today · {first ? '–' : p.cancelledToday || 0}</BoardButton>
+            <BoardButton size="small" variant="secondary" wrapLabel={false} className="hm-chip ret" onClick={() => goToView('orders', 'rto', brandId)}>RTO updates today · {first ? '–' : p.rtoToday || 0}</BoardButton>
           </div>
         </section>
-        <section className="panel" aria-labelledby="hm-deliveries-title">
-          <div className="panel-h">
-            <h3 id="hm-deliveries-title">Delivered orders · last 7 days</h3>
-            <span className="h-hint">{first ? <Skeleton w={48} h={11} /> : deliveries && plural(deliveryTotal, 'order')}</span>
-          </div>
-          {first ? <Skeleton w="100%" h={138} /> : !deliveries ? (
-            <p className="h-hint">Delivery history is unavailable.</p>
-          ) : (
-            <ul className="hm-week hm-delivery-bars" aria-label="Orders by delivery date in India">
-              {deliveries.map(({ day, orders }) => (
-                <li className="col" key={day}>
-                  <span className="amt">{orders.toLocaleString('en-IN')}</span>
-                  <div className={`bar${day === todayYmd ? ' today' : ''}`}
-                    style={{ height: `${Math.max(2, Math.round(orders / deliveryMax * 120))}px` }} aria-hidden="true" />
-                  <span className={`day${day === todayYmd ? ' today' : ''}`}>{dayName(day)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        <DailyTrendCard
+          title="Delivered orders · last 7 days"
+          days={deliveries?.map(({ day, orders }) => ({ day, value: orders }))}
+          loading={first}
+          unavailable="Delivery history is unavailable."
+        />
       </div>
 
       {isAdmin && <ProviderWalletBalances key={brandId || 'all'} brandId={brandId} />}
 
       <div className="hm-grid3">
-        <section className="panel">
-          <div className="panel-h"><h3>Booked value, last 7 days</h3><span className="h-hint">{first ? <Skeleton w={64} h={11} /> : rupee(weekTotal)}</span></div>
-          <div className="hm-week" aria-busy={first || undefined}>
-            {first && [46, 70, 38, 88, 60, 104, 52].map((h, i) => (
-              <div className="col" key={i} aria-hidden="true">
-                <Skeleton w="70%" h={10} />
-                <Skeleton w="100%" h={h} r="6px 6px 2px 2px" style={{ maxWidth: 44 }} />
-                <Skeleton w="60%" h={10} />
-              </div>
-            ))}
-            {week.map((w) => (
-              <div className="col" key={w.day} title={`${dayName(w.day)}: ${rupee(w.value)} · ${plural(w.orders, 'order')}`}>
-                <span className="amt">{w.value >= 1000 ? `₹${(w.value / 1000).toFixed(1)}k` : rupee(w.value)}</span>
-                <div className={`bar${w.day === todayYmd ? ' today' : ''}`} style={{ height: `${Math.max(2, Math.round((w.value / weekMax) * 120))}px` }} />
-                <span className={`day${w.day === todayYmd ? ' today' : ''}`}>{dayName(w.day)}</span>
-              </div>
-            ))}
-          </div>
-        </section>
+        <DailyTrendCard
+          title="Booked value · last 7 days"
+          days={week}
+          loading={first}
+          unavailable="Booking history is unavailable."
+          currency
+        />
 
         {!brandId && (
           <section className="panel">
@@ -391,7 +330,7 @@ function TodayHome() {
           </section>
         )}
 
-        <section className="panel" aria-label="Just happened">
+        <section className="panel hm-board-panel" aria-label="Just happened">
           <div className="panel-h"><h3>Just happened</h3></div>
           {first ? <SkeletonList rows={5} label="Loading recent activity…" />
             : (data?.feed || []).length === 0 ? <div className="h-hint">Nothing in the last 3 days.</div> : (

@@ -3,6 +3,7 @@ import { findInMenu } from "../Sidebar/menu";
 import NotificationBell from "./NotificationBell";
 import ProfileMenu from "./ProfileMenu";
 import GlobalSearch from "./GlobalSearch";
+import { Button as BoardButton } from "../base/buttons/button";
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Menu01Icon, Sun03Icon, Moon02Icon, ComputerIcon } from '@hugeicons/core-free-icons';
 
@@ -23,10 +24,10 @@ function DashboardHeader({ currentView, isMobile, isMobileMenuOpen, onMobileMenu
   const t = THEME[themeMode] || THEME.auto;
 
   return (
-    <header className="dh">
+    <header className="dh" data-boardui-component="">
       <div className="dh-left">
         {isMobile && (
-          <button
+          <BoardButton variant="secondary" wrapLabel={false}
             type="button"
             className="dh-hamburger"
             onClick={onMobileMenuToggle}
@@ -35,7 +36,7 @@ function DashboardHeader({ currentView, isMobile, isMobileMenuOpen, onMobileMenu
             aria-expanded={!!isMobileMenuOpen}
           >
             {icon(Menu01Icon, 20)}
-          </button>
+          </BoardButton>
         )}
         <div className="dh-heading">
           {crumb && <span className="dh-crumb">{crumb}</span>}
@@ -46,9 +47,9 @@ function DashboardHeader({ currentView, isMobile, isMobileMenuOpen, onMobileMenu
         <GlobalSearch />
         <NotificationBell />
         {onToggleTheme && (
-          <button type="button" className="dh-action" onClick={onToggleTheme} aria-label={t.label(theme)} title={t.label(theme)}>
+          <BoardButton variant="secondary" wrapLabel={false} className="dh-action" onClick={onToggleTheme} aria-label={t.label(theme)} title={t.label(theme)}>
             {icon(t.icon, 17)}
-          </button>
+          </BoardButton>
         )}
         <span className="dh-divider" aria-hidden="true" />
         <ProfileMenu />

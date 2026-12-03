@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { PillTab, PillTabList } from '../base/tabs/pill-tab';
 import clsx from '../Dashboard/primitives/_clsx';
 
 const fmt = (n) => (typeof n === 'number' ? n.toLocaleString('en-IN') : n);
@@ -56,28 +57,29 @@ export default function FilterChips({ items = [], value, onChange, ariaLabel = '
   }, [activeIndex, value, hasCounts]);
 
   return (
-    <div ref={listRef} className={clsx('ui-chips', className)} role="tablist" aria-label={ariaLabel}>
+    <PillTabList ref={listRef} className={clsx('ui-chips', className)} role="tablist" aria-label={ariaLabel}>
       {items.map((it, i) => {
         const on = it.value === value;
         return (
-          <button
+          <PillTab
+            variant="gray"
+            isSelected={on}
             key={String(it.value)}
             ref={(el) => { refs.current[i] = el; }}
-            type="button"
             role="tab"
             aria-selected={on}
             aria-controls={controls}
             tabIndex={i === selectedIndex ? 0 : -1}
             disabled={it.disabled}
             className={clsx('ui-chip', on && 'is-on')}
-            onClick={() => pick(i)}
+            onSelect={() => pick(i)}
+            count={it.count != null && <b className="ui-chip__count">{fmt(it.count)}</b>}
             onKeyDown={(e) => onKeyDown(e, i)}
           >
             {it.label}
-            {it.count !== undefined && it.count !== null && <b className="ui-chip__count">{fmt(it.count)}</b>}
-          </button>
+          </PillTab>
         );
       })}
-    </div>
+    </PillTabList>
   );
 }
