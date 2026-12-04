@@ -1,3 +1,4 @@
+import { NativeTable } from '../base/table/table';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { RefreshIcon } from '@hugeicons/core-free-icons';
@@ -265,7 +266,7 @@ export default function AnalyticsPage({ brandId = '', brands = [], isAdmin = fal
                 <State title="No brand data yet" text="Chats in this period will be split by store here." />
               ) : (
                 <div className="wpb-tbl-wrap">
-                  <table className="wpb-tbl" style={{ minWidth: 640 }}>
+                  <NativeTable withScroll={false} className="wpb-tbl" style={{ minWidth: 640 }}>
                     <thead><tr><th>Brand</th><th className="r">Chats</th><th className="r">First reply</th><th className="r">Unanswered</th><th className="r">Read rate</th><th className="r">Sales from WhatsApp</th></tr></thead>
                     <tbody aria-busy={first || undefined}>
                       {first && <SkeletonTableRows rows={3} cols={6} />}
@@ -280,7 +281,7 @@ export default function AnalyticsPage({ brandId = '', brands = [], isAdmin = fal
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </NativeTable>
                 </div>
               )}
             </section>
@@ -291,7 +292,7 @@ export default function AnalyticsPage({ brandId = '', brands = [], isAdmin = fal
                 <State title="No replies from the team yet" text="Once someone replies from the inbox, they’ll show here." />
               ) : (
                 <div className="wpb-tbl-wrap">
-                  <table className="wpb-tbl" style={{ minWidth: 360 }}>
+                  <NativeTable withScroll={false} className="wpb-tbl" style={{ minWidth: 360 }}>
                     <thead><tr><th>Name</th><th className="r">Chats closed</th><th className="r">First reply</th></tr></thead>
                     <tbody aria-busy={first || undefined}>
                       {first && <SkeletonTableRows rows={3} cols={3} />}
@@ -303,7 +304,7 @@ export default function AnalyticsPage({ brandId = '', brands = [], isAdmin = fal
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </NativeTable>
                 </div>
               )}
             </section>

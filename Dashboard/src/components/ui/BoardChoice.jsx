@@ -1,6 +1,6 @@
 import { Select, SelectItem } from '../base/select/select';
 
-const optionKey = (value) => `${typeof value}:${String(value)}`;
+export const optionKey = (value) => `${typeof value}:${String(value)}`;
 
 export default function BoardChoice({
   options = [], value, onChange, placeholder = 'Select an option',

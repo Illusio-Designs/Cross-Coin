@@ -1,5 +1,8 @@
-import React, { useState, forwardRef } from 'react';
+import React, { useId, forwardRef } from 'react';
 import Select from './Select';
+import { Label } from '../base/input/label';
+import { inputElementClassName, inputFieldClassName } from '../base/input/input';
+import { Button as BoardButton } from '../base/buttons/button';
 
 const Input = forwardRef(({
   label,
@@ -20,18 +23,20 @@ const Input = forwardRef(({
   accept,
   className = '',
   name,
+  id,
   options = [],
   ariaLabel = null,
   ariaDescribedBy = null,
   ...props
 }, ref) => {
-  // Generate IDs for accessibility
-  const fieldId = name || `input-${Math.random().toString(36).substr(2, 9)}`;
+  const generatedId = useId();
+  const fieldId = id || name || generatedId;
   const errorId = error ? `${fieldId}-error` : null;
   const helperId = helperText ? `${fieldId}-helper` : null;
   const describedById = [ariaDescribedBy, errorId, helperId].filter(Boolean).join(' ') || undefined;
   const fieldCls = [
     'input-field',
+    inputElementClassName,
     `input-${size}`,
     variant !== 'default' && `input-${variant}`,
     error && 'input-error',
@@ -43,22 +48,22 @@ const Input = forwardRef(({
 
   const containerCls = ['input-container', disabled && 'input-container-disabled'].filter(Boolean).join(' ');
 
-  const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    onChange?.(e);
-  };
+  const fieldSurface = inputFieldClassName({
+    isFocusWithin: false, isHovered: false, isDisabled: disabled, isInvalid: !!error,
+  }, size === 'sm' ? 'small' : 'medium');
+  const labelNode = label && <Label className="input-label" htmlFor={fieldId} isRequired={required}>{label}</Label>;
 
   if (type === 'file') {
     return (
-      <div className={containerCls}>
-        {label && <label className="input-label" htmlFor={fieldId}>{label}{required && <span className="input-required" aria-label="required">*</span>}</label>}
+      <div className={containerCls} data-boardui-component="">
+        {labelNode}
         <div className="input-file-container">
           <div className="input-file-wrapper">
             <input
               ref={ref}
               id={fieldId}
               type="file"
-              onChange={handleFileChange}
+              onChange={onChange}
               accept={accept}
               required={required}
               className="input-file-input"
@@ -76,7 +81,7 @@ const Input = forwardRef(({
                 ? value.map((f, i) => f.name || (f.url && f.url.split('/').pop()) || `File ${i + 1}`).join(', ')
                 : (value && value.name) || placeholder || 'Choose a file'}
             </div>
-            <button type="button" className="input-file-button" disabled={disabled} aria-label="Browse files">Browse</button>
+            <BoardButton variant="secondary" className="input-file-button" disabled={disabled} aria-label="Browse files">Browse</BoardButton>
           </div>
           {Array.isArray(value) && value.length > 0 && (
             <div className="input-file-preview-grid" role="region" aria-label="File previews">
@@ -99,14 +104,17 @@ const Input = forwardRef(({
 
   if (type === 'select') {
     return (
-      <div className={containerCls}>
-        {label && <label className="input-label" htmlFor={fieldId}>{label}{required && <span className="input-required" aria-label="required">*</span>}</label>}
+      <div className={containerCls} data-boardui-component="">
+        {labelNode}
         <div className="input-wrapper">
           {leftIcon && <span className="input-left-icon" aria-hidden="true">{leftIcon}</span>}
           {/* The admin's own picker; onChange still receives { target: { name, value } }
               so existing `(e) => set(e.target.value)` handlers keep working. */}
           <Select
             ref={ref}
+            id={fieldId}
+            ariaLabel={ariaLabel || label}
+            placeholder={placeholder}
             value={value}
             onChange={(v) => onChange?.({ target: { name, value: v ?? '' }, currentTarget: { name, value: v ?? '' } })}
             required={required}
@@ -124,9 +132,9 @@ const Input = forwardRef(({
 
   if (multiline) {
     return (
-      <div className={containerCls}>
-        {label && <label className="input-label" htmlFor={fieldId}>{label}{required && <span className="input-required" aria-label="required">*</span>}</label>}
-        <div className="input-wrapper">
+      <div className={containerCls} data-boardui-component="">
+        {labelNode}
+        <div className={`input-wrapper boardui-field-surface ${fieldSurface}`}>
           <textarea
             ref={ref}
             id={fieldId}
@@ -152,9 +160,9 @@ const Input = forwardRef(({
   }
 
   return (
-    <div className={containerCls}>
-      {label && <label className="input-label" htmlFor={fieldId}>{label}{required && <span className="input-required" aria-label="required">*</span>}</label>}
-      <div className="input-wrapper">
+    <div className={containerCls} data-boardui-component="">
+      {labelNode}
+      <div className={`input-wrapper boardui-field-surface ${fieldSurface}`}>
         {leftIcon && <span className="input-left-icon" aria-hidden="true">{leftIcon}</span>}
         <input
           ref={ref}

@@ -1,3 +1,4 @@
+import { NativeTable } from '../../../components/base/table/table';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import {
@@ -352,12 +353,12 @@ export default function Loyalty() {
             {list.isLoading ? (
               <div className="pl-scroll" role="status" aria-busy="true">
                 <span className="ds-sr-only">Loading points history…</span>
-                <table className="pl-table pl-table--loy" aria-hidden="true">
+                <NativeTable withScroll={false} className="pl-table pl-table--loy" aria-hidden="true">
                   <thead>
                     <tr><th>Customer</th><th>What happened</th><th>Order</th><th className="r">Points</th><th className="r">Balance</th><th>When</th></tr>
                   </thead>
                   <tbody><SkeletonTableRows rows={8} cols={6} /></tbody>
-                </table>
+                </NativeTable>
               </div>
             ) : list.error && !list.data ? (
               <ErrorState message={`Couldn’t load the points history — ${list.error.message}`} onRetry={() => list.refetch()} retrying={list.isFetching} />
@@ -366,7 +367,7 @@ export default function Loyalty() {
                 description={q ? 'Try a full 10-digit phone number, a name or an order number.' : EMPTY[tab]} />
             ) : (
               <div className="pl-scroll">
-                <table className="pl-table pl-table--loy">
+                <NativeTable withScroll={false} className="pl-table pl-table--loy">
                   <thead>
                     <tr><th>Customer</th><th>What happened</th><th>Order</th><th className="r">Points</th><th className="r">Balance</th><th>When</th></tr>
                   </thead>
@@ -386,7 +387,7 @@ export default function Loyalty() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </NativeTable>
               </div>
             )}
           </div>

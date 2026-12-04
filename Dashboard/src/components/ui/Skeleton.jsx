@@ -1,3 +1,4 @@
+import { Skeleton as BoardSkeleton } from '../base/skeleton/skeleton';
 import clsx from '../Dashboard/primitives/_clsx';
 
 /**
@@ -20,8 +21,8 @@ import clsx from '../Dashboard/primitives/_clsx';
  */
 export function Skeleton({ w, h = 12, r, circle = false, className, style }) {
   return (
-    <span
-      aria-hidden="true"
+    <BoardSkeleton
+      shape={circle ? 'circle' : 'text'}
       className={clsx('sk', circle && 'sk--circle', className)}
       style={{ width: circle ? h : w, height: h, borderRadius: r, ...style }}
     />

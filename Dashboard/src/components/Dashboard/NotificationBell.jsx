@@ -1,3 +1,5 @@
+import { Announcement } from '../base/announcement/announcement';
+import { IconButton } from '../base/buttons/icon-button';
 import { useState, useRef, useEffect, useSyncExternalStore } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Notification01Icon, Package01Icon, WhatsappIcon, Tick02Icon } from '@hugeicons/core-free-icons';
@@ -14,6 +16,8 @@ function timeAgo(date) {
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return `${Math.floor(s / 86400)}d ago`;
 }
+
+const BellIcon = (props) => <HugeiconsIcon icon={Notification01Icon} size={18} strokeWidth={2} {...props} />;
 
 const ICONS = {
   order: <HugeiconsIcon icon={Package01Icon} size={18} strokeWidth={2} />,
@@ -93,19 +97,17 @@ export default function NotificationBell() {
 
   return (
     <div ref={ref} style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-      <button
-        type="button"
+      <IconButton
+        icon={BellIcon}
         className="dh-action dh-bell"
         onClick={toggle}
         aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} new` : 'Notifications'}
         aria-expanded={open}
         title="Notifications"
-      >
-        <HugeiconsIcon icon={Notification01Icon} size={18} strokeWidth={2} aria-hidden="true" />
-        {unreadCount > 0 && (
+        indicator={unreadCount > 0 && (
           <span className="dh-bell-count" aria-hidden="true">{unreadCount > 99 ? '99+' : unreadCount}</span>
         )}
-      </button>
+      />
 
       {open && (
         <div className="notif-panel">
@@ -138,13 +140,11 @@ export default function NotificationBell() {
           </div>
 
           {iosNeedsInstall && (
-            <div style={{
-              margin: '0 0 8px', padding: '9px 11px', borderRadius: 10,
-              background: 'var(--ds-color-surface-soft)', border: '1px solid var(--ds-color-border)',
-              color: 'var(--ds-color-text-muted)', fontSize: 12, lineHeight: 1.45,
-            }}>
-              📲 To get order alerts on iPhone: tap <b style={{ color: 'var(--ds-color-text)' }}>Share → Add to Home Screen</b>, then open the app from that icon and enable alerts here.
-            </div>
+            <Announcement
+              title="Order alerts on iPhone"
+              description="Tap Share → Add to Home Screen. Open Obzus from that icon and enable alerts here."
+              className="boardui-notification-announcement"
+            />
           )}
 
           {notifications.length === 0 && seeding ? (

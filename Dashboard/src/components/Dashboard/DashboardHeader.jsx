@@ -3,16 +3,20 @@ import { findInMenu } from "../Sidebar/menu";
 import NotificationBell from "./NotificationBell";
 import ProfileMenu from "./ProfileMenu";
 import GlobalSearch from "./GlobalSearch";
-import { Button as BoardButton } from "../base/buttons/button";
+import { IconButton } from "../base/buttons/icon-button";
+import { Breadcrumb, BreadcrumbItem } from "../base/breadcrumb/breadcrumb";
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Menu01Icon, Sun03Icon, Moon02Icon, ComputerIcon } from '@hugeicons/core-free-icons';
 
-const icon = (i, size = 18) => <HugeiconsIcon icon={i} size={size} strokeWidth={2} aria-hidden="true" />;
+const headerIcon = (icon) => function HeaderIcon(props) {
+  return <HugeiconsIcon icon={icon} size={18} strokeWidth={2} {...props} />;
+};
+const MenuIcon = headerIcon(Menu01Icon);
 
 const THEME = {
-  auto:  { icon: ComputerIcon, label: (eff) => `Theme: automatic (dark at night, now ${eff}). Switch to light` },
-  light: { icon: Sun03Icon,    label: () => 'Theme: light. Switch to dark' },
-  dark:  { icon: Moon02Icon,   label: () => 'Theme: dark. Switch to automatic' },
+  auto:  { icon: headerIcon(ComputerIcon), label: (eff) => `Theme: automatic (dark at night, now ${eff}). Switch to light` },
+  light: { icon: headerIcon(Sun03Icon),    label: () => 'Theme: light. Switch to dark' },
+  dark:  { icon: headerIcon(Moon02Icon),   label: () => 'Theme: dark. Switch to automatic' },
 };
 
 // Top bar: where you are (menu group + page name), search, notifications,
@@ -20,26 +24,27 @@ const THEME = {
 // are icons only.
 function DashboardHeader({ currentView, isMobile, isMobileMenuOpen, onMobileMenuToggle, theme, themeMode, onToggleTheme }) {
   const place = findInMenu(currentView);
-  const crumb = place ? [place.group.label, place.child ? place.item.label : null].filter(Boolean).join(' · ') : null;
   const t = THEME[themeMode] || THEME.auto;
 
   return (
     <header className="dh" data-boardui-component="">
       <div className="dh-left">
         {isMobile && (
-          <BoardButton variant="secondary" wrapLabel={false}
-            type="button"
+          <IconButton icon={MenuIcon}
             className="dh-hamburger"
             onClick={onMobileMenuToggle}
             aria-label="Open the menu"
             aria-controls="dashboard-menu"
             aria-expanded={!!isMobileMenuOpen}
-          >
-            {icon(Menu01Icon, 20)}
-          </BoardButton>
+          />
         )}
         <div className="dh-heading">
-          {crumb && <span className="dh-crumb">{crumb}</span>}
+          {place && (
+            <Breadcrumb className="dh-crumb" aria-label="Dashboard location">
+              <BreadcrumbItem>{place.group.label}</BreadcrumbItem>
+              {place.child && <BreadcrumbItem>{place.item.label}</BreadcrumbItem>}
+            </Breadcrumb>
+          )}
           <span className="dh-title">{getPageTitle(currentView)}</span>
         </div>
       </div>
@@ -47,9 +52,7 @@ function DashboardHeader({ currentView, isMobile, isMobileMenuOpen, onMobileMenu
         <GlobalSearch />
         <NotificationBell />
         {onToggleTheme && (
-          <BoardButton variant="secondary" wrapLabel={false} className="dh-action" onClick={onToggleTheme} aria-label={t.label(theme)} title={t.label(theme)}>
-            {icon(t.icon, 17)}
-          </BoardButton>
+          <IconButton icon={t.icon} className="dh-action" onClick={onToggleTheme} aria-label={t.label(theme)} title={t.label(theme)} />
         )}
         <span className="dh-divider" aria-hidden="true" />
         <ProfileMenu />

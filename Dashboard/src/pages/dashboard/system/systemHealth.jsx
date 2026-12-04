@@ -1,3 +1,4 @@
+import { NativeTable } from '../../../components/base/table/table';
 import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SkeletonKpis, SkeletonTableRows } from '../../../components/ui';
@@ -278,10 +279,10 @@ export default function SystemHealth() {
               <span className="hint">India time · click a job for its last 10 runs</span>
             </div>
             <div className="rep-tbl-wrap">
-              <table className="rep-table sh-table ds-mobile-rows">
+              <NativeTable withScroll={false} className="rep-table sh-table ds-mobile-rows">
                 <thead><tr><th>Job</th><th>Runs</th><th>Last run</th><th>Result</th><th>Next</th><th /></tr></thead>
                 <tbody><SkeletonTableRows rows={8} cols={6} /></tbody>
-              </table>
+              </NativeTable>
             </div>
           </section>
         </>
@@ -304,7 +305,7 @@ export default function SystemHealth() {
             </div>
             {jobs.length ? (
               <div className="rep-tbl-wrap">
-                <table className="rep-table sh-table ds-mobile-rows" role="table">
+                <NativeTable withScroll={false} className="rep-table sh-table ds-mobile-rows" role="table">
                   <thead>
                     <tr><th>Job</th><th>Runs</th><th>Last run</th><th>Result</th><th>Next</th><th><span className="sh-sr">Actions</span></th></tr>
                   </thead>
@@ -319,7 +320,7 @@ export default function SystemHealth() {
                       />
                     ))}
                   </tbody>
-                </table>
+                </NativeTable>
               </div>
             ) : (
               <div className="rep-state">No scheduled jobs are set up.</div>

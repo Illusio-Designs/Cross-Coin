@@ -1,3 +1,4 @@
+import { NativeTable } from '../../../components/base/table/table';
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { adminApi, reportPagesService, brandService } from '../../../services';
@@ -18,11 +19,11 @@ function Metrics({ row }) {
 function Breakdown({ title, rows, daily=false }) {
   return <section className="rep-panel rep-panel--flush" aria-label={title} style={{padding:0}}>
     <h2 style={{padding:'16px',margin:0,fontSize:16}}>{title}</h2>
-    <div style={{overflow:'auto',maxHeight:420}}><table className="rep-table" style={{minWidth:720}}>
+    <div style={{overflow:'auto',maxHeight:420}}><NativeTable withScroll={false} className="rep-table" style={{minWidth:720}}>
       <thead><tr>{daily?<th>Reporting day</th>:null}<th>Store</th>{columns.map(label=><th key={label}>{label}</th>)}</tr></thead>
       <tbody>{rows.map(row=><tr key={`${row.brandId}:${row.day||''}`}>{daily?<td>{row.day}</td>:null}<td>{row.brand}</td><Metrics row={row}/></tr>)}
       {!rows.length?<tr><td colSpan={columns.length+(daily?2:1)}>No orders or imported ad spend in this period.</td></tr>:null}</tbody>
-    </table></div>
+    </NativeTable></div>
   </section>;
 }
 export default function MarketingOrdersReport() {
@@ -74,9 +75,9 @@ export default function MarketingOrdersReport() {
       <Breakdown title="By store" rows={data.brands}/><Breakdown title="By order day and store" rows={data.daily} daily/>
       <section className="rep-panel rep-panel--flush" aria-label="All marketing orders" style={{padding:0}}>
         <div className="obz-rep-head" style={{padding:16}}><h2 style={{margin:0,fontSize:16}}>Orders</h2><span>{count(data.filteredOrders)} total orders</span></div>
-        <div style={{overflow:'auto'}}><table className="rep-table rep-marketing-list ds-mobile-rows" role="table"><thead><tr>{['Order','Store','Placed (IST)','Payment','Sold units','Order value','Source','Campaign'].map(label=><th key={label}>{label}</th>)}</tr></thead>
+        <div style={{overflow:'auto'}}><NativeTable withScroll={false} className="rep-table rep-marketing-list ds-mobile-rows" role="table"><thead><tr>{['Order','Store','Placed (IST)','Payment','Sold units','Order value','Source','Campaign'].map(label=><th key={label}>{label}</th>)}</tr></thead>
           <tbody>{data.orders.map(order=><tr key={order.id}><td className="ds-mobile-span"><strong>{order.order_number}</strong></td><td data-mobile-label="Store">{order.brand}</td><td data-mobile-label="Placed (IST)">{dateTime(order.created_at)}</td><td data-mobile-label="Payment">{order.payment_type}</td><td data-mobile-label="Sold units">{count(order.units)}</td><td data-mobile-label="Order value">{money(order.final_amount)}</td><td data-mobile-label="Source">{order.source||'Untracked'}</td><td className="ds-mobile-span" data-mobile-label="Campaign">{order.campaign||'—'}</td></tr>)}
-            {!data.orders.length?<tr><td colSpan={8}>No orders match this period.</td></tr>:null}</tbody></table></div>
+            {!data.orders.length?<tr><td colSpan={8}>No orders match this period.</td></tr>:null}</tbody></NativeTable></div>
         <div className="obz-rep-head" style={{padding:16}}><button type="button" onClick={()=>setPage(p=>p-1)} disabled={page<=1||isFetching}>Previous</button><span>Page {data.page} of {data.pages}</span><button type="button" onClick={()=>setPage(p=>p+1)} disabled={page>=data.pages||isFetching}>Next</button></div>
       </section>
     </>:null}

@@ -1,3 +1,4 @@
+import { NativeTable } from '../../../components/base/table/table';
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { PageHeader, StatusPill, KpiTile, KpiGrid, FilterChips, EmptyState, ErrorState, Skeleton, SkeletonKpis, SkeletonTableRows, Button, Input } from "../../../components/ui";
@@ -270,10 +271,10 @@ function CourierLog({ summary, brands, logRef }) {
       {isLoading ? (
         <div className="rep-tbl-wrap oss-tbl" role="status" aria-busy="true">
           <span className="ds-sr-only">Loading courier updates…</span>
-          <table className="rep-table ds-mobile-rows" aria-hidden="true">
+          <NativeTable withScroll={false} className="rep-table ds-mobile-rows" aria-hidden="true">
             <thead><tr><th>AWB · order</th><th>When</th><th>Courier said</th><th>We did</th><th /></tr></thead>
             <tbody><SkeletonTableRows rows={8} cols={5} /></tbody>
-          </table>
+          </NativeTable>
         </div>
       ) : error && !data ? (
         <ErrorState message={`Couldn’t load courier updates — ${error?.message || "the server didn’t answer"}.`} onRetry={refetch} retrying={isFetching} />
@@ -286,7 +287,7 @@ function CourierLog({ summary, brands, logRef }) {
         />
       ) : (
         <div className={`rep-tbl-wrap oss-tbl${isFetching ? " is-busy" : ""}`} id="courier-updates-table" aria-busy={isFetching || undefined}>
-          <table className="rep-table ds-mobile-rows" role="table">
+          <NativeTable withScroll={false} className="rep-table ds-mobile-rows" role="table">
             <thead><tr><th>AWB · order</th><th>When</th><th>Courier said</th><th>We did</th><th aria-label="Actions" /></tr></thead>
             <tbody>
               {rows.map((e) => {
@@ -315,7 +316,7 @@ function CourierLog({ summary, brands, logRef }) {
                 );
               })}
             </tbody>
-          </table>
+          </NativeTable>
         </div>
       )}
 

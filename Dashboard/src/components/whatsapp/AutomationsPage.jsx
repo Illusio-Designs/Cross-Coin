@@ -1,3 +1,4 @@
+import { NativeTable } from '../base/table/table';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { RefreshIcon, Alert02Icon } from '@hugeicons/core-free-icons';
@@ -94,10 +95,10 @@ function GroupsSkeleton() {
       <span className="ds-sr-only">Loading automatic messages…</span>
       <h2 className="wpa-card-title" aria-hidden="true"><Skeleton w={i ? 150 : 200} h={14} /></h2>
       <div className="wpa-scroll">
-        <table className="wpa-tbl" aria-hidden="true">
+        <NativeTable withScroll={false} className="wpa-tbl" aria-hidden="true">
           {TABLE_HEAD}
           <tbody><SkeletonTableRows rows={rows} cols={7} /></tbody>
-        </table>
+        </NativeTable>
       </div>
     </section>
   ));
@@ -268,7 +269,7 @@ export default function AutomationsPage({ brandId = '', brands = [], isAdmin = f
         <section key={g.key || g.title} className={`wpa-card${loading ? ' is-stale' : ''}`} aria-label={g.title} aria-busy={loading || undefined}>
           <h2 className="wpa-card-title">{g.title}{g.sub ? <small> · {g.sub}</small> : null}</h2>
           <div className="wpa-scroll">
-            <table className="wpa-tbl">
+            <NativeTable withScroll={false} className="wpa-tbl">
               {TABLE_HEAD}
               <tbody>
                 {(g.rows || []).length === 0 && (
@@ -309,7 +310,7 @@ export default function AutomationsPage({ brandId = '', brands = [], isAdmin = f
                   );
                 })}
               </tbody>
-            </table>
+            </NativeTable>
           </div>
         </section>
       ))}

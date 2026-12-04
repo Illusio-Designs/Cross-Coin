@@ -1,3 +1,4 @@
+import { NativeTable } from '../../../components/base/table/table';
 import { useEffect, useState } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { reportPagesService, brandService } from '../../../services';
@@ -95,7 +96,7 @@ function CohortGrid({ cohorts }) {
   const th = { padding: 4, fontSize: 11, fontWeight: 600, color: 'var(--ds-color-text-muted)', letterSpacing: '.04em' };
   return (
     <div style={{ overflowX: 'auto' }}>
-      <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 3, fontSize: 12.5, fontVariantNumeric: 'tabular-nums', minWidth: 460 }}>
+      <NativeTable withScroll={false} style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 3, fontSize: 12.5, fontVariantNumeric: 'tabular-nums', minWidth: 460 }}>
         <thead>
           <tr>
             <th style={{ ...th, textAlign: 'left' }}>FIRST ORDER</th>
@@ -123,7 +124,7 @@ function CohortGrid({ cohorts }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </NativeTable>
     </div>
   );
 }

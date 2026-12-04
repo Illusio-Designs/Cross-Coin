@@ -1,3 +1,4 @@
+import { NativeTable } from '../../../components/base/table/table';
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { useQuery } from '@tanstack/react-query';
@@ -301,10 +302,10 @@ function ProfileSkeleton() {
           </div>
           <div className="cp-tab-body">
             <div className="rep-tbl-wrap cp-tbl">
-              <table className="rep-table">
+              <NativeTable withScroll={false} className="rep-table">
                 <thead><tr><th>Order</th><th>Date</th><th>Payment</th><th>Stage</th><th className="r">Total</th></tr></thead>
                 <tbody><SkeletonTableRows rows={5} cols={5} /></tbody>
-              </table>
+              </NativeTable>
             </div>
           </div>
         </div>
@@ -332,7 +333,7 @@ function OrdersTab({ orders, total, openOrder }) {
   return (
     <>
       <div className="rep-tbl-wrap cp-tbl">
-        <table className="rep-table">
+        <NativeTable withScroll={false} className="rep-table">
           <thead>
             <tr><th>Order</th><th>Date</th><th>Payment</th><th>Stage</th><th className="r">Total</th></tr>
           </thead>
@@ -361,7 +362,7 @@ function OrdersTab({ orders, total, openOrder }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </NativeTable>
       </div>
       {total > orders.length && <p className="cp-foot mut">Showing the latest {orders.length} of {total} orders.</p>}
     </>
@@ -374,7 +375,7 @@ function ReturnsTab({ returns, refunds }) {
     <>
       {returns.length > 0 && (
         <div className="rep-tbl-wrap cp-tbl">
-          <table className="rep-table">
+          <NativeTable withScroll={false} className="rep-table">
             <thead>
               <tr><th>Return</th><th>Requested</th><th>Status</th><th>Refund to</th><th className="r">Amount</th></tr>
             </thead>
@@ -404,14 +405,14 @@ function ReturnsTab({ returns, refunds }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </NativeTable>
         </div>
       )}
       {refunds.length > 0 && (
         <>
           <div className="cp-subhead">Gateway refunds</div>
           <div className="rep-tbl-wrap cp-tbl">
-            <table className="rep-table">
+            <NativeTable withScroll={false} className="rep-table">
               <thead>
                 <tr><th>Order</th><th>Date</th><th>Status</th><th>Reference</th><th className="r">Amount</th></tr>
               </thead>
@@ -426,7 +427,7 @@ function ReturnsTab({ returns, refunds }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </NativeTable>
           </div>
         </>
       )}

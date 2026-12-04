@@ -10,6 +10,7 @@
  * seo-global → Store details (seo-health / seo-bulk open To fix).
  * Styles: styles/dashboard/seo.css (.seo-*) on top of website.css (.web-*).
  */
+import { NativeTable } from '../base/table/table';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -206,10 +207,10 @@ function ToFix({ o, loading, error, q, onRetry, onFixPage }) {
         </div>
         <div className="seo-table-wrap" role="status" aria-busy="true">
           <span className="ds-sr-only">Loading what to fix…</span>
-          <table className="seo-table" aria-hidden="true">
+          <NativeTable withScroll={false} className="seo-table" aria-hidden="true">
             {FIX_HEAD}
             <tbody><SkeletonTableRows rows={6} cols={5} /></tbody>
-          </table>
+          </NativeTable>
         </div>
       </section>
     );
@@ -232,7 +233,7 @@ function ToFix({ o, loading, error, q, onRetry, onFixPage }) {
         <EmptyState title={q ? 'Nothing matches' : 'Nothing to fix'} description={q ? 'Try another search.' : 'Every product, category, page and post has its own title and description.'} />
       ) : (
         <div className="seo-table-wrap">
-          <table className="seo-table">
+          <NativeTable withScroll={false} className="seo-table">
             {FIX_HEAD}
             <tbody>
               {rows.map((r) => (
@@ -245,7 +246,7 @@ function ToFix({ o, loading, error, q, onRetry, onFixPage }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </NativeTable>
         </div>
       )}
     </section>

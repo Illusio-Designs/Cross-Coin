@@ -1,3 +1,4 @@
+import { NativeTable } from '../../../components/base/table/table';
 import FilterChips from '../../../components/ui/FilterChips';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
@@ -170,7 +171,7 @@ function DetailPanel({ detail, loading, error, fallbackName, funnelSince }) {
           <span style={{ fontSize: 13, color: 'var(--ds-color-text-muted)' }}>This product has no variants.</span>
         ) : (
           <div style={{ border: '1px solid var(--ds-color-border)', borderRadius: 12, overflowX: 'auto' }}>
-            <table className="rep-table" style={{ minWidth: 380 }}>
+            <NativeTable withScroll={false} className="rep-table" style={{ minWidth: 380 }}>
               <thead><tr><th>Variant</th><th className="r">Units</th><th className="r">Share</th><th className="r">Returned</th><th className="r">Stock</th></tr></thead>
               <tbody>
                 {detail.variants.map((v) => (
@@ -191,7 +192,7 @@ function DetailPanel({ detail, loading, error, fallbackName, funnelSince }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </NativeTable>
           </div>
         )}
         {detail.returnReasons?.length ? (
@@ -409,7 +410,7 @@ export default function ProductReport() {
             </div>
           ) : null}
           <div style={{ overflowX: 'auto' }}>
-            <table className="rep-table" style={{ minWidth: 700 }}>
+            <NativeTable withScroll={false} className="rep-table" style={{ minWidth: 700 }}>
               <thead>
                 <tr><th style={{ paddingLeft: 14 }}>Product</th>{cols.map((c) => <th key={c} className="r">{c}</th>)}</tr>
               </thead>
@@ -438,7 +439,7 @@ export default function ProductReport() {
                   );
                 })}
               </tbody>
-            </table>
+            </NativeTable>
           </div>
           <div style={{ padding: '12px 14px', borderTop: '1px solid var(--ds-color-border)', fontSize: 12.5, color: 'var(--ds-color-text-muted)', lineHeight: 1.5 }}>
             {footnote}

@@ -1,3 +1,4 @@
+import { NativeTable } from '../base/table/table';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { RefreshIcon, Add01Icon } from '@hugeicons/core-free-icons';
@@ -305,10 +306,10 @@ export default function BroadcastsPage({ brandId = '', brands = [], isAdmin = fa
         ) : first ? (
           <div className="wpa-scroll" role="status" aria-busy="true">
             <span className="ds-sr-only">Loading broadcasts…</span>
-            <table className="wpa-tbl wpa-tbl--mid" style={{ minWidth: 960 }} aria-hidden="true">
+            <NativeTable withScroll={false} className="wpa-tbl wpa-tbl--mid" style={{ minWidth: 960 }} aria-hidden="true">
               {TABLE_HEAD}
               <tbody><SkeletonTableRows rows={6} cols={8} /></tbody>
-            </table>
+            </NativeTable>
           </div>
         ) : visible.length === 0 ? (
           <div className="wpa-state">
@@ -326,7 +327,7 @@ export default function BroadcastsPage({ brandId = '', brands = [], isAdmin = fa
           </div>
         ) : (
           <div className="wpa-scroll">
-            <table className="wpa-tbl wpa-tbl--mid" style={{ minWidth: 960 }}>
+            <NativeTable withScroll={false} className="wpa-tbl wpa-tbl--mid" style={{ minWidth: 960 }}>
               {TABLE_HEAD}
               <tbody>
                 {visible.map((b) => {
@@ -358,7 +359,7 @@ export default function BroadcastsPage({ brandId = '', brands = [], isAdmin = fa
                   );
                 })}
               </tbody>
-            </table>
+            </NativeTable>
           </div>
         )}
       </section>

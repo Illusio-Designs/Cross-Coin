@@ -1,3 +1,4 @@
+import { NativeTable } from '../base/table/table';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { RefreshIcon } from '@hugeicons/core-free-icons';
@@ -285,10 +286,10 @@ export default function CartsPage({ brandId = '', brands = [], isAdmin = false, 
           // First load, or a tab with nothing cached yet: header + placeholder rows.
           <div className="wpb-tbl-wrap" role="status">
             <span className="wpb-sr">Loading carts…</span>
-            <table className="wpb-tbl wpb-tbl--carts ds-mobile-rows" aria-hidden="true">
+            <NativeTable withScroll={false} className="wpb-tbl wpb-tbl--carts ds-mobile-rows" aria-hidden="true">
               {TABLE_HEAD}
               <tbody><SkeletonTableRows rows={6} cols={7} /></tbody>
-            </table>
+            </NativeTable>
           </div>
         ) : rows.length === 0 ? (
           <div className="wpb-state">
@@ -297,7 +298,7 @@ export default function CartsPage({ brandId = '', brands = [], isAdmin = false, 
           </div>
         ) : (
           <div className={`wpb-tbl-wrap${loading ? ' is-stale' : ''}`}>
-            <table className="wpb-tbl wpb-tbl--carts ds-mobile-rows" role="table">
+            <NativeTable withScroll={false} className="wpb-tbl wpb-tbl--carts ds-mobile-rows" role="table">
               {TABLE_HEAD}
               <tbody>
                 {rows.map((r) => {
@@ -318,7 +319,7 @@ export default function CartsPage({ brandId = '', brands = [], isAdmin = false, 
                   );
                 })}
               </tbody>
-            </table>
+            </NativeTable>
           </div>
         )}
       </section>

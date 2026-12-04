@@ -1,3 +1,4 @@
+import { NativeTable } from '../base/table/table';
 import { useState, useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -735,14 +736,14 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
             {brandRows.length === 0 ? (
               <div className="pst-scroll" role="status" aria-busy="true">
                 <span className="ds-sr-only">Loading brands…</span>
-                <table className="pst-mini" aria-hidden="true">
+                <NativeTable withScroll={false} className="pst-mini" aria-hidden="true">
                   <thead><tr><th>Sell on</th><th>Shows in shop</th><th className="r">Price on this site</th><th className="r">Stock limit</th></tr></thead>
                   <tbody><SkeletonTableRows rows={3} cols={4} /></tbody>
-                </table>
+                </NativeTable>
               </div>
             ) : (
               <div className="pst-scroll">
-                <table className="pst-mini">
+                <NativeTable withScroll={false} className="pst-mini">
                   <thead><tr><th>Sell on</th><th>Shows in shop</th><th className="r">Price on this site</th><th className="r">Stock limit</th></tr></thead>
                   <tbody>
                     {brandRows.map((b) => (
@@ -771,7 +772,7 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </NativeTable>
               </div>
             )}
             <p className="pst-note-box">

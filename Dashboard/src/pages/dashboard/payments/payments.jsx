@@ -1,3 +1,4 @@
+import { NativeTable } from '../../../components/base/table/table';
 import { browserCostRates } from "../../../lib/reportCostRates";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
@@ -328,7 +329,7 @@ function CodRemittance() {
           {!report.rows.length && report.status === "ok" && <p className="pl-small">No shipments reported for this remittance date. Select the courier’s payout date.</p>}
           {report.rows.length > 0 && (
             <div className="pl-scroll pl-rzp__scan-table">
-              <table className="pl-table" aria-label="iThink COD remittance">
+              <NativeTable withScroll={false} className="pl-table" aria-label="iThink COD remittance">
                 <thead><tr><th>AWB</th><th>Website order</th><th>Remittance amount</th><th>Expected COD amount</th><th>Match status</th></tr></thead>
                 <tbody>{report.rows.map((row) => (
                   <tr key={row.awb}>
@@ -344,7 +345,7 @@ function CodRemittance() {
                       : COD_REMITTANCE_LABEL[row.status]}</td>
                   </tr>
                 ))}</tbody>
-              </table>
+              </NativeTable>
             </div>
           )}
         </div>
@@ -461,7 +462,7 @@ function Mismatches({ isAdmin }) {
         </div>
       </div>
       <div className="pl-scroll">
-        <table className="pl-table pl-table--mm">
+        <NativeTable withScroll={false} className="pl-table pl-table--mm">
           <tbody>
             {items.map((it) => (
               <tr key={it.key}>
@@ -497,7 +498,7 @@ function Mismatches({ isAdmin }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </NativeTable>
       </div>
       <div className="pl-mm-foot">
         {foot}
@@ -616,12 +617,12 @@ export default function Payments() {
             {list.isLoading ? (
               <div className="pl-scroll" role="status" aria-busy="true">
                 <span className="ds-sr-only">Loading payments…</span>
-                <table className="pl-table pl-table--pay ds-mobile-rows" aria-hidden="true">
+                <NativeTable withScroll={false} className="pl-table pl-table--pay ds-mobile-rows" aria-hidden="true">
                   <thead>
                     <tr><th>Order</th><th>Customer</th><th>Method</th><th className="r">Amount</th><th>Status</th><th>Why</th><th>When</th><th /></tr>
                   </thead>
                   <tbody><SkeletonTableRows rows={8} cols={8} /></tbody>
-                </table>
+                </NativeTable>
               </div>
             ) : list.error && !list.data ? (
               <ErrorState message={`Couldn’t load payments — ${list.error.message}`} onRetry={() => list.refetch()} retrying={list.isFetching} />
@@ -631,7 +632,7 @@ export default function Payments() {
                 description={q ? "Try the full order number, a Razorpay payment ID (pay_…) or a 10-digit phone number." : EMPTY[tab]} />
             ) : (
               <div className="pl-scroll" style={list.isFetching ? DIM : undefined}>
-                <table className="pl-table pl-table--pay ds-mobile-rows" role="table">
+                <NativeTable withScroll={false} className="pl-table pl-table--pay ds-mobile-rows" role="table">
                   <thead>
                     <tr><th>Order</th><th>Customer</th><th>Method</th><th className="r">Amount</th><th>Status</th><th>Why</th><th>When</th><th aria-label="Actions" /></tr>
                   </thead>
@@ -657,7 +658,7 @@ export default function Payments() {
                       );
                     })}
                   </tbody>
-                </table>
+                </NativeTable>
               </div>
             )}
             <div className="pl-foot">

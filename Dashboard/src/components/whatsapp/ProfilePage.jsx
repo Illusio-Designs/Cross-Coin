@@ -1,3 +1,4 @@
+import { NativeTable } from '../base/table/table';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { RefreshIcon, InformationCircleIcon, Copy01Icon, LinkSquare02Icon, ArrowRight01Icon } from '@hugeicons/core-free-icons';
@@ -905,7 +906,7 @@ export default function ProfilePage({ isAdmin = false, goTo, brands = [] }) {
           <State kind="error" title="Couldn’t load the stores" text={stores.err} onRetry={loadStores} />
         ) : (
           <div className="wpb-tbl-wrap">
-            <table className="wpb-tbl wpp-tbl">
+            <NativeTable withScroll={false} className="wpb-tbl wpp-tbl">
               <thead><tr><th>Store</th><th>Name shown in messages</th><th>Link domain</th><th>Win-back code</th><th className="r"><span className="wpb-sr">Edit</span></th></tr></thead>
               <tbody aria-busy={stores.loading || undefined}>
                 {stores.loading && !stores.data ? <SkeletonTableRows rows={4} cols={5} /> : (stores.data?.stores || []).map((s) => {
@@ -946,7 +947,7 @@ export default function ProfilePage({ isAdmin = false, goTo, brands = [] }) {
                   );
                 })}
               </tbody>
-            </table>
+            </NativeTable>
           </div>
         )}
       </section>

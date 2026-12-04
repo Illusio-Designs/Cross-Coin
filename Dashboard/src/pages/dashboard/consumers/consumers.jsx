@@ -1,3 +1,4 @@
+import { NativeTable } from '../../../components/base/table/table';
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { FilterChips, SkeletonTableRows } from "../../../components/ui";
@@ -238,7 +239,7 @@ export default function Consumers() {
         {isLoading ? (
           <div className="rep-tbl-wrap cust-tbl" role="status" aria-busy="true">
             <span className="ds-sr-only">Loading customers…</span>
-            <table className="rep-table" aria-hidden="true">
+            <NativeTable withScroll={false} className="rep-table" aria-hidden="true">
               <thead>
                 <tr>
                   <th>Customer</th><th>Brand</th><th className="r">Orders</th><th className="r">Spent</th>
@@ -246,7 +247,7 @@ export default function Consumers() {
                 </tr>
               </thead>
               <tbody><SkeletonTableRows rows={10} cols={8} /></tbody>
-            </table>
+            </NativeTable>
           </div>
         ) : error && !data ? (
           <div className="cust-empty">
@@ -262,7 +263,7 @@ export default function Consumers() {
           </div>
         ) : (
           <div className={`rep-tbl-wrap cust-tbl${isFetching ? " is-busy" : ""}`} aria-busy={isFetching || undefined}>
-            <table className="rep-table">
+            <NativeTable withScroll={false} className="rep-table">
               <thead>
                 <tr>
                   <th>Customer</th><th>Brand</th><th className="r">Orders</th><th className="r">Spent</th>
@@ -303,7 +304,7 @@ export default function Consumers() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </NativeTable>
           </div>
         )}
         <div className="cust-foot">

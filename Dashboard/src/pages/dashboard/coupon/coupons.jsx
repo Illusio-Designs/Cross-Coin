@@ -1,3 +1,4 @@
+import { NativeTable } from '../../../components/base/table/table';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import {
@@ -732,10 +733,10 @@ export default function Coupons() {
         {list.isLoading ? (
           <div className="cpn-scroll" role="status" aria-busy="true">
             <span className="ds-sr-only">Loading coupons…</span>
-            <table className="cpn-table" aria-hidden="true">
+            <NativeTable withScroll={false} className="cpn-table" aria-hidden="true">
               {tableHead}
               <tbody><SkeletonTableRows rows={8} cols={9} /></tbody>
-            </table>
+            </NativeTable>
           </div>
         ) : list.error && !list.data ? (
           <ErrorState message={`Couldn’t load coupons — ${list.error.message}`} onRetry={() => list.refetch()} retrying={list.isFetching} />
@@ -746,7 +747,7 @@ export default function Coupons() {
             action={!debounced && (tab === 'all' || tab === 'live') ? <Button onClick={() => openNew()}>+ New coupon</Button> : null} />
         ) : (
           <div className="cpn-scroll" style={list.isFetching ? DIM : undefined}>
-            <table className="cpn-table">
+            <NativeTable withScroll={false} className="cpn-table">
               {tableHead}
               <tbody>
                 {coupons.map((c) => (
@@ -767,7 +768,7 @@ export default function Coupons() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </NativeTable>
           </div>
         )}
         {totalPages > 1 && (

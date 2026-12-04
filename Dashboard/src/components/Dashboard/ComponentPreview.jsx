@@ -6,6 +6,8 @@ import { StatCards } from '../application/dashboard/stat-cards';
 import { Tab, TabList, TabPanel, Tabs } from '../base/tabs/tabs';
 import { Button as BoardButton } from '../base/buttons/button';
 import { Input as BoardInput } from '../base/input/input';
+import { Announcement } from '../base/announcement/announcement';
+import { Avatar } from '../base/avatar/avatar';
 import { AuthCard } from '../application/auth/auth-card';
 import ObzusLogo from '../common/ObzusLogo';
 import SalesFunnel from '../reports/SalesFunnel';
@@ -52,6 +54,7 @@ function PreviewOrderTable() {
   const [selected, setSelected] = useState([]);
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
+  const [deliveryDate, setDeliveryDate] = useState('');
 
   const byBrand = ORDERS.filter((row) => brand === 'All brands' || row.brand === brand);
   const needsAttention = (row) => row.tone === 'needs' || row.tone === 'problem';
@@ -70,6 +73,8 @@ function PreviewOrderTable() {
       <div className="boardui-preview-row">
         <Select label="Brand" options={BRANDS} value={brand} onChange={(value) => { setBrand(value); resetSelection(); }} />
         <DateRangePicker label="Sample date range" startDate={start} endDate={end} onStartChange={setStart} onEndChange={setEnd} />
+        <DateRangePicker label="Sample delivery date" single startDate={deliveryDate} onStartChange={setDeliveryDate}
+          minDate="2026-12-01" maxDate="2026-12-31" />
       </div>
       <FilterChips ariaLabel="Order status" value={scope} onChange={(value) => { setScope(value); resetSelection(); }}
         items={[
@@ -86,6 +91,7 @@ function PreviewOrderTable() {
 export default function ComponentPreview() {
   const [modal, setModal] = useState(false);
   const [alerts, setAlerts] = useState(true);
+  const [exampleBrands, setExampleBrands] = useState([]);
   const closeModal = () => setModal(false);
 
   return (
@@ -116,12 +122,23 @@ export default function ComponentPreview() {
           <section className="boardui-preview-card boardui-preview-stack">
             <h2>Form controls</h2>
             <BoardInput label="Label" placeholder="Enter a label" hint="Example field" />
+            <Select label="Search brands" multiple searchable clearable options={BRANDS.slice(1)}
+              value={exampleBrands} onChange={setExampleBrands} placeholder="Pick brands" />
             <Switch label="Order notifications" checked={alerts} onChange={setAlerts} />
             <div className="boardui-preview-row">
               <BoardButton onClick={() => showInfoToast('Preview notification')}>Show notification</BoardButton>
               <BoardButton variant="secondary" onClick={() => setModal(true)}>Open dialog</BoardButton>
               <BoardButton variant="danger" disabled>Delete</BoardButton>
             </div>
+          </section>
+          <section className="boardui-preview-card boardui-preview-stack">
+            <h2>Avatars and announcements</h2>
+            <div className="boardui-preview-row">
+              <Avatar initials="MX" color="blue" />
+              <Avatar initials="CC" color="lime" />
+              <Avatar initials="SB" color="pink" />
+            </div>
+            <Announcement title="Order alerts" description="New orders appear in the notification menu." dismissible />
           </section>
           <section className="boardui-preview-card boardui-preview-stack">
             <h2>Loading &amp; empty states</h2>

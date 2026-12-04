@@ -1,3 +1,4 @@
+import { NativeTable } from '../../../components/base/table/table';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Search01Icon, Add01Icon, ArrowLeft01Icon, ArrowRight01Icon, Tick02Icon, Delete02Icon } from '@hugeicons/core-free-icons';
@@ -341,10 +342,10 @@ export default function ProductsPage() {
         ) : firstLoad ? (
           <div className="pst-scroll" role="status" aria-busy="true">
             <span className="ds-sr-only">Loading products…</span>
-            <table className="pst-table ds-mobile-rows" aria-hidden="true">
+            <NativeTable withScroll={false} className="pst-table ds-mobile-rows" aria-hidden="true">
               {thead}
               <tbody><SkeletonTableRows rows={8} cols={10} /></tbody>
-            </table>
+            </NativeTable>
           </div>
         ) : !data?.items?.length ? (
           <div className="pst-state">
@@ -356,14 +357,14 @@ export default function ProductsPage() {
               <input type="checkbox" checked={allOnPageSelected} onChange={togglePage} disabled={deletingSelected} />
               Select all products on this page
             </label>
-            <table className="pst-table ds-mobile-rows" role="table">
+            <NativeTable withScroll={false} className="pst-table ds-mobile-rows" role="table">
               {thead}
               <tbody>
                 {data.items.map((p) => (
                   <ProductRow key={p.id} p={p} selected={selectedIds.has(String(p.id))} selectDisabled={deletingSelected} onSelect={() => toggleProduct(p.id)} onPatch={patchRow} onSaved={refreshCounts} onOpen={(costs = false) => pushMode(`edit=${p.id}${costs ? '&costs=1' : ''}`)} />
                 ))}
               </tbody>
-            </table>
+            </NativeTable>
           </div>
         )}
         <div className="pst-foot">

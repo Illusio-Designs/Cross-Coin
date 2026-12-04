@@ -1,3 +1,4 @@
+import { NativeTable } from '../../../components/base/table/table';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { reportPagesService, brandService } from '../../../services';
@@ -248,10 +249,10 @@ export default function LocationReport() {
             <div className="rep-panel rep-panel--flush" style={{ flex: '999 1 560px' }}>
               <div className="rep-ph"><h3>Places</h3></div>
               <div className="rep-tbl-wrap">
-                <table className="rep-table">
+                <NativeTable withScroll={false} className="rep-table">
                   <thead><tr>{COLS.map((c, i) => <th key={i} className={i ? 'r' : undefined}>{i ? c : 'State'}</th>)}</tr></thead>
                   <tbody><SkeletonTableRows rows={8} cols={COLS.length} /></tbody>
-                </table>
+                </NativeTable>
               </div>
             </div>
           </div>
@@ -349,7 +350,7 @@ export default function LocationReport() {
                     <Seg label="Payment" value={pay} onChange={setPay} options={[['all', 'All'], ['cod', 'COD'], ['prepaid', 'Prepaid']]} />
                   </div>
                   <div className="rep-tbl-wrap">
-                    <table className="rep-table" style={{ minWidth: 820 }}>
+                    <NativeTable withScroll={false} className="rep-table" style={{ minWidth: 820 }}>
                       <thead>
                         <tr>
                           <th>{placeWord}</th>
@@ -400,7 +401,7 @@ export default function LocationReport() {
                           </tr>
                         ) : null}
                       </tbody>
-                    </table>
+                    </NativeTable>
                   </div>
                   <div style={{ padding: '12px 18px 16px', borderTop: '1px solid var(--ds-color-border-soft)', margin: '0 -18px', display: 'flex', flexDirection: 'column', gap: 6 }}>
                     {shownLevel === 'pincode' ? (

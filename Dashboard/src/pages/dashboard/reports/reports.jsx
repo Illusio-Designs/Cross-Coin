@@ -1,3 +1,4 @@
+import { NativeTable } from '../../../components/base/table/table';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { orderService, trafficReportService, brandService } from '../../../services';
@@ -218,7 +219,7 @@ function DayTable({ daily, from, to, onExport }) {
       <div className="rep-ph"><h3>Day by day</h3><span className="hint">by the day the order was placed · newest first</span>
         <button type="button" className="order-sync-main-btn" onClick={onExport} style={{ marginLeft: 'auto' }}><DlIcon /> CSV</button></div>
       <div className="rep-tbl-wrap" style={{ maxHeight: 420, overflowY: 'auto' }}>
-        <table className="rep-table">
+        <NativeTable withScroll={false} className="rep-table">
           <thead><tr><th>Day</th><th className="r">Orders</th><th className="r">Order value</th><th className="r">AOV</th><th className="r">Cancelled</th><th className="r">RTO</th><th className="r">Not delivered yet</th><th className="r">Refunds</th><th className="r">Net sales</th></tr></thead>
           <tbody>
             {rows.map((r) => (
@@ -235,7 +236,7 @@ function DayTable({ daily, from, to, onExport }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </NativeTable>
       </div>
     </div>
   );
@@ -446,10 +447,10 @@ export default function Reports() {
               <div key={title} className="rep-panel rep-panel--flush">
                 <div className="rep-ph"><h3>{title}</h3></div>
                 <div className="rep-tbl-wrap">
-                  <table className="rep-table">
+                  <NativeTable withScroll={false} className="rep-table">
                     <thead><tr>{cols.map((c, i) => <th key={i} className={i ? 'r' : undefined}>{c}</th>)}</tr></thead>
                     <tbody><SkeletonTableRows rows={rows} cols={cols.length} /></tbody>
-                  </table>
+                  </NativeTable>
                 </div>
               </div>
             ))}
@@ -457,10 +458,10 @@ export default function Reports() {
             <div className="rep-panel rep-panel--flush">
               <div className="rep-ph"><h3>Returns by reason</h3></div>
               <div className="rep-tbl-wrap">
-                <table className="rep-table">
+                <NativeTable withScroll={false} className="rep-table">
                   <thead><tr><th>Reason</th><th className="r">Returns</th><th className="r">Refunded</th><th className="r">Refund value</th></tr></thead>
                   <tbody><SkeletonTableRows rows={4} cols={4} /></tbody>
-                </table>
+                </NativeTable>
               </div>
             </div>
           </div>
@@ -541,7 +542,7 @@ export default function Reports() {
             <div className="rep-panel rep-panel--flush">
               <div className="rep-ph"><h3>COD vs prepaid</h3><span className="hint">COD is {pctTxt(rates.codShare)} of orders</span></div>
               <div className="rep-tbl-wrap">
-                <table className="rep-table">
+                <NativeTable withScroll={false} className="rep-table">
                   <thead><tr><th></th><th className="r">Orders</th><th className="r">Delivered</th><th className="r">Delivered value</th><th className="r">RTO</th><th className="r">RTO %</th></tr></thead>
                   <tbody>
                     {[['COD', s.cod, rates.codRto], ['Prepaid', s.prepaid, rates.prepaidRto]].map(([n, p, r]) => (
@@ -555,7 +556,7 @@ export default function Reports() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </NativeTable>
               </div>
             </div>
 
@@ -566,7 +567,7 @@ export default function Reports() {
                   <button type="button" className="order-sync-main-btn" onClick={exportBrands} disabled={!byBrand.length}><DlIcon /> CSV</button>
                 </div>
                 <div className="rep-tbl-wrap">
-                  <table className="rep-table">
+                  <NativeTable withScroll={false} className="rep-table">
                     <thead><tr><th>Brand</th><th className="r">Booked</th><th className="r">Delivered</th><th className="r">Net sales</th><th className="r">RTO %</th><th className="r">Return %</th></tr></thead>
                     <tbody>
                       {byBrand.length === 0 ? <Empty cols={6} text="No orders in this period" /> : byBrand.map((b, i) => (
@@ -580,7 +581,7 @@ export default function Reports() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </NativeTable>
                 </div>
               </div>
             )}
@@ -591,7 +592,7 @@ export default function Reports() {
                 <button type="button" className="order-sync-main-btn" onClick={exportProducts} disabled={!topProducts.length}><DlIcon /> CSV</button>
               </div>
               <div className="rep-tbl-wrap">
-                <table className="rep-table">
+                <NativeTable withScroll={false} className="rep-table">
                   <thead><tr><th style={{ width: 32 }}>#</th><th>Product</th><th className="r">Units</th><th className="r">Value</th><th className="r">Delivered</th><th className="r">Back</th></tr></thead>
                   <tbody>
                     {topProducts.length === 0 ? <Empty cols={6} text="No products sold in this period" /> : topProducts.slice(0, 10).map((p, i) => (
@@ -605,14 +606,14 @@ export default function Reports() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </NativeTable>
               </div>
             </div>
 
             <div className="rep-panel rep-panel--flush">
               <div className="rep-ph"><h3>RTO by courier</h3><span className="hint">of orders that reached an outcome</span></div>
               <div className="rep-tbl-wrap">
-                <table className="rep-table">
+                <NativeTable withScroll={false} className="rep-table">
                   <thead><tr><th>Courier</th><th className="r">Delivered</th><th className="r">RTO</th><th className="r">RTO %</th></tr></thead>
                   <tbody>
                     {rtoByCourier.length === 0 ? <Empty cols={4} text="Nothing delivered or returned yet" /> : rtoByCourier.map((c) => (
@@ -624,7 +625,7 @@ export default function Reports() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </NativeTable>
               </div>
             </div>
 
@@ -641,7 +642,7 @@ export default function Reports() {
             <div className="rep-panel rep-panel--flush">
               <div className="rep-ph"><h3>Returns by reason</h3><span className="hint">customer returns raised in this period</span></div>
               <div className="rep-tbl-wrap">
-                <table className="rep-table">
+                <NativeTable withScroll={false} className="rep-table">
                   <thead><tr><th>Reason</th><th className="r">Returns</th><th className="r">Refunded</th><th className="r">Refund value</th></tr></thead>
                   <tbody>
                     {returnsByReason.length === 0 ? <Empty cols={4} text="No returns in this period" /> : returnsByReason.map((r) => (
@@ -653,7 +654,7 @@ export default function Reports() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </NativeTable>
               </div>
             </div>
           </div>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useId, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { Button as BoardButton } from '../../../components/base/buttons/button';
 import { useQueryClient } from '@tanstack/react-query';
 import { orderService, brandService, trafficReportService, exceptionsService } from '../../../services';
 import { Table, Pagination, Modal, Button, Input, Select, DateRangePicker } from "../../../components/ui";
@@ -216,7 +217,7 @@ function OverflowMenu({ items = [] }) {
 
     if (!items.length) return null;
     return <>
-        <button ref={trigger} type="button" className="order-action-btn" title="More actions" aria-label="More actions"
+        <BoardButton variant="secondary" size="small" wrapLabel={false} ref={trigger} type="button" className="order-action-btn" title="More actions" aria-label="More actions"
             aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
             onClick={event => { event.stopPropagation(); focusLast.current = false; if (open) close(); else setOpen(true); }}
             onKeyDown={event => {
@@ -225,14 +226,14 @@ function OverflowMenu({ items = [] }) {
                 }
             }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
-        </button>
-        {open && createPortal(<div id={menuId} className="ord-menu" role="menu" aria-label="Order actions" ref={menu}
+        </BoardButton>
+        {open && createPortal(<div data-boardui-component="" id={menuId} className="ord-menu boardui-order-actions" role="menu" aria-label="Order actions" ref={menu}
             style={{ ...position, visibility: position ? 'visible' : 'hidden' }} onKeyDown={onMenuKey} onClick={event => event.stopPropagation()}>
-            {items.map((item, index) => <button key={index} type="button" role="menuitem" tabIndex={-1} disabled={item.disabled}
+            {items.map((item, index) => <BoardButton key={index} variant="secondary" wrapLabel={false} type="button" role="menuitem" tabIndex={-1} disabled={item.disabled}
                 className={`ord-menu-item${item.tone === 'danger' ? ' danger' : ''}`}
                 onClick={() => { close(true); item.onClick(); }}>
                 <span className="ord-menu-ic">{item.icon}</span>{item.label}
-            </button>)}
+            </BoardButton>)}
         </div>, document.body)}
     </>;
 }
@@ -837,16 +838,6 @@ const Orders = ({ initialTab } = {}) => {
         } catch (error) {}
     };
 
-    const toggleOrderSelection = (orderId) => {
-        setSelectedOrders(prev => { const s = new Set(prev); s.has(orderId) ? s.delete(orderId) : s.add(orderId); return s; });
-    };
-
-    const selectAllOrdersWithLabels = () => {
-        if (orders.length && orders.every((o) => selectedOrders.has(o.id))) setSelectedOrders(new Set());
-        else setSelectedOrders(new Set(orders.map((o) => o.id)));
-    };
-
-    // Bulk actions apply to the selected orders they make sense for.
     const selectedRows = orders.filter((o) => selectedOrders.has(o.id));
     const selectedWithLabel = selectedRows.filter((o) => o.shipping_label_url);
     const selectedToConfirm = selectedRows.filter((o) => ['awaiting_confirmation', 'pending'].includes((o.status || '').toLowerCase()));
@@ -1120,21 +1111,7 @@ const Orders = ({ initialTab } = {}) => {
         return { bookingNeedsReview, canRetryReviewedBooking, st, pmt, isPrepaid, waybill, syncError, canConfirm, pendingSync, canCancel, canRefund, issue, primary, wa };
     };
 
-    const allOnPageSelected = orders.length > 0 && orders.every((o) => selectedOrders.has(o.id));
-
     const columns = [
-        {
-            header: (
-                <input type="checkbox" className="bulk-select-checkbox" checked={allOnPageSelected}
-                    onChange={selectAllOrdersWithLabels} aria-label="Select every order on this page" />
-            ),
-            cell: (row) => (
-                <input type="checkbox" className="order-select-checkbox" checked={selectedOrders.has(row.id)}
-                    onChange={() => toggleOrderSelection(row.id)} aria-label={`Select ${row.order_number}`}
-                    onClick={(e) => e.stopPropagation()} />
-            ),
-            width: '34px',
-        },
         {
             header: 'Order',
             cell: (row) => {
@@ -1650,6 +1627,12 @@ const Orders = ({ initialTab } = {}) => {
                                     striped={false}
                                     hoverable={true}
                                     cardOnMobile
+                                    selectable
+                                    keepSelectionOnMobile
+                                    selectedRows={[...selectedOrders]}
+                                    onSelectionChange={(keys) => setSelectedOrders(new Set(keys))}
+                                    selectionLabel="Select every order on this page"
+                                    getSelectionLabel={(row) => `Select ${row.order_number}`}
                                     getRowStyle={(row) => {
                                         // Clean rows like the prototype — no per-row colour stripe
                                         // (status is already shown by the pill). Keep only the

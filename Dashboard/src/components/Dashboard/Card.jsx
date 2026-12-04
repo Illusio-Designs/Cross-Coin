@@ -1,3 +1,4 @@
+import { NativeTable } from '../base/table/table';
 import React, { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useQuery } from '@tanstack/react-query';
@@ -310,21 +311,21 @@ function TodayHome() {
             {first ? (
               <div style={{ overflowX: 'auto' }} role="status" aria-busy="true">
                 <span className="ds-sr-only">Loading brands…</span>
-                <table className="hm-table" aria-hidden="true">
+                <NativeTable withScroll={false} className="hm-table" aria-hidden="true">
                   <thead><tr><th>Brand</th><th className="r">Orders</th><th className="r">Booked</th><th className="r">To confirm</th></tr></thead>
                   <tbody><SkeletonTableRows rows={3} cols={4} /></tbody>
-                </table>
+                </NativeTable>
               </div>
             ) : (data?.brands || []).length === 0 ? <div className="h-hint">No orders yet today.</div> : (
               <div style={{ overflowX: 'auto' }}>
-                <table className="hm-table">
+                <NativeTable withScroll={false} className="hm-table">
                   <thead><tr><th>Brand</th><th className="r">Orders</th><th className="r">Booked</th><th className="r">To confirm</th></tr></thead>
                   <tbody>
                     {data.brands.map((b) => (
                       <tr key={b.brandId}><td style={{ fontWeight: 600 }}>{b.brand}</td><td className="r">{b.orders}</td><td className="r" style={{ fontWeight: 700 }}>{rupee(b.booked)}</td><td className="r">{b.toConfirm}</td></tr>
                     ))}
                   </tbody>
-                </table>
+                </NativeTable>
               </div>
             )}
           </section>

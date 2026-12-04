@@ -1,3 +1,4 @@
+import { NativeTable } from '../../../components/base/table/table';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FilterChips, SkeletonKpis, SkeletonTableRows, Switch } from '../../../components/ui';
@@ -138,7 +139,7 @@ function MemoryPanel({ memory, app }) {
       {v && <div className={`sl-verdict sl-verdict--${v.tone}`}>{v.text}</div>}
       {procs.length > 0 && (
         <div className="rep-tbl-wrap">
-          <table className="rep-table sl-events">
+          <NativeTable withScroll={false} className="rep-table sl-events">
             <thead><tr><th>Process</th><th className="num">Holding</th><th className="num">App uses</th><th className="num">Other (files, images)</th><th className="num">App limit</th><th>Running for</th></tr></thead>
             <tbody>
               {procs.map((p) => (
@@ -152,12 +153,12 @@ function MemoryPanel({ memory, app }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </NativeTable>
         </div>
       )}
       {memory?.hours?.length > 0 && (
         <div className="rep-tbl-wrap sl-hours-wrap">
-          <table className="rep-table sl-events">
+          <NativeTable withScroll={false} className="rep-table sl-events">
             <thead><tr><th>Hour</th><th className="num">Highest held</th><th className="num">Highest app use</th><th className="num">Processes</th></tr></thead>
             <tbody>
               {memory.hours.map((h) => (
@@ -169,7 +170,7 @@ function MemoryPanel({ memory, app }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </NativeTable>
         </div>
       )}
     </section>
@@ -259,7 +260,7 @@ function HourTable({ data, hours }) {
 
   return (
     <div className="rep-tbl-wrap sl-hours-wrap">
-      <table className={`rep-table sl-hours${isStore ? '' : ' sl-hours--narrow'}`}>
+      <NativeTable withScroll={false} className={`rep-table sl-hours${isStore ? '' : ' sl-hours--narrow'}`}>
         <thead>
           <tr>
             <th>Hour</th><th>Requests</th>
@@ -283,7 +284,7 @@ function HourTable({ data, hours }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </NativeTable>
     </div>
   );
 }
@@ -292,7 +293,7 @@ function StoresTable({ stores, onPick }) {
   if (!stores.length) return <div className="rep-state">No store traffic in this time range.</div>;
   return (
     <div className="rep-tbl-wrap">
-      <table className="rep-table sl-events">
+      <NativeTable withScroll={false} className="rep-table sl-events">
         <thead>
           <tr><th>Store</th><th className="num">Requests</th><th className="num">Page loads</th><th className="num">Checkout tries</th><th className="num">Checkout failed</th><th className="num">Orders</th><th>Last order</th><th className="num">Server errors</th><th className="num">Blocked</th></tr>
         </thead>
@@ -315,7 +316,7 @@ function StoresTable({ stores, onPick }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </NativeTable>
     </div>
   );
 }
@@ -324,7 +325,7 @@ function EventsTable({ events }) {
   if (!events.length) return <div className="rep-state">Nothing logged in this time range.</div>;
   return (
     <div className="rep-tbl-wrap">
-      <table className="rep-table sl-events">
+      <NativeTable withScroll={false} className="rep-table sl-events">
         <thead><tr><th>Last seen</th><th>Type</th><th>What happened</th><th className="num">Times</th><th>First seen</th></tr></thead>
         <tbody>
           {events.map((e) => {
@@ -343,7 +344,7 @@ function EventsTable({ events }) {
             );
           })}
         </tbody>
-      </table>
+      </NativeTable>
     </div>
   );
 }
@@ -353,7 +354,7 @@ function PastAlerts({ alerts }) {
   if (!past.length) return <div className="rep-state">No alerts in the last 7 days.</div>;
   return (
     <div className="rep-tbl-wrap">
-      <table className="rep-table sl-events">
+      <NativeTable withScroll={false} className="rep-table sl-events">
         <thead><tr><th>Started</th><th>Alert</th><th>Resolved</th><th className="num">Sent</th></tr></thead>
         <tbody>
           {past.map((a) => {
@@ -368,7 +369,7 @@ function PastAlerts({ alerts }) {
             );
           })}
         </tbody>
-      </table>
+      </NativeTable>
     </div>
   );
 }
@@ -545,7 +546,7 @@ export default function ServerLogs() {
           <SkeletonKpis count={4} label="Loading server logs…" className="sh-tiles" />
           <section className="rep-panel rep-panel--flush" aria-hidden="true">
             <div className="rep-ph"><h3>Hour by hour</h3></div>
-            <div className="rep-tbl-wrap"><table className="rep-table"><tbody><SkeletonTableRows rows={8} cols={6} /></tbody></table></div>
+            <div className="rep-tbl-wrap"><NativeTable withScroll={false} className="rep-table"><tbody><SkeletonTableRows rows={8} cols={6} /></tbody></NativeTable></div>
           </section>
         </>
       ) : error && !data ? (

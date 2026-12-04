@@ -1,179 +1,136 @@
-import React, { useState, useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { NativeTable } from '../base/table/table';
+import { Checkbox } from '../base/checkbox/checkbox';
 import { Skeleton } from './Skeleton';
+import EmptyState from './EmptyState';
 
-const ChevronUp = ({ className }) => (
-  <svg className={className} width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
-);
-const ChevronDown = ({ className }) => (
-  <svg className={className} width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-);
+const SKELETON_WIDTHS = ['82%', '64%', '74%', '56%', '70%', '60%'];
 
-const Table = ({
-  columns = [],
-  data = [],
-  onRowClick,
-  sortable = false,
-  selectable = false,
-  selectedRows = [],
-  onSelectionChange,
-  loading = false,
-  emptyMessage = 'No data available',
-  className = '',
-  size = 'md',
-  variant = 'default',
-  stickyHeader = false,
-  getRowStyle = null,
-  getRowClassName = null,
-  cardOnMobile = false,
-  ...props
-}) => {
-  const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
+function columnValue(column, row) {
+  return typeof column.accessor === 'function' ? column.accessor(row) : row[column.accessor];
+}
 
-  const handleSort = (columnKey) => {
-    if (!sortable) return;
-    const direction = sortConfig.key === columnKey && sortConfig.direction === 'asc' ? 'desc' : 'asc';
-    setSortConfig({ key: columnKey, direction });
-  };
+function alignment(column) {
+  return column.align ? `tbl-align-${column.align}` : '';
+}
 
-  const sortedData = useMemo(() => {
-    if (!sortConfig.key) return data;
+export default function Table({
+  columns = [], data = [], onRowClick, sortable = false, selectable = false,
+  selectedRows = [], onSelectionChange, loading = false, emptyMessage = 'No data available',
+  className = '', size = 'md', variant = 'default', stickyHeader = false,
+  getRowStyle, getRowClassName, cardOnMobile = false, rowKey = 'id',
+  skeletonRows = 6, loadingLabel = 'Loading…', keepSelectionOnMobile = false,
+  selectionLabel = 'Select all rows', getSelectionLabel, ...props
+}) {
+  const [sort, setSort] = useState(undefined);
+  const ordered = useMemo(() => {
+    const index = Number(sort?.column?.replace?.('column-', ''));
+    const column = columns[index];
+    if (!column) return data;
+    const direction = sort.direction === 'ascending' ? 1 : -1;
     return [...data].sort((a, b) => {
-      const av = a[sortConfig.key], bv = b[sortConfig.key];
-      if (av < bv) return sortConfig.direction === 'asc' ? -1 : 1;
-      if (av > bv) return sortConfig.direction === 'asc' ? 1 : -1;
-      return 0;
+      const left = columnValue(column, a);
+      const right = columnValue(column, b);
+      return left < right ? -direction : left > right ? direction : 0;
     });
-  }, [data, sortConfig]);
+  }, [columns, data, sort]);
 
-  const handleRowSelect = (rowId, checked) => {
-    if (!selectable || !onSelectionChange) return;
-    const next = checked ? [...selectedRows, rowId] : selectedRows.filter(id => id !== rowId);
-    onSelectionChange(next);
-  };
+  const firstLoad = loading && data.length === 0;
+  const selectedCount = selectable ? data.filter((row) => selectedRows.includes(row.id)).length : 0;
+  const allSelected = selectedCount > 0 && selectedCount === data.length;
 
-  const handleSelectAll = (checked) => {
-    if (!selectable || !onSelectionChange) return;
-    onSelectionChange(checked ? data.map(r => r.id) : []);
-  };
+  if (!firstLoad && data.length === 0) return <EmptyState title={emptyMessage} compact />;
 
-  const isAllSelected = selectable && data.length > 0 && selectedRows.length === data.length;
-  const isIndeterminate = selectable && selectedRows.length > 0 && selectedRows.length < data.length;
-
-  const containerCls = ['tbl-container', loading && 'tbl-container-loading'].filter(Boolean).join(' ');
-  const tableCls = [
-    'tbl',
-    `tbl-${size}`,
-    variant !== 'default' && `tbl-${variant}`,
-    stickyHeader && 'tbl-sticky-header',
-    cardOnMobile && 'tbl--auto',
-    className
+  const tableClass = [
+    'tbl', `tbl-${size}`, variant !== 'default' && `tbl-${variant}`,
+    stickyHeader && 'tbl-sticky-header', cardOnMobile && 'tbl--auto',
+    keepSelectionOnMobile && 'tbl--mobile-selection', className,
   ].filter(Boolean).join(' ');
 
-  // First load: the real header stays, shimmering rows sit where the data
-  // will be. A refresh with rows already on screen keeps them (dimmed by
-  // tbl-container-loading) instead of flashing a skeleton.
-  if (loading && data.length === 0) {
-    const widths = ['82%', '64%', '74%', '56%', '70%', '60%'];
-    return (
-      <div className={containerCls} role="status" aria-busy="true">
-        <span className="ds-sr-only">Loading…</span>
-        <table className={tableCls} aria-hidden="true">
-          <thead>
-            <tr>
-              {selectable && <th className="tbl-header-cell tbl-select-col" />}
-              {columns.map((col, i) => (
-                <th key={col.accessor || col.key || i}
-                  className={['tbl-header-cell', col.align && `tbl-align-${col.align}`, col.width && 'tbl-fixed-width'].filter(Boolean).join(' ')}
-                  style={{ width: col.width }}>
-                  <div className="tbl-header-content"><span>{col.header}</span></div>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {Array.from({ length: 6 }, (_, ri) => (
-              <tr key={ri} className="tbl-row sk-tr">
-                {selectable && <td className="tbl-cell tbl-select-col"><Skeleton w={14} h={14} r={4} /></td>}
-                {columns.map((col, ci) => (
-                  <td key={col.accessor || col.key || ci} className={['tbl-cell', col.align && `tbl-align-${col.align}`].filter(Boolean).join(' ')}>
-                    <Skeleton h={12} w={widths[(ri + ci) % widths.length]} style={col.align === 'right' ? { marginLeft: 'auto' } : col.align === 'center' ? { marginInline: 'auto' } : undefined} />
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    );
-  }
-
-  if (data.length === 0) {
-    return (
-      <div className="tbl-container">
-        <div className="tbl-empty">{emptyMessage}</div>
-      </div>
-    );
-  }
-
   return (
-    <div className={containerCls} {...props}>
-      <table className={tableCls}>
-        <thead className={stickyHeader ? 'tbl-sticky-head' : ''}>
+    <div data-boardui-component="" aria-busy={loading || undefined} {...props}>
+      {firstLoad && <span className="ds-sr-only" role="status">{loadingLabel}</span>}
+      <NativeTable
+        aria-label={props['aria-label'] || 'Data table'}
+        aria-hidden={firstLoad || undefined}
+        className={tableClass}
+        size={size === 'sm' ? 'sm' : 'md'}
+        containerClassName={loading ? 'tbl-container tbl-container-loading' : 'tbl-container'}
+      >
+        <thead className={stickyHeader ? 'tbl-sticky-head' : undefined}>
           <tr>
-            {selectable && (
-              <th className="tbl-header-cell tbl-select-col">
-                <input type="checkbox" checked={isAllSelected}
-                  ref={input => { if (input) input.indeterminate = isIndeterminate; }}
-                  onChange={(e) => handleSelectAll(e.target.checked)} className="tbl-checkbox" />
+          {Boolean(selectable) && (
+            <th scope="col" className="tbl-header-cell tbl-select-col">
+              {firstLoad ? <Skeleton w={14} h={14} /> : (
+                <Checkbox aria-label={selectionLabel} isSelected={allSelected} isIndeterminate={selectedCount > 0 && !allSelected}
+                  onChange={(checked) => onSelectionChange?.(checked ? data.map((row) => row.id) : [])} />
+              )}
+            </th>
+          )}
+          {columns.map((column, index) => {
+            const id = `column-${index}`;
+            const direction = sort?.column === id ? sort.direction : undefined;
+            const canSort = sortable && column.sortable !== false && !firstLoad;
+            return (
+              <th key={id} scope="col" aria-sort={canSort ? direction || 'none' : undefined}
+                className={['tbl-header-cell', alignment(column), column.width && 'tbl-fixed-width'].filter(Boolean).join(' ')}
+                style={column.headerStyle || (column.width ? { width: column.width } : undefined)}>
+                {canSort ? (
+                  <button type="button" className="tbl-header-content boardui-sort-column"
+                    onClick={() => setSort({ column: id, direction: direction === 'ascending' ? 'descending' : 'ascending' })}>
+                    {column.header}
+                    {direction && <span aria-hidden="true">{direction === 'ascending' ? '↑' : '↓'}</span>}
+                  </button>
+                ) : <span className="tbl-header-content">{column.header}</span>}
               </th>
-            )}
-            {columns.map((col, i) => (
-              <th key={col.accessor || col.key || i}
-                className={['tbl-header-cell', sortable && col.sortable !== false && 'tbl-sortable',
-                  col.align && `tbl-align-${col.align}`, col.width && 'tbl-fixed-width'].filter(Boolean).join(' ')}
-                style={{ width: col.width }}
-                onClick={() => col.sortable !== false && handleSort(col.accessor)}>
-                <div className="tbl-header-content">
-                  <span>{col.header}</span>
-                  {sortable && col.sortable !== false && (
-                    <div className="tbl-sort-icons">
-                      <ChevronUp className={['tbl-sort-icon', sortConfig.key === col.accessor && sortConfig.direction === 'asc' ? 'tbl-sort-icon-active' : ''].join(' ')} />
-                      <ChevronDown className={['tbl-sort-icon', sortConfig.key === col.accessor && sortConfig.direction === 'desc' ? 'tbl-sort-icon-active' : ''].join(' ')} />
-                    </div>
-                  )}
-                </div>
-              </th>
-            ))}
+            );
+          })}
           </tr>
         </thead>
         <tbody>
-          {sortedData.map((row, ri) => (
-            <tr key={row.id || ri}
-              className={['tbl-row', onRowClick && 'tbl-row-clickable', selectable && selectedRows.includes(row.id) && 'tbl-row-selected', getRowClassName && getRowClassName(row)].filter(Boolean).join(' ')}
-              style={getRowStyle ? getRowStyle(row) : {}}
-              onClick={() => onRowClick && onRowClick(row, ri)}>
-              {selectable && (
-                <td className="tbl-cell tbl-select-col" data-label="Select">
-                  <input type="checkbox" checked={selectedRows.includes(row.id)}
-                    onChange={(e) => { e.stopPropagation(); handleRowSelect(row.id, e.target.checked); }}
-                    className="tbl-checkbox" />
-                </td>
-              )}
-              {columns.map((col, ci) => (
-                <td key={col.accessor || col.key || ci}
-                  data-label={typeof col.header === 'string' ? col.header : undefined}
-                  className={['tbl-cell', col.align && `tbl-align-${col.align}`].filter(Boolean).join(' ')}>
-                  {col.cell
-                    ? col.cell({ ...row, rowIndex: ri, value: row[col.accessor] })
-                    : typeof col.accessor === 'function' ? col.accessor(row) : row[col.accessor]}
+          {firstLoad ? Array.from({ length: skeletonRows }, (_, index) => (
+            <tr key={`loading-${index}`} className="tbl-row sk-tr">
+              {Boolean(selectable) && <td className="tbl-cell tbl-select-col"><Skeleton w={14} h={14} /></td>}
+              {columns.map((column, columnIndex) => (
+                <td key={columnIndex} className={['tbl-cell', alignment(column)].join(' ')}>
+                  <Skeleton h={12} w={SKELETON_WIDTHS[(index + columnIndex) % SKELETON_WIDTHS.length]} />
                 </td>
               ))}
             </tr>
-          ))}
+          )) : ordered.map((row, index) => {
+            const id = typeof rowKey === 'function' ? rowKey(row, index) : row[rowKey] ?? index;
+            const checked = Boolean(selectable && selectedRows.includes(row.id));
+            return (
+              <tr
+                key={id}
+                className={['tbl-row', onRowClick && 'tbl-row-clickable', checked && 'tbl-row-selected', getRowClassName?.(row)].filter(Boolean).join(' ')}
+                style={getRowStyle?.(row)}
+                onClick={onRowClick ? () => onRowClick(row, index) : undefined}
+                tabIndex={onRowClick ? 0 : undefined}
+                onKeyDown={onRowClick ? (event) => {
+                  if (event.target === event.currentTarget && event.key === 'Enter') onRowClick(row, index);
+                } : undefined}
+              >
+                {Boolean(selectable) && (
+                  <td className="tbl-cell tbl-select-col" data-label="Select" onClick={(event) => event.stopPropagation()}>
+                    <Checkbox aria-label={getSelectionLabel?.(row) ?? `Select row ${index + 1}`} isSelected={checked}
+                      onChange={(next) => onSelectionChange?.(next
+                        ? [...selectedRows, row.id] : selectedRows.filter((key) => key !== row.id))} />
+                  </td>
+                )}
+                {columns.map((column, columnIndex) => (
+                  <td key={columnIndex} className={['tbl-cell', alignment(column)].join(' ')}
+                    data-label={typeof column.header === 'string' ? column.header : undefined} style={column.cellStyle}>
+                    {column.cell
+                      ? column.cell({ ...row, rowIndex: index, value: columnValue(column, row) })
+                      : typeof column.render === 'function' ? column.render(row, index) : columnValue(column, row)}
+                  </td>
+                ))}
+              </tr>
+            );
+          })}
         </tbody>
-      </table>
+      </NativeTable>
     </div>
   );
-};
-
-export default Table;
+}

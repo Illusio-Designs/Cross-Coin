@@ -1,3 +1,4 @@
+import { NativeTable } from '../../../components/base/table/table';
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageHeader, StatusPill, EmptyState, ErrorState, SkeletonTableRows, ConfirmBar } from "../../../components/ui";
@@ -217,10 +218,10 @@ export default function StaffUsers() {
         {isLoading ? (
           <div className="rep-tbl-wrap oss-tbl" role="status" aria-busy="true">
             <span className="ds-sr-only">Loading staff…</span>
-            <table className="rep-table" aria-hidden="true">
+            <NativeTable withScroll={false} className="rep-table" aria-hidden="true">
               <thead><tr><th>Person</th><th>Role</th><th>Last signed in</th><th>Did this week</th><th /></tr></thead>
               <tbody><SkeletonTableRows rows={5} cols={5} /></tbody>
-            </table>
+            </NativeTable>
           </div>
         ) : error && !data ? (
           <ErrorState message={`Couldn’t load staff — ${error?.message || "the server didn’t answer"}.`} onRetry={refetch} retrying={isFetching} />
@@ -228,7 +229,7 @@ export default function StaffUsers() {
           <EmptyState title="No staff yet" description="Invite someone to help with orders, products or WhatsApp." />
         ) : (
           <div className={`rep-tbl-wrap oss-tbl${isFetching ? " is-busy" : ""}`} aria-busy={isFetching || undefined}>
-            <table className="rep-table">
+            <NativeTable withScroll={false} className="rep-table">
               <thead><tr><th>Person</th><th>Role</th><th>Last signed in</th><th>Did this week</th><th aria-label="Actions" /></tr></thead>
               <tbody>
                 {users.map((u) => {
@@ -262,7 +263,7 @@ export default function StaffUsers() {
                   );
                 })}
               </tbody>
-            </table>
+            </NativeTable>
           </div>
         )}
         <div className="oss-foot"><span className="mut">“Did this week” counts order actions, WhatsApp replies, Problems-desk actions, returns reviewed, jobs run and settings changed in the last 7 days.</span></div>
@@ -271,7 +272,7 @@ export default function StaffUsers() {
       <details className="rep-panel oss-access">
         <summary className="oss-h2">What each role can open</summary>
         <div className="rep-tbl-wrap">
-          <table className="rep-table oss-grid-table">
+          <NativeTable withScroll={false} className="rep-table oss-grid-table">
             <thead><tr><th>Page</th>{STAFF_ROLES.map((r) => <th key={r} className="c">{ROLE_LABELS[r]}</th>)}</tr></thead>
             <tbody>
               {table.map((row) => (
@@ -281,7 +282,7 @@ export default function StaffUsers() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </NativeTable>
         </div>
         <span className="mut oss-small">✓ can open · Some = only part of it (hover to see which) · — hidden. Read from the dashboard’s own access rules.</span>
       </details>
