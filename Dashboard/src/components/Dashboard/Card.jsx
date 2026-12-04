@@ -161,7 +161,7 @@ const timeAgo = (d) => {
   return `${Math.floor(m / 1440)} d`;
 };
 function TodayHome() {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, canAccessView } = useAuth();
   const [brandId, setBrandId] = useState('');
   const [brandList, setBrandList] = useState([]);
   const [tab, setTab] = useState('all');
@@ -183,7 +183,8 @@ function TodayHome() {
   const first = isLoading && !data;
   const num = (v, w = 56, h = 24) => (first ? <Skeleton w={w} h={h} /> : v);
 
-  const queues = (data?.queues || []).filter((q) => q.count > 0);
+  const queues = (data?.queues || []).filter((q) => q.count > 0 && canAccessView(q.view || 'orders'));
+  const feed = (data?.feed || []).filter((event) => !event.conversationId || canAccessView('whatsapp-chat'));
   const counts = { all: queues.length, urgent: 0, today: 0, later: 0 };
   queues.forEach((q) => { counts[q.priority] += 1; });
   const shown = queues.filter((q) => tab === 'all' || q.priority === tab);
@@ -334,9 +335,9 @@ function TodayHome() {
         <section className="panel hm-board-panel" aria-label="Just happened">
           <div className="panel-h"><h3>Just happened</h3></div>
           {first ? <SkeletonList rows={5} label="Loading recent activity…" />
-            : (data?.feed || []).length === 0 ? <div className="h-hint">Nothing in the last 3 days.</div> : (
+            : feed.length === 0 ? <div className="h-hint">Nothing in the last 3 days.</div> : (
             <ol className="hm-feed" role="list">
-              {data.feed.map((event, index) => {
+              {feed.map((event, index) => {
                 const tone = Object.hasOwn(ACTIVITY_ICONS, event.tone) ? event.tone : 'mut';
                 const ActivityCard = event.conversationId ? 'button' : 'div';
                 const chatAction = event.conversationId ? {

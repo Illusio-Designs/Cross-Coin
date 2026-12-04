@@ -24,8 +24,8 @@ const ICONS = {
   whatsapp: <HugeiconsIcon icon={WhatsappIcon} size={18} strokeWidth={2} />,
 };
 
-export default function NotificationBell() {
-  const { notifications, unreadCount, markAllRead, clearAll, seeding } = useNotifications();
+export default function NotificationBell({ orderAlerts, whatsappAlerts }) {
+  const { notifications, unreadCount, markAllRead, clearAll, seeding } = useNotifications({ orderAlerts, whatsappAlerts });
   const soundReady = useSyncExternalStore(subscribeToNotificationSound, notificationSoundReady, () => false);
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -35,10 +35,10 @@ export default function NotificationBell() {
   const [pushOn, setPushOn] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   useEffect(() => {
-    if (pushSupported() && pushPermission() === 'granted') {
+    if (orderAlerts && pushSupported() && pushPermission() === 'granted') {
       enablePush().then(r => setPushOn(!!r.ok)).catch(() => {});
     }
-  }, []);
+  }, [orderAlerts]);
   // Push a test alert to this device, so staff see right away that alerts
   // arrive (and, if not, why the push service refused it).
   const runTest = async (endpoint) => {
@@ -89,7 +89,7 @@ export default function NotificationBell() {
   // On iPhone/iPad, web-push only works once the site is added to the Home
   // Screen as a standalone app. When it isn't, show a hint instead of an
   // "Enable alerts" button that would just fail.
-  const iosNeedsInstall = typeof window !== 'undefined'
+  const iosNeedsInstall = orderAlerts && typeof window !== 'undefined'
     && /iphone|ipad|ipod/i.test(window.navigator.userAgent || '')
     && !(window.navigator.standalone === true
       || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches))
@@ -117,7 +117,7 @@ export default function NotificationBell() {
               {unreadCount > 0 && <span className="notif-count">{unreadCount > 99 ? '99+' : unreadCount}</span>}
             </div>
             <div className="notif-h-actions">
-              {pushSupported() && (
+              {orderAlerts && pushSupported() && (
                 pushOn ? (
                   <span className="notif-alerts"><HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={3} /> Alerts on</span>
                 ) : (

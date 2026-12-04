@@ -1,3 +1,4 @@
+import { useAuth } from "../../context/AuthContext";
 import { getPageTitle } from "../../utils/dashboardRouting";
 import { findInMenu } from "../Sidebar/menu";
 import NotificationBell from "./NotificationBell";
@@ -22,8 +23,11 @@ const THEME = {
 // Top bar: where you are (menu group + page name), search, notifications,
 // light/dark and your profile. On phones: ☰ opens the menu and the actions
 // are icons only.
-function DashboardHeader({ currentView, isMobile, isMobileMenuOpen, onMobileMenuToggle, theme, themeMode, onToggleTheme }) {
-  const place = findInMenu(currentView);
+function DashboardHeader({ menu, currentView, isMobile, isMobileMenuOpen, onMobileMenuToggle, theme, themeMode, onToggleTheme }) {
+  const { canAccessView } = useAuth();
+  const orderAlerts = canAccessView('orders');
+  const whatsappAlerts = canAccessView('whatsapp-chat');
+  const place = currentView ? findInMenu(currentView, menu) : null;
   const t = THEME[themeMode] || THEME.auto;
 
   return (
@@ -45,12 +49,16 @@ function DashboardHeader({ currentView, isMobile, isMobileMenuOpen, onMobileMenu
               {place.child && <BreadcrumbItem>{place.item.label}</BreadcrumbItem>}
             </Breadcrumb>
           )}
-          <span className="dh-title">{getPageTitle(currentView)}</span>
+          <span className="dh-title">{currentView ? getPageTitle(currentView) : 'Dashboard'}</span>
         </div>
       </div>
       <div className="dh-right">
-        <GlobalSearch />
-        <NotificationBell />
+        {(orderAlerts || whatsappAlerts) && (
+          <>
+            <GlobalSearch />
+            <NotificationBell key={`${orderAlerts}-${whatsappAlerts}`} orderAlerts={orderAlerts} whatsappAlerts={whatsappAlerts} />
+          </>
+        )}
         {onToggleTheme && (
           <IconButton icon={t.icon} className="dh-action" onClick={onToggleTheme} aria-label={t.label(theme)} title={t.label(theme)} />
         )}

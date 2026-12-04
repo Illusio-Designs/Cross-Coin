@@ -1,7 +1,8 @@
 import ProtectedRoute from "../../components/common/ProtectedRoute";
 import Sidebar from "../../components/Sidebar/Sidebar.jsx";
+import { menuForAccess } from "../../components/Sidebar/menu";
 import DashboardHeader from '../../components/Dashboard/DashboardHeader';
-import { useState, useEffect, Fragment } from "react";
+import { useState, useEffect, useMemo, Fragment } from "react";
 import dynamic from "next/dynamic";
 import { useAuth } from "../../context/AuthContext";
 import { useAdminTheme } from "../../context/AdminThemeContext";
@@ -91,6 +92,7 @@ function LoadingAccess() {
 
 export default function Dashboard() {
   const { canAccessView, loading } = useAuth();
+  const menu = useMemo(() => menuForAccess(canAccessView), [canAccessView]);
   const [currentView, setCurrentView] = useState('main');
   // Bumped on every menu click so picking the page you're already on opens it
   // fresh (e.g. Orders → Problems reads its tab hint on mount).
@@ -135,6 +137,7 @@ export default function Dashboard() {
   }, [sbw]);
 
   const onViewChange = (v) => {
+    if (!canAccessView(v)) return;
     handleViewChange(v, setCurrentView);
     setVisit((n) => n + 1);
     if (isMobile) setIsMobileMenuOpen(false);
@@ -202,6 +205,7 @@ export default function Dashboard() {
     <ProtectedRoute>
       <div className="dl boardui-workspace">
         <Sidebar
+          menu={menu}
           collapsed={isCollapsed}
           isMobile={isMobile}
           onToggleCollapse={handleToggleCollapse}
@@ -211,7 +215,8 @@ export default function Dashboard() {
           onMobileMenuToggle={handleMobileMenuToggle}
         />
         <DashboardHeader
-          currentView={currentView}
+          menu={menu}
+          currentView={canAccessView(currentView) ? currentView : null}
           isMobile={isMobile}
           isMobileMenuOpen={isMobileMenuOpen}
           onMobileMenuToggle={handleMobileMenuToggle}
@@ -224,7 +229,7 @@ export default function Dashboard() {
             <div className="boardui-workspace-page">
               {loading ? (
                 <LoadingAccess />
-              ) : currentView !== 'main' && !canAccessView(currentView) ? (
+              ) : !canAccessView(currentView) ? (
                 <NoAccess />
               ) : (
                 <Fragment key={visit}>{renderContent()}</Fragment>

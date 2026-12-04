@@ -36,9 +36,8 @@ export const ROLE_LABELS = {
   consumer:          'Consumer',
 };
 
-// Which views each role can open — kept identical to what the menu shows
-// (components/Sidebar/menu.js), so a page that isn't in someone's menu can't be
-// opened by typing its address either.
+// Allowed views for each staff role. Both the page guard and navigation
+// use canAccessView so they agree on which destinations are available.
 export const ROLE_VIEWS = {
   admin: null, // null = all views (incl. admin-only ones like 'system-health')
   product_manager: [

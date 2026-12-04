@@ -1,12 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
   ArrowLeft01Icon, ArrowRight01Icon, ArrowDown01Icon, Cancel01Icon, CustomerSupportIcon,
 } from '@hugeicons/core-free-icons';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, ROLE_LABELS, STAFF_ROLES } from '../../context/AuthContext';
 import ObzusLogo from '../common/ObzusLogo';
 import useFocusTrap from '../ui/useFocusTrap';
-import { menuForRoles, findInMenu, itemMatches } from './menu';
+import { findInMenu, itemMatches } from './menu';
 import useNavCounts from './useNavCounts';
 
 const Icon = ({ icon, size = 18 }) => <HugeiconsIcon icon={icon} size={size} strokeWidth={1.8} aria-hidden="true" />;
@@ -27,15 +27,14 @@ function badgeFor(item, counts) {
 /**
  * Dashboard menu. Desktop: full menu (248px) or an icon rail (72px) — the
  * choice is remembered by the page (index.jsx). Phones: a drawer opened from
- * ☰ in the header. Groups, roles and badges come from ./menu.js.
+ * ☰ in the header. The layout supplies the permitted groups and destinations.
  */
 export default function Sidebar({
-  collapsed, isMobile, isMobileMenuOpen, onMobileMenuToggle, onToggleCollapse, onViewChange, currentView,
+  menu, collapsed, isMobile, isMobileMenuOpen, onMobileMenuToggle, onToggleCollapse, onViewChange, currentView,
 }) {
   const { roles } = useAuth();
-  const roleKey = (roles || []).join(',');
-  const menu = useMemo(() => menuForRoles(roles || []), [roleKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const counts = useNavCounts({ enabled: !!roleKey, refreshKey: currentView });
+  const roleLabel = roles.filter((role) => STAFF_ROLES.includes(role)).map((role) => ROLE_LABELS[role]).join(' · ');
+  const counts = useNavCounts({ enabled: menu.some((group) => group.items.some((item) => item.count)), refreshKey: currentView });
   const rail = !!collapsed && !isMobile;
   const drawerOpen = isMobile && isMobileMenuOpen;
 
@@ -215,11 +214,11 @@ export default function Sidebar({
       >
         <div className="sb-head">
           {rail ? (
-            <span className="sb-mark" role="img" aria-label="Obzus admin">O</span>
+            <span className="sb-mark" role="img" aria-label={`Obzus · ${roleLabel}`}>O</span>
           ) : (
             <span className="sb-brand">
               <ObzusLogo className="sb-wordmark" height={20} />
-              <span className="sb-brand-sub">ADMIN</span>
+              <span className="sb-brand-sub">{roleLabel}</span>
             </span>
           )}
           {isMobile ? (

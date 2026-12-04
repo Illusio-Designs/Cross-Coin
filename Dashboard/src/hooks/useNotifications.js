@@ -34,7 +34,7 @@ function clearHiddenFlag() {
   hiddenCount = 0;
 }
 
-export function useNotifications() {
+export function useNotifications({ orderAlerts, whatsappAlerts }) {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   // True until the one-time 24h seed below has answered (the bell shows
@@ -64,7 +64,7 @@ export function useNotifications() {
     const sinceRef = { current: sessionStartedAt.toISOString() };
 
     const process = (data) => {
-      for (const order of (data.orders || [])) {
+      for (const order of (orderAlerts ? data.orders || [] : [])) {
         if (new Date(order.createdAt) < sessionStartedAt) continue;
         if (!seenIds.current.orders.has(order.id)) {
           seenIds.current.orders.add(order.id);
@@ -79,7 +79,7 @@ export function useNotifications() {
       }
       // New WhatsApp messages — only inbound (customer messages). Dedup by the
       // inbound message's createdAt so outbound replies never re-trigger.
-      for (const conv of (data.whatsapp || [])) {
+      for (const conv of (whatsappAlerts ? data.whatsapp || [] : [])) {
         const inboundMsg = conv.Messages?.[0];
         if (!inboundMsg) continue;
         if (new Date(inboundMsg.createdAt || conv.last_message_at) < sessionStartedAt) continue;
@@ -152,7 +152,7 @@ export function useNotifications() {
         if (!alive || !res.ok) return;
         const data = await res.json();
         const items = [];
-        for (const order of (data.orders || [])) {
+        for (const order of (orderAlerts ? data.orders || [] : [])) {
           if (new Date(order.createdAt) >= sessionStartedAt) continue;
           if (seenIds.current.orders.has(order.id)) continue;
           seenIds.current.orders.add(order.id);
@@ -162,7 +162,7 @@ export function useNotifications() {
             data: { id: order.id, orderNumber: order.order_number, amount: order.final_amount, paymentType: order.payment_type },
           });
         }
-        for (const conv of (data.whatsapp || [])) {
+        for (const conv of (whatsappAlerts ? data.whatsapp || [] : [])) {
           const inboundMsg = conv.Messages?.[0];
           if (new Date(inboundMsg?.createdAt || conv.last_message_at) >= sessionStartedAt) continue;
           const key = `${conv.id}-${inboundMsg?.createdAt || conv.last_message_at}`;
@@ -218,7 +218,7 @@ export function useNotifications() {
       window.removeEventListener('pageshow', resumeNotificationSound);
       window.removeEventListener('focus', resumeNotificationSound);
     };
-  }, [addNotification]);
+  }, [addNotification, orderAlerts, whatsappAlerts]);
 
   const markAllRead = useCallback(() => {
     setNotifications(prev => prev.map(n => ({ ...n, read: true })));
