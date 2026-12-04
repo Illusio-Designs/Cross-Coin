@@ -10,8 +10,11 @@
 @source "../../components/Dashboard/ComponentPreview.jsx";
 @source "../../pages/login.jsx";
 
-/* Keep Tailwind's utility selectors out of the public site and above the legacy admin reset. */
-@scope (:is(.boardui-signin, .boardui-preview, [data-boardui-component])) {
+/* Scope utilities to component subtrees. Include the immediate parent of a
+   standalone component because scoped rules start below the scope root.
+   On that parent scope, exclude sibling branches without a BoardUI marker. */
+@scope (:is(.boardui-signin, .boardui-preview, [data-boardui-component], :has(> [data-boardui-component])))
+  to (:scope:not(.boardui-signin, .boardui-preview, [data-boardui-component]) > :not([data-boardui-component])) {
   @tailwind utilities source(none);
 }
 

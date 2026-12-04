@@ -39,7 +39,7 @@ router.get('/coupons', isAuthenticated, isOrderManager, report('couponReport'));
 // Admin only — Meta ad spend joined to our orders by campaign / ad set / ad name.
 router.get('/ads', isAuthenticated, isAdmin, report('adsReport'));
 router.get('/google-ads', isAuthenticated, isAdmin, async (req, res) => {
-  const { brandId: brand, startDate, endDate } = req.query;
+  const { brandId: brand, startDate, endDate, mode } = req.query;
   const brandId = brand == null || brand === '' ? null : Number(brand);
   const day = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
   if ((brandId !== null && (!Number.isSafeInteger(brandId) || brandId < 1)) || !day(startDate) || !day(endDate)
@@ -48,10 +48,21 @@ router.get('/google-ads', isAuthenticated, isAdmin, async (req, res) => {
   }
   try {
     const googleAds = require('../services/googleAdsConnectionService.js');
-    const data = brandId === null
-      ? await googleAds.allCampaignReports(startDate, endDate)
-      : await googleAds.campaignReport(brandId, startDate, endDate);
-    res.json({ success: true, ...data });
+    const purchaseOnly = mode === 'ga4-purchase';
+    const { sequelize } = require('../config/db.js');
+    const [data, [fulfillment]] = await Promise.all([
+      brandId === null
+        ? googleAds.allCampaignReports(startDate, endDate, purchaseOnly)
+        : googleAds.campaignReport(brandId, startDate, endDate, purchaseOnly),
+      sequelize.query(`SELECT COUNT(*) AS delivered FROM orders
+        WHERE created_at >= :from AND created_at < :until AND status = 'delivered'
+          ${brandId === null ? '' : 'AND brand_id = :brandId'}`, {
+        replacements: { brandId, from: new Date(`${startDate}T00:00:00+05:30`),
+          until: new Date(Date.parse(`${endDate}T00:00:00+05:30`) + 86400000) },
+        type: require('sequelize').QueryTypes.SELECT,
+      }),
+    ]);
+    res.json({ success: true, ...data, deliveredOrders: Number(fulfillment.delivered) });
   } catch (error) {
     require('../config/logging.js').logger.warn(`[Google Ads] report for brand ${brandId}: ${error.message}`);
     res.status(502).json({ success: false, message: error.message });

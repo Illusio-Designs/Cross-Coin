@@ -67,6 +67,20 @@ async function webhookSummary() {
   };
 }
 
+async function staleShipments() {
+  return q(`SELECT candidates.*,
+      (SELECT MAX(e.createdAt) FROM shipment_webhook_events e WHERE e.waybill = candidates.waybill) AS webhook_at,
+      (SELECT MAX(a.created_at) FROM order_audit_logs a WHERE a.order_id = candidates.id AND a.action = 'tracking_checked') AS manual_check_at
+    FROM (
+      SELECT o.id, o.order_number, COALESCE(NULLIF(s.waybill, ''), o.shipping_waybill) AS waybill, o.status,
+        COALESCE((SELECT MAX(h.created_at) FROM order_status_history h WHERE h.order_id = o.id AND h.status = o.status), o.created_at) AS status_at
+      FROM orders o LEFT JOIN order_shipments s ON s.order_id = o.id
+      WHERE o.status IN ('booked', 'pickup initiated', 'manifested', 'in transit', 'shipped', 'out for delivery', 'undelivered', 'exception')
+      HAVING waybill IS NOT NULL AND waybill <> '' AND status_at < NOW() - INTERVAL 48 HOUR
+      ORDER BY status_at ASC, o.id ASC LIMIT 50
+    ) candidates ORDER BY status_at ASC, id ASC`);
+}
+
 async function overview() {
   const brands = await q('SELECT id, name, display_name, slug, status FROM brands ORDER BY id');
   const fees = await q('SELECT id, orderType, fee, brand_id FROM shipping_fees WHERE brand_id IS NOT NULL');
@@ -212,4 +226,4 @@ async function listWebhookEvents(opts = {}) {
   return { events: rows, total: Number(n || 0), page, pageSize, summary: await webhookSummary() };
 }
 
-module.exports = { overview, saveBrand, listWebhookEvents, webhookSummary };
+module.exports = { staleShipments, overview, saveBrand, listWebhookEvents, webhookSummary };

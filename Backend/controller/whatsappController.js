@@ -387,7 +387,7 @@ async function phoneCollations() {
 // `expr` re-encoded and collated like column `c` (from phoneCollations()).
 const asColumn = (expr, c) => `CONVERT(${expr} USING ${c.cs}) COLLATE ${c.coll}`;
 
-async function buildConversationList(query, { defaultLimit = 30 } = {}) {
+async function buildConversationList(query, { defaultLimit = 30, actorId } = {}) {
   const { sequelize } = require('../config/db.js');
   const { QueryTypes } = require('sequelize');
   const brandId = brandParam(query.brandId);
@@ -402,6 +402,11 @@ async function buildConversationList(query, { defaultLimit = 30 } = {}) {
   const repl = { cut24, limit: limit + Number(preview), offset: (page - 1) * limit };
   if (brandId) { base.push('c.brand_id = :brandId'); repl.brandId = brandId; }
   if (status !== 'all') { base.push('c.status = :status'); repl.status = status; }
+  if (query.owner === 'unassigned') base.push('c.assigned_to IS NULL');
+  if (query.owner === 'mine' && actorId) {
+    base.push('c.assigned_to = :actorId');
+    repl.actorId = actorId;
+  }
   if (q) {
     const ors = ['c.customer_name LIKE :ql', 'c.last_message LIKE :ql'];
     repl.ql = `%${q.replace(/[\\%_]/g, (m) => '\\' + m)}%`;
@@ -432,7 +437,7 @@ async function buildConversationList(query, { defaultLimit = 30 } = {}) {
   }
   const filterSql = { all: '1=1', unread: 'c.unread_count > 0', waiting: WAITING, window_closed: CLOSED, has_order: HAS_ORDER }[filter];
   const columns = preview
-    ? 'c.id, c.brand_id, c.customer_phone, c.customer_name, c.last_message, c.last_message_at, c.unread_count, c.status, c.opted_out, c.agent_notes, c.phone_hash, c.last_inbound_at, c.last_reply_at'
+    ? 'c.id, c.brand_id, c.customer_phone, c.customer_name, c.last_message, c.last_message_at, c.unread_count, c.status, c.assigned_to, c.opted_out, c.agent_notes, c.phone_hash, c.last_inbound_at, c.last_reply_at'
     : Object.values(WhatsappConversation.getAttributes()).map(({ field }) => `c.\`${field}\``).join(', ');
 
   const countPromise = preview ? Promise.resolve([]) : sequelize.query(
@@ -519,7 +524,7 @@ exports.getConversations = async (req, res) => {
   const started = Date.now();
   res.setHeader('Access-Control-Expose-Headers', 'X-Handler-Ms');
   try {
-    const data = await buildConversationList(req.query);
+    const data = await buildConversationList(req.query, { actorId: req.user?.id });
     res.setHeader('X-Handler-Ms', String(Date.now() - started));
     res.json({ success: true, ...data });
   } catch (err) {
@@ -655,7 +660,7 @@ exports.streamUpdates = async (req, res) => {
     const sinceTs    = req.query.since ? new Date(req.query.since) : null;
     // Same filters/search/brand rules as GET /conversations (brandId absent =
     // all brands); first page only.
-    const fetchList = () => buildConversationList({ ...req.query, page: 1 }, { defaultLimit: 40 });
+    const fetchList = () => buildConversationList({ ...req.query, page: 1 }, { defaultLimit: 40, actorId: req.user?.id });
 
     let data = await fetchList();
     const newest = data.conversations[0]?.last_message_at ? new Date(data.conversations[0].last_message_at) : null;
@@ -1712,6 +1717,54 @@ exports.setConversationBrand = async (req, res) => {
     res.json({ success: true, brand_id: brandId });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+const chatRoles = ['admin', 'whatsapp_manager'];
+
+exports.listInboxAgents = async (_req, res) => {
+  try {
+    const { User } = require('../model/userModel.js');
+    const { fn, col, where } = require('sequelize');
+    const agents = await User.findAll({
+      attributes: ['id', 'username'],
+      where: { [Op.or]: [{ role: chatRoles }, ...chatRoles.map(role => where(fn('JSON_CONTAINS', col('roles'), JSON.stringify(role)), 1))] },
+      order: [['username', 'ASC']],
+    });
+    res.json({ success: true, agents });
+  } catch (error) {
+    logger.error('Could not load inbox agents: ' + error.message);
+    res.status(500).json({ success: false, message: 'Could not load the inbox team.' });
+  }
+};
+
+exports.assignConversation = async (req, res) => {
+  const { assignee, expectedAssignee } = req.body || {};
+  const valid = id => id === null || (Number.isSafeInteger(id) && id > 0);
+  if (!valid(assignee) || !valid(expectedAssignee)) {
+    return res.status(400).json({ success: false, message: 'Choose a valid inbox agent.' });
+  }
+  try {
+    const { User } = require('../model/userModel.js');
+    const { hasAnyRole } = require('../middleware/authMiddleware.js');
+    if (assignee !== null && !hasAnyRole(await User.findByPk(assignee), chatRoles)) {
+      return res.status(400).json({ success: false, message: 'This user does not have access to the WhatsApp inbox.' });
+    }
+    const [changed] = await WhatsappConversation.update({ assigned_to: assignee }, {
+      where: { id: req.params.id, assigned_to: expectedAssignee },
+    });
+    if (!changed) {
+      const latest = await WhatsappConversation.findByPk(req.params.id, { attributes: ['assigned_to'] });
+      if (!latest) return res.status(404).json({ success: false, message: 'Conversation not found.' });
+      if (latest.assigned_to !== assignee) {
+        return res.status(409).json({ success: false, message: 'Ownership changed. Check the current assignee and try again.', assigned_to: latest.assigned_to });
+      }
+    }
+    require('../services/notificationService.js').notifyWhatsAppChanged('conversation');
+    res.json({ success: true, assigned_to: assignee });
+  } catch (error) {
+    logger.error('Could not assign WhatsApp conversation: ' + error.message);
+    res.status(500).json({ success: false, message: 'Could not update ownership.' });
   }
 };
 

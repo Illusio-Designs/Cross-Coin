@@ -99,7 +99,7 @@ async function checkConnection(brandId) {
   }
 }
 
-async function campaignReport(brandId, startDate, endDate) {
+async function campaignReport(brandId, startDate, endDate, purchaseOnly = false) {
   const client = await credentials(brandId);
   const account = (await search(client,
     'SELECT customer.descriptive_name, customer.currency_code, customer.time_zone, customer.manager FROM customer'))?.results?.[0]?.customer;
@@ -121,6 +121,33 @@ async function campaignReport(brandId, startDate, endDate) {
     pageToken = data?.nextPageToken;
     if (pageToken && campaigns.length >= 10000) throw new Error('Google Ads returned more than 10,000 campaigns. Select a shorter date range.');
   } while (pageToken);
+  if (purchaseOnly) {
+    const response = await search(client, `SELECT conversion_action.resource_name FROM conversion_action
+      WHERE conversion_action.type = 'GOOGLE_ANALYTICS_4_PURCHASE'
+        AND conversion_action.status = 'ENABLED' AND conversion_action.primary_for_goal = TRUE`);
+    const actions = (response.results || [])
+      .map(row => row.conversionAction?.resourceName)
+      .filter(name => /^customers\/\d+\/conversionActions\/\d+$/.test(name || ''));
+    if (actions.length !== 1 || response.nextPageToken) {
+      throw new Error('Configure exactly one enabled Primary GA4 purchase action in this Google Ads account.');
+    }
+    const purchases = new Map();
+    const purchaseQuery = `SELECT campaign.id, metrics.conversions, metrics.conversions_value FROM campaign
+      WHERE segments.date BETWEEN '${startDate}' AND '${endDate}' AND segments.conversion_action = '${actions[0]}'`;
+    do {
+      const data = await search(client, purchaseQuery, pageToken);
+      for (const result of data.results || []) {
+        purchases.set(String(result.campaign.id), {
+          conversions: Number(result.metrics?.conversions) || 0,
+          conversionValue: Number(result.metrics?.conversionsValue) || 0,
+        });
+      }
+      pageToken = data.nextPageToken;
+    } while (pageToken);
+    for (const campaign of campaigns) {
+      Object.assign(campaign, purchases.get(campaign.id) || { conversions: 0, conversionValue: 0 });
+    }
+  }
   const totals = campaigns.reduce((a, c) => {
     a.impressions += c.impressions; a.clicks += c.clicks; a.spend += c.spend;
     a.conversions += c.conversions; a.conversionValue += c.conversionValue;
@@ -129,7 +156,7 @@ async function campaignReport(brandId, startDate, endDate) {
   return { account: { name: account.descriptiveName || client.customerId, currency: account.currencyCode || 'INR', timeZone: account.timeZone || null }, totals, campaigns };
 }
 
-async function allCampaignReports(startDate, endDate) {
+async function allCampaignReports(startDate, endDate, purchaseOnly = false) {
   const { BrandSetting } = require('../model/brandSettingModel.js');
   const configured = await BrandSetting.findAll({
     attributes: ['brand_id', 'value'],
@@ -144,7 +171,7 @@ async function allCampaignReports(startDate, endDate) {
   }
   const reports = await Promise.all([...advertisers.values()].map(async (brandId) => {
     try {
-      return { brandId, ...(await campaignReport(brandId, startDate, endDate)) };
+      return { brandId, ...(await campaignReport(brandId, startDate, endDate, purchaseOnly)) };
     } catch (error) {
       return { brandId, error: error.message };
     }

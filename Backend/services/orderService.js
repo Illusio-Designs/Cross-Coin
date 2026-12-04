@@ -60,9 +60,12 @@ async function auditLog(orderId, action, performedBy, role, metadata = {}, trans
   const { sequelize } = require('../config/db.js');
   await sequelize.query(`
     INSERT INTO order_audit_logs (order_id, action, performed_by, role, metadata, created_at)
-    VALUES (?, ?, ?, ?, ?, NOW())
+    SELECT ?, ?, ?, ?, CASE WHEN u.id IS NULL THEN audit.metadata
+      ELSE JSON_SET(audit.metadata, '$.actor_name', u.username, '$.actor_roles',
+        JSON_MERGE_PRESERVE(JSON_ARRAY(u.role), COALESCE(u.roles, JSON_ARRAY()))) END, NOW()
+      FROM (SELECT ? AS metadata, ? AS actor_id) audit LEFT JOIN users u ON u.id = audit.actor_id
   `, {
-    replacements: [orderId, action, performedBy, role, JSON.stringify(metadata)],
+    replacements: [orderId, action, performedBy, role, JSON.stringify(metadata), ['user', 'guest', 'customer', 'consumer'].includes(role) ? null : performedBy],
     transaction,
   });
 }

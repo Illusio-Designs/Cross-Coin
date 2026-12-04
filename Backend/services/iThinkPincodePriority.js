@@ -52,6 +52,12 @@ async function ensureTable() {
     priorities MEDIUMTEXT NOT NULL,
     updated_at DATETIME NOT NULL
   ) ENGINE=InnoDB`);
+  await sequelize.query(`CREATE TABLE IF NOT EXISTS ithink_pincode_priority_previous (
+    id TINYINT PRIMARY KEY,
+    priority_month CHAR(7) NOT NULL,
+    priorities MEDIUMTEXT NOT NULL,
+    updated_at DATETIME NOT NULL
+  ) ENGINE=InnoDB`);
 }
 
 async function readSnapshot() {
@@ -66,10 +72,11 @@ async function readSnapshot() {
 async function getSnapshot() {
   if (cache && cache.expiresAt > Date.now()) return cache.snapshot;
   if (!loading) {
-    loading = readSnapshot().then((snapshot) => {
-      cache = { snapshot, expiresAt: Date.now() + CACHE_LIFETIME };
+    const request = readSnapshot().then((snapshot) => {
+      if (loading === request) cache = { snapshot, expiresAt: Date.now() + CACHE_LIFETIME };
       return snapshot;
-    }).finally(() => { loading = undefined; });
+    }).finally(() => { if (loading === request) loading = undefined; });
+    loading = request;
   }
   return loading;
 }
@@ -90,23 +97,67 @@ function summary({ month, priorities, updatedAt, source }) {
   return { month, count: Object.keys(priorities).length, updatedAt, source };
 }
 
-async function importWorkbook(buffer, month) {
+function previewWorkbook(buffer, month) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month < DEFAULT_MONTH) {
     throw invalid('Choose a valid month from November 2026 onwards.');
   }
-  const priorities = parsePriorityWorkbook(buffer);
-  await sequelize.query(`INSERT INTO ithink_pincode_priority (id, priority_month, priorities, updated_at)
-    VALUES (1, :month, :priorities, NOW())
-    ON DUPLICATE KEY UPDATE
-      priorities = IF(priority_month <= :month, :priorities, priorities),
-      updated_at = IF(priority_month <= :month, NOW(), updated_at),
-      priority_month = GREATEST(priority_month, :month)`, {
-    replacements: { month, priorities: JSON.stringify(priorities) },
-  });
-  const snapshot = await readSnapshot();
-  cache = { snapshot, expiresAt: Date.now() + CACHE_LIFETIME };
-  if (snapshot.month > month) throw invalid(`The ${snapshot.month} workbook is already active. Upload the same or a later month.`);
-  return summary(snapshot);
+  return { month, priorities: parsePriorityWorkbook(buffer) };
 }
 
-module.exports = { ensureTable, getCourierPriority, getSummary: async () => summary(await readSnapshot()), importWorkbook, parsePriorityWorkbook };
+async function activeForUpdate(transaction) {
+  await sequelize.query(
+    `INSERT IGNORE INTO ithink_pincode_priority (id, priority_month, priorities, updated_at)
+     VALUES (1, :month, :priorities, NOW())`,
+    { replacements: { month: BUNDLED.month, priorities: JSON.stringify(BUNDLED.priorities) }, transaction },
+  );
+  const [[active]] = await sequelize.query('SELECT * FROM ithink_pincode_priority WHERE id = 1 FOR UPDATE', { transaction });
+  return active;
+}
+
+async function writeActive(month, priorities, transaction) {
+  await sequelize.query('UPDATE ithink_pincode_priority SET priority_month = ?, priorities = ?, updated_at = NOW() WHERE id = 1', {
+    replacements: [month, priorities], transaction,
+  });
+}
+
+async function getSummary() {
+  const [snapshot, [[previous]]] = await Promise.all([
+    readSnapshot(),
+    sequelize.query('SELECT priority_month FROM ithink_pincode_priority_previous WHERE id = 1'),
+  ]);
+  return { ...summary(snapshot), previousMonth: previous?.priority_month || null };
+}
+
+async function importWorkbook(buffer, month) {
+  const { priorities } = previewWorkbook(buffer, month);
+  await sequelize.transaction(async (transaction) => {
+    const active = await activeForUpdate(transaction);
+    if (active.priority_month > month) throw invalid(`The ${active.priority_month} workbook is already active. Upload the same or a later month.`);
+    await sequelize.query(`REPLACE INTO ithink_pincode_priority_previous (id, priority_month, priorities, updated_at)
+      VALUES (1, ?, ?, ?)`, {
+      replacements: [active.priority_month, active.priorities, active.updated_at], transaction,
+    });
+    await writeActive(month, JSON.stringify(priorities), transaction);
+  });
+  cache = undefined;
+  loading = undefined;
+  return getSummary();
+}
+
+async function rollbackWorkbook() {
+  await sequelize.transaction(async (transaction) => {
+    await activeForUpdate(transaction);
+    const [[previous]] = await sequelize.query('SELECT * FROM ithink_pincode_priority_previous WHERE id = 1 FOR UPDATE', { transaction });
+    if (!previous) throw invalid('There is no previous workbook to restore.');
+    await writeActive(previous.priority_month, previous.priorities, transaction);
+    await sequelize.query('DELETE FROM ithink_pincode_priority_previous WHERE id = 1', { transaction });
+  });
+  cache = undefined;
+  loading = undefined;
+  return getSummary();
+}
+
+module.exports = {
+  ensureTable, getCourierPriority, getSummary, importWorkbook, parsePriorityWorkbook, rollbackWorkbook,
+  previewWorkbook: (buffer, month) => summary({ ...previewWorkbook(buffer, month), source: 'preview' }),
+};

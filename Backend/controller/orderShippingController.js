@@ -1527,6 +1527,9 @@ module.exports.refreshOrderTracking = async (req, res) => {
     if (!order) return res.status(404).json({ success: false, message: 'Order not found.' });
     const result = await module.exports.updateOrderStatusFromShipping(order, null, null, null, { refreshLabel: false });
     if (!result.success) return res.status(422).json({ success: false, message: result.error });
+    await orderAuditLog(order.id, 'tracking_checked', req.user?.id || null, 'admin').catch((error) => {
+      logger.warn('Could not record the manual courier check: ' + error.message);
+    });
     return res.json({ ...result, status: order.status, checkedAt: order.shipping_last_synced_at });
   } catch (error) {
     logger.error('Manual AWB refresh failed:', error.message);

@@ -1,3 +1,18 @@
+import { queryClient } from '../lib/queryClient';
+import { dataCache } from './dataCache';
+
+let sessionVersion = 0;
+
+export function getAuthSessionVersion() {
+  return sessionVersion;
+}
+
+export function resetAuthSessionCache() {
+  sessionVersion += 1;
+  queryClient.clear();
+  dataCache.clearAll();
+}
+
 // Installed mobile browsers can deny persistent storage. Keep the session in
 // sessionStorage in that case, and in memory for the current tab as a last resort.
 let memoryToken = null;
@@ -17,6 +32,7 @@ export function getAuthToken() {
 }
 
 export function setAuthToken(token) {
+  if (token !== getAuthToken()) resetAuthSessionCache();
   memoryToken = token;
   if (typeof window === 'undefined') return;
   try { window.localStorage.setItem('token', token); } catch { /* private browsing */ }
@@ -24,6 +40,7 @@ export function setAuthToken(token) {
 }
 
 export function clearAuthToken() {
+  resetAuthSessionCache();
   memoryToken = null;
   if (typeof window === 'undefined') return;
   try { window.localStorage.removeItem('token'); } catch { /* storage blocked */ }
@@ -34,7 +51,9 @@ export function clearAuthToken() {
 export function syncStoredAuthToken() {
   if (typeof window === 'undefined') return memoryToken;
   try {
-    memoryToken = window.localStorage.getItem('token');
+    const token = window.localStorage.getItem('token');
+    if (token !== getAuthToken()) resetAuthSessionCache();
+    memoryToken = token;
   } catch {
     return getAuthToken();
   }

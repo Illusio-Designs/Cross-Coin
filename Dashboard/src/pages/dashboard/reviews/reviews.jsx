@@ -1,7 +1,9 @@
+import { MenuTrigger, Button as MenuButton, Popover, Menu as AriaMenu, MenuItem } from 'react-aria-components';
+import { MENU_POPOVER_SURFACE, MENU_POPOVER_COMPACT, MENU_ITEM, MENU_ITEM_COMPACT, MENU_ITEM_INTERACTIVE } from '../../../components/base/dropdown/menu-styles';
 import { TextareaBase } from '../../../components/base/textarea/textarea';
 import FileChooser from '../../../components/ui/FileChooser';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { FilterChips, Modal, Pagination, Skeleton } from '../../../components/ui';
 import Dropdown from '../../../components/ui/Dropdown';
@@ -104,36 +106,24 @@ const downloadExcelSample = () => {
 };
 
 // Popover menu that closes on outside click / Escape.
-function useDismiss(open, onClose) {
-  const ref = useRef(null);
-  useEffect(() => {
-    if (!open) return undefined;
-    const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
-  }, [open, onClose]);
-  return ref;
-}
-
 function Menu({ label, items, className = '' }) {
-  const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
-  const ref = useDismiss(open, close);
+  const actions = items.filter(Boolean);
   return (
-    <div className={`rvw-menu ${className}`} ref={ref}>
-      <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="rvw-icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{IC.more}</BoardAction>
-      {open && (
-        <div className="rvw-menu-list" role="menu">
-          {items.filter(Boolean).map((it) => (
-            <button key={it.label} type="button" role="menuitem" className={it.danger ? 'danger' : ''}
-              onClick={() => { setOpen(false); it.onClick(); }}>
-              {it.icon}{it.label}
-            </button>
-          ))}
-        </div>
-      )}
+    <div className={`rvw-menu ${className}`} data-boardui-component="">
+      <MenuTrigger>
+        <MenuButton className="rvw-icon-btn" aria-label={label}>{IC.more}</MenuButton>
+        <Popover placement="bottom end" data-boardui-component="" data-boardui-select-popover=""
+          className={`${MENU_POPOVER_SURFACE} ${MENU_POPOVER_COMPACT}`}>
+          <AriaMenu aria-label={label}>
+            {actions.map(item => (
+              <MenuItem key={item.label} id={item.label} textValue={item.label} onAction={item.onClick}
+                className={`${MENU_ITEM} ${MENU_ITEM_COMPACT} ${MENU_ITEM_INTERACTIVE}${item.danger ? ' text-text-error' : ''}`}>
+                {item.icon}{item.label}
+              </MenuItem>
+            ))}
+          </AriaMenu>
+        </Popover>
+      </MenuTrigger>
     </div>
   );
 }

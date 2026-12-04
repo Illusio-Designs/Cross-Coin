@@ -441,76 +441,83 @@ const Orders = ({ initialTab } = {}) => {
         return () => clearTimeout(t);
     }, [filterValue]);
 
-    // Drop stale responses when user types fast / changes filters quickly
-    const requestIdRef = useRef(0);
+    const activeOrdersRequest = useRef(null);
+    const loadedOrdersKey = useRef(null);
+    const latestOrdersLoader = useRef(null);
+    const [ordersRefreshedAt, setOrdersRefreshedAt] = useState(null);
+    const [ordersStale, setOrdersStale] = useState(false);
 
-    const fetchOrders = useCallback(async (page = currentPage, { silent = false, _attempt = 0 } = {}) => {
-        const reqId = ++requestIdRef.current;
-        if (statusFilter === 'problems') { setLoading(false); return; } // the Problems desk loads its own queue
-        let willRetry = false;
-        // Foreground fetches (page change, filter change, manual refresh) set
-        // `loading`: the table shows skeleton rows only when it has no rows yet,
-        // otherwise the current rows stay on screen (dimmed). We DON'T clear the visible rows — a transient network
-        // blip on a cold backend would otherwise blank the whole table. The rows
-        // are swapped only on a successful response; on failure the last-good rows
-        // stay put behind the (dismissible) error. A *silent* fetch (the 30s
-        // background poll) never touches the skeleton.
-        if (!silent) { setError(null); setLoading(true); }
+    const fetchOrders = useCallback(async (page = currentPage, { silent = false, background = false } = {}) => {
+        if (latestOrdersLoader.current !== fetchOrders || statusFilter === 'problems' || (background && activeOrdersRequest.current)) return;
+        const params = {
+            page, limit: itemsPerPage,
+            stage: DESK_STAGE_VALUES.has(statusFilter) ? statusFilter : undefined,
+            status: !DESK_STAGE_VALUES.has(statusFilter) && statusFilter !== 'all' ? statusFilter : undefined,
+            payment_type: paymentTypeFilter !== 'all' ? paymentTypeFilter : undefined,
+            payment_status: paymentStatusFilter !== 'all' ? paymentStatusFilter : undefined,
+            refund_due: refundDueFilter ? 1 : undefined,
+            brand_id: brandFilter !== 'all' ? brandFilter : undefined,
+            search: debouncedSearch || undefined,
+            start_date: statsStartDate || undefined,
+            end_date: statsEndDate || undefined,
+            sort: sortBy, order: sortOrder
+        };
+        Object.keys(params).forEach(key => { if (params[key] === undefined) delete params[key]; });
+        const key = JSON.stringify(params);
+        activeOrdersRequest.current?.abort();
+        const request = new AbortController();
+        activeOrdersRequest.current = request;
+        const keepRows = loadedOrdersKey.current === key;
+        if (!keepRows) {
+            loadedOrdersKey.current = null;
+            setOrders([]);
+            setTotalOrders(0);
+            setTotalPages(0);
+            setOrdersRefreshedAt(null);
+            setOrdersStale(false);
+        }
+        if (!silent || !keepRows) {
+            setError(null);
+            setLoading(true);
+        }
         try {
-            const params = {
-                page, limit: itemsPerPage,
-                stage: DESK_STAGE_VALUES.has(statusFilter) ? statusFilter : undefined,
-                status: !DESK_STAGE_VALUES.has(statusFilter) && statusFilter !== 'all' ? statusFilter : undefined,
-                payment_type: paymentTypeFilter !== 'all' ? paymentTypeFilter : undefined,
-                payment_status: paymentStatusFilter !== 'all' ? paymentStatusFilter : undefined,
-                refund_due: refundDueFilter ? 1 : undefined,
-                brand_id: brandFilter !== 'all' ? brandFilter : undefined,
-                search: debouncedSearch || undefined,
-                start_date: statsStartDate || undefined,
-                end_date: statsEndDate || undefined,
-                sort: sortBy, order: sortOrder
-            };
-            Object.keys(params).forEach(key => { if (params[key] === undefined) delete params[key]; });
-            // forceRefresh=true bypasses the 3-min /api/orders cache so this
-            // dashboard always shows live data after pagination, sync,
-            // status refresh, cancel, etc.
-            const data = await orderService.getAllOrders(params, null, true);
-            // Ignore if a newer request has been issued
-            if (reqId !== requestIdRef.current) return;
-            const ordersList = data.orders || data.data || [];
-            setOrders(ordersList);
-            const totalOrdersCount = data.total || 0;
-            setTotalPages(Math.ceil(totalOrdersCount / itemsPerPage));
-            setTotalOrders(totalOrdersCount);
+            const data = await orderService.getAllOrders(params, request.signal);
+            if (request.signal.aborted) return;
+            loadedOrdersKey.current = key;
+            setOrders(data.orders);
+            setTotalPages(Math.ceil(data.total / itemsPerPage));
+            setTotalOrders(data.total);
+            setOrdersRefreshedAt(new Date());
+            setOrdersStale(false);
             setError(null);
         } catch (err) {
-            if (reqId !== requestIdRef.current) return;
-            // Transient network blips (cold backend boot, worker saturation) show
-            // up as "Network Error" / timeout with no response. Silently auto-retry
-            // once before surfacing anything, so a one-off hiccup self-heals.
-            const isTransient = err?.message === 'Network Error' || err?.code === 'ECONNABORTED' || !err?.response;
-            if (isTransient && _attempt < 1) {
-                willRetry = true;
-                setTimeout(() => {
-                    if (reqId === requestIdRef.current) fetchOrders(page, { silent, _attempt: _attempt + 1 });
-                }, 1500);
-                return;
+            if (request.signal.aborted || err?.code === 'ERR_CANCELED') return;
+            const status = err?.response?.status;
+            const transient = !status || status === 408 || status === 429 || status >= 500;
+            setOrdersStale(transient && keepRows);
+            if (!transient) {
+                loadedOrdersKey.current = null;
+                setOrders([]);
+                setTotalOrders(0);
+                setTotalPages(0);
+                setOrdersRefreshedAt(null);
             }
-            // A failed background poll must not wipe the table the admin is using.
-            if (!silent) {
-                const friendly = err?.message === 'Network Error'
-                    ? "Couldn't reach the server — check your connection and try again. Your orders are safe."
-                    : err?.code === 'ECONNABORTED'
-                        ? 'The server took too long to respond. Please try again.'
-                        : (err?.message || 'Failed to fetch orders');
-                setError(friendly);
+            if (!(transient && keepRows)) {
+                setError(status === 401 || status === 403
+                    ? 'Your session or permissions don’t allow access to these orders.'
+                    : err?.response?.data?.message || err?.message || 'Failed to fetch orders.');
             }
         } finally {
-            if (reqId === requestIdRef.current && !silent && !willRetry) setLoading(false);
+            if (activeOrdersRequest.current === request) {
+                activeOrdersRequest.current = null;
+                setLoading(false);
+            }
         }
     }, [currentPage, itemsPerPage, statusFilter, paymentTypeFilter, paymentStatusFilter, refundDueFilter, brandFilter, debouncedSearch, statsStartDate, statsEndDate, sortBy, sortOrder]);
 
-    // Live tab counts (refreshed with every list load).
+    latestOrdersLoader.current = fetchOrders;
+
+    // Refresh tab counts alongside the live list.
     const deskRequest = useRef(0);
     const fetchDeskCounts = useCallback(async () => {
         const request = ++deskRequest.current;
@@ -522,7 +529,7 @@ const Orders = ({ initialTab } = {}) => {
             if (request === deskRequest.current) setDeskSnapshot({ brand: brandFilter, counts: { ...r?.counts, problems_total: p?.counts?.all } });
         } catch { /* counts are optional */ }
     }, [brandFilter]);
-    useEffect(() => { fetchDeskCounts(); }, [fetchDeskCounts, orders]);
+    useEffect(() => { fetchDeskCounts(); }, [fetchDeskCounts]);
 
     const fetchAllOrdersForStats = useCallback(async () => {
         try {
@@ -922,54 +929,51 @@ const Orders = ({ initialTab } = {}) => {
 
     // ── One-shot init: stats panel + label stats (orders fetched by effects below) ──
     useEffect(() => {
-        fetchAllOrdersForStats();
         fetchLabelStats();
         brandService.getAllBrands(true).then(r => { if (r.success) setBrands(r.data || []); }).catch(() => {});
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Real-time polling for label status (every 60 seconds) — only while
-    // "Live" is on. The refresh is silent (keeps the current rows visible
-    // instead of blanking the table to a skeleton), and the admin can pause
-    // it entirely with the Live toggle so nothing moves under them.
-    useEffect(() => {
-        if (!liveUpdates) return;
-        const timer = setInterval(() => {
-            fetchLabelStats();
-            if (!loading) fetchOrders(currentPage, { silent: true });
-        }, 60000);
-        return () => clearInterval(timer);
-    }, [currentPage, loading, liveUpdates, fetchLabelStats, fetchOrders]);
-
     const hasActiveBookingRetry = orders.some(row => !orderWaybill(row) && bookingRecoveryStatus(row.shipping_sync_error)?.active);
-    useEffect(() => {
-        if (!liveUpdates || loading || !hasActiveBookingRetry) return;
-        const timer = setInterval(() => {
-            if (!document.hidden) fetchOrders(currentPage, { silent: true });
-        }, 4000);
-        return () => clearInterval(timer);
-    }, [currentPage, loading, liveUpdates, hasActiveBookingRetry, fetchOrders]);
-
-    const orderRefreshPending = useRef(false);
     useEffect(() => {
         if (!liveUpdates || statusFilter === 'problems') return;
         let timer;
-        const refresh = () => {
-            orderRefreshPending.current = true;
-            if (loading) return;
-            clearTimeout(timer);
-            timer = setTimeout(() => {
-                orderRefreshPending.current = false;
-                fetchOrders(currentPage, { silent: true });
+        let disposed = false;
+        let lastCountsRefresh = Date.now();
+        const refresh = async () => {
+            await fetchOrders(currentPage, { silent: true, background: true });
+            if (disposed) return;
+            if (Date.now() - lastCountsRefresh >= 60_000) {
+                lastCountsRefresh = Date.now();
+                fetchLabelStats();
                 fetchDeskCounts();
-            }, 150);
+            }
+            if (!timer) run(hasActiveBookingRetry ? 4000 : 60_000);
+        };
+        const run = (delay) => {
+            clearTimeout(timer);
+            if (!disposed && !document.hidden) timer = setTimeout(() => {
+                timer = null;
+                refresh();
+            }, delay);
         };
         const onOrder = (event) => {
-            if (brandFilter === 'all' || !event.detail?.brandId || String(event.detail.brandId) === String(brandFilter)) refresh();
+            if (brandFilter === 'all' || !event.detail?.brandId || String(event.detail.brandId) === String(brandFilter)) run(150);
+        };
+        const onVisibility = () => {
+            clearTimeout(timer);
+            timer = null;
+            if (!document.hidden) run(0);
         };
         window.addEventListener('dashboard-order-created', onOrder);
-        if (orderRefreshPending.current && !loading) refresh();
-        return () => { clearTimeout(timer); window.removeEventListener('dashboard-order-created', onOrder); };
-    }, [brandFilter, currentPage, fetchDeskCounts, fetchOrders, liveUpdates, loading, statusFilter]);
+        document.addEventListener('visibilitychange', onVisibility);
+        run(hasActiveBookingRetry ? 4000 : 60_000);
+        return () => {
+            disposed = true;
+            clearTimeout(timer);
+            window.removeEventListener('dashboard-order-created', onOrder);
+            document.removeEventListener('visibilitychange', onVisibility);
+        };
+    }, [brandFilter, currentPage, fetchDeskCounts, fetchLabelStats, fetchOrders, hasActiveBookingRetry, liveUpdates, statusFilter]);
 
     // Stats panel re-fetches when its date range changes
     useEffect(() => { fetchAllOrdersForStats(); }, [fetchAllOrdersForStats]);
@@ -987,9 +991,13 @@ const Orders = ({ initialTab } = {}) => {
     // fetchOrders depends on every filter, so this effect re-runs whenever any of them change.
     // The Problems tab shows its own queue — only its tab count needs a refresh.
     useEffect(() => {
-        if (statusFilter === 'problems') { ++requestIdRef.current; setLoading(false); fetchDeskCounts(); return; }
-        fetchOrders(currentPage);
-    }, [fetchOrders, currentPage]); // eslint-disable-line react-hooks/exhaustive-deps
+        if (statusFilter === 'problems') {
+            setLoading(false);
+        } else {
+            fetchOrders(currentPage);
+        }
+        return () => activeOrdersRequest.current?.abort();
+    }, [fetchOrders, currentPage, statusFilter]);
 
     const handleSearchChange = (e) => setFilterValue(e.target.value);
 
@@ -1461,6 +1469,12 @@ const Orders = ({ initialTab } = {}) => {
                 onCancel={() => setRtoReceiptPrompt(null)}
             />
             <div className="dashboard-page">
+                {ordersStale && statusFilter !== 'problems' && (
+                    <p role="status">
+                        Orders could not refresh. Showing results from {ordersRefreshedAt?.toLocaleTimeString('en-IN')}.
+                        {' '}<Button variant="secondary" size="sm" onClick={() => fetchOrders(currentPage)}>Refresh orders</Button>
+                    </p>
+                )}
                 {error && (
                     <div role="alert" style={{
                         background: 'var(--ds-color-danger-bg)', border: '1px solid var(--ds-color-danger)',

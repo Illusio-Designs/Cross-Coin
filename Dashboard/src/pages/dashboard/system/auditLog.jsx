@@ -7,7 +7,7 @@ import { adminAuditService } from '../../../services';
 import styles from './auditLog.module.css';
 
 const AREAS = {
-  orders: 'Orders', problems: 'Delivery problems', returns: 'Returns', whatsapp: 'WhatsApp',
+  orders: 'Orders', problems: 'Delivery problems', returns: 'Returns', whatsapp: 'WhatsApp', whatsapp_assignment: 'WhatsApp assignments', shipping: 'Shipping',
   settings: 'Settings', jobs: 'System jobs', catalogue: 'Catalogue and website', staff: 'Staff accounts',
 };
 const ACTIONS = {

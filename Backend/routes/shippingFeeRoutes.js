@@ -17,6 +17,10 @@ router.get('/admin/overview', isAuthenticated, isOrderManager, async (req, res) 
     try { res.json({ success: true, ...(await shippingAdmin.overview()) }); }
     catch (err) { res.status(500).json({ success: false, message: err.message }); }
 });
+router.get('/admin/stale-shipments', isAuthenticated, isOrderManager, async (_req, res) => {
+    try { res.json({ success: true, rows: await shippingAdmin.staleShipments() }); }
+    catch { res.status(503).json({ success: false, message: 'Could not load delayed shipments.' }); }
+});
 // Save one brand: { prepaidFee, codFee, offerCod, freeOver, codMax }
 router.put('/admin/brand/:brandId', isAuthenticated, isOrderManager, async (req, res) => {
     try {
@@ -33,15 +37,22 @@ router.get('/admin/pincode-priority', isAuthenticated, isOrderManager, async (_r
     try { res.json({ success: true, ...(await priorityWorkbook.getSummary()) }); }
     catch { res.status(503).json({ success: false, message: 'The courier priority workbook is temporarily unavailable.' }); }
 });
-router.post('/admin/pincode-priority', isAuthenticated, isAdmin, (req, res) => {
-    receiveWorkbook(req, res, async (uploadError) => {
+function uploadPriority(run) {
+    return (req, res) => receiveWorkbook(req, res, async (uploadError) => {
         if (uploadError) return res.status(400).json({ success: false, message: 'Choose a single .xlsx workbook up to 8 MB.' });
         try {
-            res.json({ success: true, ...(await priorityWorkbook.importWorkbook(req.file?.buffer, String(req.body?.month || ''))) });
+            res.json({ success: true, ...(await run(req.file?.buffer, String(req.body?.month || ''))) });
         } catch (error) {
-            res.status(error.status || 500).json({ success: false, message: error.status ? error.message : 'Could not save the priority workbook.' });
+            res.status(error.status || 500).json({ success: false, message: error.status ? error.message : 'Could not process the priority workbook.' });
         }
     });
+}
+const auditWorkbook = require('../services/adminAuditService.js').auditMutation('shipping', 'Courier priority workbook');
+router.post('/admin/pincode-priority/preview', isAuthenticated, isAdmin, uploadPriority(priorityWorkbook.previewWorkbook));
+router.post('/admin/pincode-priority', isAuthenticated, isAdmin, auditWorkbook, uploadPriority(priorityWorkbook.importWorkbook));
+router.post('/admin/pincode-priority/rollback', isAuthenticated, isAdmin, auditWorkbook, async (_req, res) => {
+    try { res.json({ success: true, ...(await priorityWorkbook.rollbackWorkbook()) }); }
+    catch (error) { res.status(error.status || 500).json({ success: false, message: error.status ? error.message : 'Could not restore the priority workbook.' }); }
 });
 
 // Public routes

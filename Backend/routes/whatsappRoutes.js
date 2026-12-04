@@ -48,6 +48,9 @@ router.post('/test', isAuthenticated, isAdmin, ctrl.testConnection);
 
 // ── Conversations / Inbox ─────────────────────────────────────────────────────
 router.get('/stream',                           isAuthenticated, isWhatsappManager, ctrl.streamUpdates);
+router.get('/inbox-agents', isAuthenticated, isWhatsappManager, ctrl.listInboxAgents);
+router.put('/conversations/:id/assignee', isAuthenticated, isWhatsappManager,
+  require('../services/adminAuditService.js').auditMutation('whatsapp_assignment', 'Inbox assignment'), ctrl.assignConversation);
 router.get('/conversations',                    isAuthenticated, isWhatsappManager, ctrl.getConversations);
 router.get('/conversations/:id/messages',       isAuthenticated, isWhatsappManager, ctrl.getMessages);
 // Orders, totals and the 24-hour reply window for the panel beside a chat.

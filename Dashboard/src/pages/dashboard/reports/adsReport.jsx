@@ -348,7 +348,7 @@ function DiagnosisPanel({ diagnosis, showSpend }) {
   );
 }
 
-function GoogleCampaigns({ accounts, from, to, showStore }) {
+function GoogleCampaigns({ accounts, from, to, showStore, purchaseOnly }) {
   const [search, setSearch] = useState('');
   const rows = accounts.flatMap(({ account, brandId, campaigns }) =>
     campaigns.map(row => ({ ...row, id: `${brandId}:${row.id}`, store: account.name, currency: account.currency })))
@@ -363,7 +363,7 @@ function GoogleCampaigns({ accounts, from, to, showStore }) {
     { header: 'Spend', accessor: 'spend', align: 'right', cell: (row) => adMoney(row.spend, row.currency, true) },
     { header: 'Impressions', accessor: 'impressions', align: 'right', cell: (row) => num(row.impressions) },
     { header: 'Clicks', accessor: 'clicks', align: 'right', cell: (row) => num(row.clicks) },
-    { header: 'Conversions', accessor: 'conversions', align: 'right', cell: (row) => num(row.conversions) },
+    { header: purchaseOnly ? 'GA4 purchases' : 'Conversions', accessor: 'conversions', align: 'right', cell: (row) => num(row.conversions) },
     { header: 'Conversion value', accessor: 'conversionValue', align: 'right', cell: (row) => adMoney(row.conversionValue, row.currency, true) },
     { header: 'Google ROAS', accessor: 'roas', align: 'right', cell: (row) => xr(roas(row)) },
   ];
@@ -375,7 +375,7 @@ function GoogleCampaigns({ accounts, from, to, showStore }) {
     { label: 'Currency', value: (row) => row.currency },
   ], visible);
 
-  return <Panel title="Google Ads campaigns" subtitle="Conversions and ROAS use the actions configured in Google Ads." className={styles.campaigns}>
+  return <Panel title="Google Ads campaigns" subtitle={purchaseOnly ? "Purchases and ROAS use the Primary GA4 purchase action." : "Conversions and ROAS use the actions configured in Google Ads."} className={styles.campaigns}>
     <div className={styles.tableControls}>
       <div className={styles.search}>
         <Input label="Search Google Ads campaigns" type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
@@ -395,6 +395,8 @@ export default function AdsReport() {
   const [path, setPath] = useState([]); // [{ campaign, brandId }, { adset }]
   const [section, setSection] = useState('overview');
   const [platform, setPlatform] = useState('all');
+  const [googleMode, setGoogleMode] = useState('all');
+  const purchaseOnly = googleMode === 'ga4-purchase';
   const showMeta = platform !== 'google';
   const showGoogle = platform !== 'meta';
   const [metrics, setMetrics] = useState('sales');
@@ -420,8 +422,8 @@ export default function AdsReport() {
   });
 
   const google = useQuery({
-    queryKey: ['reports', 'google-ads', brandId, from, to],
-    queryFn: () => googleAdsReportService.get(brandId || undefined, from, to),
+    queryKey: ['reports', 'google-ads', brandId, from, to, googleMode],
+    queryFn: () => googleAdsReportService.get(brandId || undefined, from, to, googleMode),
     enabled: hasRange && showGoogle && ['overview', 'campaigns'].includes(section),
     staleTime: 60 * 1000,
     retry: false,
@@ -700,6 +702,10 @@ export default function AdsReport() {
             </> : null}
           </> : null}
           {showGoogle && ['overview', 'campaigns'].includes(section) ? <>
+            <Select label="Google conversion metric" value={googleMode} onChange={setGoogleMode} options={[
+              { value: 'all', label: 'Configured conversions' }, { value: 'ga4-purchase', label: 'GA4 purchases' },
+            ]} />
+            {google.data?.deliveredOrders != null && <StatTile label="Orders placed in this range and since delivered (all channels)" value={num(google.data.deliveredOrders)} />}
             {google.isLoading ? <SkeletonKpis count={4} label="Loading Google Ads…" /> : null}
             {google.error ? <Panel title="Google Ads report unavailable"><ErrorState message={google.error.response?.data?.message || google.error.message} onRetry={() => google.refetch()} /></Panel> : null}
             {google.data?.unavailable?.length ? <Panel title="Some Google Ads accounts are unavailable" actions={<Button variant="secondary" size="sm" disabled={google.isFetching} onClick={() => google.refetch()}>Retry</Button>}>
@@ -714,11 +720,11 @@ export default function AdsReport() {
                 <StatTile label="Ad spend" value={googleSpend} />
                 <StatTile label="Impressions" value={num(googleTotals.impressions)} />
                 <StatTile label="Clicks" value={num(googleTotals.clicks)} />
-                <StatTile label="Conversions" value={num(googleTotals.conversions)} />
+                <StatTile label={purchaseOnly ? "GA4 purchases" : "Conversions"} value={num(googleTotals.conversions)} />
                 <StatTile label="Google ROAS" value={googleCurrencies.length === 1 && googleTotals.spend > 0 ? xr(googleTotals.conversionValue / googleTotals.spend) : '—'} />
               </StatGrid>
             </Panel> : null}
-            {googleAvailable && section === 'campaigns' ? <GoogleCampaigns accounts={googleAccounts} from={from} to={to} showStore={allStores} /> : null}
+            {googleAvailable && section === 'campaigns' ? <GoogleCampaigns accounts={googleAccounts} from={from} to={to} showStore={allStores} purchaseOnly={purchaseOnly} /> : null}
           </> : null}
         </>}
       </div>

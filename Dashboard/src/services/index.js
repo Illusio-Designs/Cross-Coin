@@ -5,7 +5,7 @@ import { rateLimiter } from '../utils/rateLimiter';
 import { retryHandler } from '../utils/retryHandler';
 import { dataCache } from '../utils/dataCache';
 import { monitoring } from '../utils/monitoring';
-import { getAuthToken } from '../utils/authToken';
+import { getAuthSessionVersion, getAuthToken } from '../utils/authToken';
 
 // Drop every cached list response for an endpoint (all param combinations), so
 // the next list fetch after a create/update/delete hits the API.
@@ -137,6 +137,7 @@ adminApi.interceptors.request.use(
   (config) => {
     // Track request start time
     config.startTime = Date.now();
+    config.authSessionVersion = getAuthSessionVersion();
 
     // Same write/upload-aware timeout as the public api interceptor.
     // Without this, the admin's POST /api/products (create) and
@@ -171,6 +172,7 @@ adminApi.interceptors.request.use(
 
 adminApi.interceptors.response.use(
   (response) => {
+    if (response.config.authSessionVersion !== getAuthSessionVersion()) throw new axios.CanceledError();
     if (typeof window !== 'undefined' && monitoring) {
       const startTime = response.config?.startTime || Date.now();
       const duration = Date.now() - startTime;
@@ -183,6 +185,7 @@ adminApi.interceptors.response.use(
     return response;
   },
   (error) => {
+    if (error.config && error.config.authSessionVersion !== getAuthSessionVersion()) throw new axios.CanceledError();
     if (typeof window !== 'undefined' && monitoring) {
       const startTime = error.config?.startTime || Date.now();
       const duration = Date.now() - startTime;
@@ -231,22 +234,26 @@ const handleApiError = (error) => {
 // Rate-limited + Retry API call wrapper
 // Prevents API overload AND handles transient failures with exponential backoff
 const makeRateLimitedCall = async (endpoint, requestFn, dedupeKey = null, enableRetry = true) => {
-  // Wait for rate limit slot to be available
+  const session = getAuthSessionVersion();
   await rateLimiter.waitForSlot(endpoint);
+  const run = () => {
+    if (session !== getAuthSessionVersion()) throw new axios.CanceledError();
+    return requestFn();
+  };
 
   // Wrapper function that applies retry logic
-  const wrappedFn = enableRetry ? () => retryHandler.executeWithRetry(requestFn, {
+  const wrappedFn = enableRetry ? () => retryHandler.executeWithRetry(run, {
     maxRetries: 2, // 2 retries = 3 total attempts
     onRetry: ({ attempt, maxRetries, delay, error }) => {
       if (typeof console !== 'undefined' && console.warn) {
         console.warn(`API retry: ${endpoint} attempt ${attempt}/${maxRetries + 1} after ${Math.round(delay)}ms due to: ${error.message}`);
       }
     },
-  }) : requestFn;
+  }) : run;
 
   // If deduping key provided, use deduplication to prevent concurrent duplicates
   if (dedupeKey) {
-    return rateLimiter.deduplicateRequest(dedupeKey, wrappedFn);
+    return rateLimiter.deduplicateRequest(`${session}:${dedupeKey}`, wrappedFn);
   }
 
   return wrappedFn();
@@ -369,9 +376,9 @@ export const metaAdsService = {
 };
 
 export const googleAdsReportService = {
-  get: async (brandId, startDate, endDate) => {
+  get: async (brandId, startDate, endDate, mode) => {
     const { data } = await adminApi.get('/api/reports/google-ads', {
-      params: { brandId, startDate, endDate }, timeout: 45000,
+      params: { brandId, startDate, endDate, mode }, timeout: 45000,
     });
     if (!data?.success) throw new Error(data?.message || 'Could not load Google Ads');
     return data;
@@ -454,12 +461,14 @@ export const googleAnalyticsService = {
 // COD limit, courier account + webhook summary).
 export const shippingFeeService = {
   getPincodePriority: async () => (await adminApi.get('/api/shipping-fees/admin/pincode-priority')).data,
-  uploadPincodePriority: async (file, month) => {
+  uploadPincodePriority: async (file, month, preview = false) => {
     const form = new FormData();
     form.append('workbook', file);
     form.append('month', month);
-    return (await adminApi.post('/api/shipping-fees/admin/pincode-priority', form, { timeout: 60000 })).data;
+    return (await adminApi.post(`/api/shipping-fees/admin/pincode-priority${preview ? '/preview' : ''}`, form, { timeout: 60000 })).data;
   },
+  rollbackPincodePriority: async () => (await adminApi.post('/api/shipping-fees/admin/pincode-priority/rollback')).data,
+  getStaleShipments: async () => (await adminApi.get('/api/shipping-fees/admin/stale-shipments')).data,
   getAdminOverview: async () => {
     try {
       const response = await adminApi.get("/api/shipping-fees/admin/overview");
@@ -616,44 +625,11 @@ export const orderService = {
     }
   },
 
-  getAllOrders: async (params = {}, signal = null, forceRefresh = false) => {
-    const cacheKey = JSON.stringify(params);
-
-    // Check cache first (unless force refresh)
-    if (!forceRefresh) {
-      const cached = dataCache.get('/api/orders', params);
-      if (cached) return cached;
-    }
-
-    return makeRateLimitedCall('/api/orders', async () => {
-      try {
-        const config = { params };
-        if (signal) config.signal = signal;
-        const response = await adminApi.get("/api/orders", config);
-        const validated = validatePaginatedResponse(response.data);
-        const result = {
-          orders: validated.items,
-          data: validated.items,
-          total: validated.total,
-          page: validated.page,
-          pages: validated.pages,
-          limit: validated.limit
-        };
-        // Cache successful response
-        dataCache.set('/api/orders', result, params, 3 * 60 * 1000); // 3 min TTL
-        return result;
-      } catch (error) {
-        if (error.name === 'CanceledError') {
-          const emptyResult = { orders: [], data: [], total: 0, page: 1, pages: 0, limit: 10 };
-          return emptyResult;
-        }
-        // Try to use stale cache on error
-        const stale = dataCache.getStale('/api/orders', params);
-        if (stale) return stale;
-        throw new Error(getErrorMessage(error.response?.data || error.message));
-      }
-    }, `orders_list_${cacheKey}`);
-  },
+  getAllOrders: async (params = {}, signal) => makeRateLimitedCall('/api/orders', async () => {
+    const response = await adminApi.get('/api/orders', { params, signal });
+    const { items, total, page, pages, limit } = validatePaginatedResponse(response.data);
+    return { orders: items, data: items, total, page, pages, limit };
+  }),
 
   getOrderById: async (id, signal = null) => {
     return makeRateLimitedCall(`/api/orders/${id}`, async () => {

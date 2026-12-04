@@ -60,7 +60,9 @@ function auditMutation(area, resource) {
 const SOURCES = [
   { table: 'order_audit_logs', area: 'orders', actor: 'a.performed_by', date: 'a.created_at', action: 'a.action',
     resource: "COALESCE(o.order_number, CONCAT('Order #', a.order_id))", join: 'LEFT JOIN orders o ON o.id = a.order_id',
-    condition: "COALESCE(a.role, '') NOT IN ('user', 'guest', 'consumer')" },
+    condition: "COALESCE(a.role, '') NOT IN ('user', 'guest', 'consumer')",
+    recordedName: "JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(a.metadata), a.metadata, NULL), '$.actor_name'))",
+    recordedRoles: "JSON_EXTRACT(IF(JSON_VALID(a.metadata), a.metadata, NULL), '$.actor_roles')"  },
   { table: 'exception_events', area: 'problems', actor: 'a.actor_id', date: 'a.created_at', action: "'case_update'",
     resource: "COALESCE(o.order_number, CONCAT(UPPER(a.kind), ' #', a.ref_id))", join: 'LEFT JOIN orders o ON o.id = a.order_id' },
   { table: 'returns', area: 'returns', actor: 'a.reviewed_by', date: 'a.reviewed_at', action: "'return_reviewed'",
@@ -71,7 +73,7 @@ const SOURCES = [
     resource: 'a.setting_key' },
   { table: 'job_runs', area: 'jobs', actor: 'a.triggered_by', date: 'a.started_at', action: "'manual_job'",
     resource: 'a.job_key' },
-  ...['catalogue', 'staff'].map((area) => ({
+  ...['catalogue', 'staff', 'whatsapp_assignment', 'shipping'].map((area) => ({
     table: 'admin_audit_events', area, actor: 'a.actor_id', date: 'a.created_at', action: 'a.action',
     resource: 'a.resource', snapshot: true,
   })),
@@ -113,17 +115,19 @@ async function list({ user, role, area, days, page } = {}) {
   }
 
   const queries = sources.filter((s) => tableNames.has(s.table)).map((s) => {
+    const recordedName = s.snapshot ? 'a.actor_name' : s.recordedName || 'NULL';
+    const recordedRoles = s.snapshot ? 'a.roles' : s.recordedRoles || 'NULL';
     const conditions = [
       `${s.date} >= :since`, `${s.actor} IS NOT NULL`, s.condition,
-      s.snapshot ? `a.area = '${s.area}'` : `(${currentRolesSql})`,
+      s.snapshot && `a.area = '${s.area}'`,
       userId && `${s.actor} = :userId`,
-      matchRole && (s.snapshot ? 'JSON_CONTAINS(a.roles, :roleJson)' : '(u.role = :matchRole OR JSON_CONTAINS(u.roles, :roleJson))'),
+      matchRole && `JSON_CONTAINS(${recordedRoles}, :roleJson)`,
     ].filter(Boolean);
     return `SELECT a.id, '${s.area}' AS area, ${s.actor} AS user_id, ${s.date} AS occurred_at,
        CONVERT(${s.action} USING utf8mb4) COLLATE utf8mb4_unicode_ci AS action,
        CONVERT(${s.resource} USING utf8mb4) COLLATE utf8mb4_unicode_ci AS resource,
-       ${s.snapshot ? 'CONVERT(a.actor_name USING utf8mb4) COLLATE utf8mb4_unicode_ci' : 'NULL'} AS recorded_name,
-       ${s.snapshot ? 'CAST(a.roles AS CHAR)' : 'NULL'} AS recorded_roles
+       CONVERT(${recordedName} USING utf8mb4) COLLATE utf8mb4_unicode_ci AS recorded_name,
+       CAST(${recordedRoles} AS CHAR) AS recorded_roles
       FROM ${s.table} a LEFT JOIN users u ON u.id = ${s.actor} ${s.join || ''}
       WHERE ${conditions.join(' AND ')}`;
   });
@@ -139,9 +143,7 @@ async function list({ user, role, area, days, page } = {}) {
   const events = rows.map((row) => ({
     id: `${row.area}:${row.id}`, area: row.area, at: row.occurred_at, action: row.action, resource: row.resource,
     userId: row.user_id, userName: row.recorded_name || row.current_name || `User #${row.user_id}`,
-    roles: [...new Set(row.recorded_roles
-      ? parseRoles(row.recorded_roles)
-      : [row.primary_staff_role, ...parseRoles(row.extra_staff_roles)])].filter((r) => STAFF_ROLES.includes(r)),
+    roles: [...new Set(parseRoles(row.recorded_roles))].filter((r) => STAFF_ROLES.includes(r)),
   }));
   return { events, staff, page: pageNumber, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)), total };
 }

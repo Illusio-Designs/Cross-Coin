@@ -1,8 +1,9 @@
+import FileChooser from '../../../components/ui/FileChooser';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
-import { PageHeader, StatusPill, KpiTile, KpiGrid, FilterChips, EmptyState, ErrorState, Skeleton, SkeletonKpis, SkeletonTableRows, Button, Input } from "../../../components/ui";
+import { PageHeader, StatusPill, KpiTile, KpiGrid, FilterChips, EmptyState, ErrorState, Skeleton, SkeletonKpis, SkeletonTableRows, Button, Input, ConfirmBar, Table } from "../../../components/ui";
 import { useAuth } from "../../../context/AuthContext";
 import Dropdown from "../../../components/ui/Dropdown";
 import { shippingFeeService, orderService, trafficReportService } from "../../../services";
@@ -424,7 +425,8 @@ function PincodePriorityCard() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const fileRef = useRef(null);
+  const [preview, setPreview] = useState(null);
+  const [confirmRollback, setConfirmRollback] = useState(false);
 
   async function upload(event) {
     event.preventDefault();
@@ -433,13 +435,31 @@ function PincodePriorityCard() {
     setMessage("");
     setError("");
     try {
-      const saved = await shippingFeeService.uploadPincodePriority(file, month);
+      const saved = await shippingFeeService.uploadPincodePriority(file, month, !preview);
+      if (!preview) { setPreview(saved); return; }
+      setPreview(null);
       client.setQueryData(["pincodePriority"], saved);
       setFile(null);
-      if (fileRef.current) fileRef.current.value = "";
       setMessage(`Priority updated for ${num(saved.count)} pincodes.`);
     } catch (failure) {
       setError(failure.response?.data?.message || "Couldn’t upload the workbook.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function rollback() {
+    setSaving(true);
+    setMessage("");
+    setError("");
+    try {
+      const saved = await shippingFeeService.rollbackPincodePriority();
+      client.setQueryData(["pincodePriority"], saved);
+      setConfirmRollback(false);
+      setPreview(null);
+      setMessage(`Restored ${saved.month} for ${num(saved.count)} pincodes.`);
+    } catch (failure) {
+      setError(failure.response?.data?.message || "Couldn’t restore the workbook.");
     } finally {
       setSaving(false);
     }
@@ -456,20 +476,52 @@ function PincodePriorityCard() {
         <form onSubmit={upload}>
           <div className="oss-grid">
             <Input type="month" label="Workbook month" value={month} min={summary.data?.month || "2026-11"} required disabled={saving}
-              onChange={(event) => setMonth(event.target.value)} />
-            <label className="oss-label">
-              Priority workbook (.xlsx)
-              <input ref={fileRef} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                disabled={saving} required onChange={(event) => setFile(event.target.files?.[0] || null)} />
-            </label>
+              onChange={(event) => { setMonth(event.target.value); setPreview(null); }} />
+            <div className="oss-label">
+              <label htmlFor="priority-file">Priority workbook (.xlsx)</label>
+              <FileChooser id="priority-file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                disabled={saving} onFiles={([next]) => { setFile(next); setPreview(null); }}>
+                {file?.name || "Choose workbook"}
+              </FileChooser>
+            </div>
           </div>
           {error && <p className="oss-bad" role="alert">{error}</p>}
           {message && <p role="status">{message}</p>}
           <div className="oss-row-end">
-            <Button type="submit" disabled={!file || !month} loading={saving}>Replace active workbook</Button>
+            {summary.data?.previousMonth && (
+              <Button type="button" variant="secondary" disabled={saving}
+                onClick={() => setConfirmRollback(true)}>Restore previous workbook</Button>
+            )}
+            <Button type="submit" disabled={!file || !month} loading={saving}>
+              {preview ? "Activate workbook" : "Preview workbook"}
+            </Button>
           </div>
+          {preview && <p role="status">{preview.month} · {num(preview.count)} validated pincodes. Activate to replace the current workbook.</p>}
+          {confirmRollback && <ConfirmBar message={`Restore the previous workbook (${summary.data?.previousMonth}) across all stores?`}
+            confirmLabel="Restore workbook" cancelLabel="Keep current" busy={saving} onConfirm={rollback} onCancel={() => setConfirmRollback(false)} />}
         </form>
       )}
+    </section>
+  );
+}
+
+function StaleShipments() {
+  const shipments = useQuery({ queryKey: ["staleShipments"], queryFn: shippingFeeService.getStaleShipments, staleTime: 60_000 });
+  const columns = [
+    { header: "Order", cell: (row) => <Button variant="secondary" size="sm" onClick={() => openOrder(row.order_number)}>{row.order_number}</Button> },
+    { header: "AWB", accessor: "waybill" },
+    { header: "Courier status", cell: (row) => statusWord(row.status) },
+    { header: "Last status change", cell: (row) => row.status_at ? when(row.status_at) : "—" },
+    { header: "Last webhook", cell: (row) => row.webhook_at ? when(row.webhook_at) : "—" },
+    { header: "Last manual check", cell: (row) => row.manual_check_at ? when(row.manual_check_at) : "—" },
+  ];
+  return (
+    <section className="oss-card" aria-labelledby="stale-shipments">
+      <h2 id="stale-shipments" className="oss-h2">Shipments without a status change</h2>
+      <p className="oss-sub">Up to 50 active shipments with no status change for 48 hours. Open an order to check its AWB.</p>
+      {shipments.error ? <ErrorState message="Couldn’t load delayed shipments." onRetry={shipments.refetch} /> :
+        <Table columns={columns} data={shipments.data?.rows || []} loading={shipments.isPending} cardOnMobile
+          emptyMessage="No active shipments have been waiting more than 48 hours." />}
     </section>
   );
 }
@@ -531,6 +583,7 @@ export default function ShippingFees({ focus }) {
           </KpiGrid>
         )}
         <PincodePriorityCard />
+        <StaleShipments />
         <CourierLog summary={wh} brands={brands} logRef={logRef} />
       </section>
 

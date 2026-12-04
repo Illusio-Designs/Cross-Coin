@@ -155,3 +155,19 @@ test('all brands report each configured advertiser once and retain available res
     rows.mockRestore();
   }
 });
+
+test('GA4 purchase mode uses only the primary purchase action while keeping campaign spend', async () => {
+  const action = 'customers/1234567890/conversionActions/42';
+  axios.post.mockResolvedValueOnce({ data: { access_token: 'test-token' } })
+    .mockResolvedValueOnce({ data: { results: [{ customer: { currencyCode: 'INR' } }] } })
+    .mockResolvedValueOnce({ data: { results: [
+      { campaign: { id: '11' }, metrics: { costMicros: '1500000', conversions: '9' } },
+      { campaign: { id: '12' }, metrics: { costMicros: '500000', conversions: '3' } },
+    ] } })
+    .mockResolvedValueOnce({ data: { results: [{ conversionAction: { resourceName: action } }] } })
+    .mockResolvedValueOnce({ data: { results: [{ campaign: { id: '11' }, metrics: { conversions: '2', conversionsValue: '998' } }] } });
+  const result = await campaignReport(1, '2026-11-01', '2026-11-30', true);
+  expect(result.totals).toMatchObject({ spend: 2, conversions: 2, conversionValue: 998 });
+  expect(result.campaigns[1]).toMatchObject({ id: '12', conversions: 0, conversionValue: 0 });
+  expect(axios.post.mock.calls[4][1].query).toContain(`segments.conversion_action = '${action}'`);
+});

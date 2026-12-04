@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { userService, authService } from '../services';
 import { fbAdvancedMatching } from '../utils/fbAdvancedMatching';
 import { loginUser, registerUser, getCurrentUser as getPublicCurrentUser, logout as publicLogout } from '../services/publicApi';
-import { getAuthToken, setAuthToken, clearAuthToken, syncStoredAuthToken, isSessionRejected } from '../utils/authToken';
+import { getAuthToken, setAuthToken, clearAuthToken, syncStoredAuthToken, isSessionRejected, resetAuthSessionCache } from '../utils/authToken';
 import { 
   showLoginSuccessToast, 
   showLoginErrorToast, 
@@ -59,6 +59,13 @@ export const ROLE_VIEWS = {
 
 function AuthProvider({ children }) {
     const [user, setUser] = useState(null);
+    const identity = useRef(null);
+    const setSessionUser = useCallback((next) => {
+        const key = next ? JSON.stringify([next.id, getEffectiveRoles(next).sort()]) : null;
+        if (identity.current !== null && identity.current !== key) resetAuthSessionCache();
+        identity.current = key;
+        setUser(next);
+    }, []);
     const [loading, setLoading] = useState(true);
     const [authError, setAuthError] = useState(null);
     const apiCalledRef = useRef(false);
@@ -75,7 +82,7 @@ function AuthProvider({ children }) {
         setAuthError(null);
         try {
             if (!token) {
-                setUser(null);
+                setSessionUser(null);
                 return;
             }
 
@@ -86,19 +93,19 @@ function AuthProvider({ children }) {
                 if (staffPage) throw error;
                 return getPublicCurrentUser();
             });
-            if (current()) setUser(userData);
+            if (current()) setSessionUser(userData);
         } catch (error) {
             if (!current()) return;
             if (isSessionRejected(error)) {
                 clearAuthToken();
-                setUser(null);
+                setSessionUser(null);
             } else {
                 setAuthError('Could not verify your session. Check your connection and retry.');
             }
         } finally {
             if (authEpochRef.current === epoch) setLoading(false);
         }
-    }, []);
+    }, [setSessionUser]);
 
     useEffect(() => {
         if (apiCalledRef.current) return;
@@ -114,11 +121,12 @@ function AuthProvider({ children }) {
             if (event.storageArea && event.storageArea !== window.localStorage) return;
             const previous = getAuthToken();
             const token = syncStoredAuthToken();
+            if (token !== previous) setSessionUser(null);
             if (token !== previous || (token && !user)) checkAuth();
         };
         window.addEventListener('storage', handleStorage);
         return () => window.removeEventListener('storage', handleStorage);
-    }, [user, checkAuth]);
+    }, [user, checkAuth, setSessionUser]);
 
     const login = useCallback(async (credentials) => {
         ++authEpochRef.current;
@@ -128,7 +136,7 @@ function AuthProvider({ children }) {
                 throw new Error('Only consumer accounts can log in here.');
             }
             setAuthToken(response.token);
-            setUser(response.user);
+            setSessionUser(response.user);
             setAuthError(null);
             setLoading(false);
             showLoginSuccessToast();
@@ -138,7 +146,7 @@ function AuthProvider({ children }) {
             showLoginErrorToast(error.message);
             throw error;
         }
-    }, []);
+    }, [setSessionUser]);
 
     const adminLogin = useCallback(async (credentials) => {
         ++authEpochRef.current;
@@ -149,7 +157,7 @@ function AuthProvider({ children }) {
                 throw new Error('Access denied. Staff accounts only.');
             }
             setAuthToken(response.token);
-            setUser(response.user);
+            setSessionUser(response.user);
             setAuthError(null);
             setLoading(false);
             showLoginSuccessToast();
@@ -159,7 +167,7 @@ function AuthProvider({ children }) {
             showLoginErrorToast(error.message);
             throw error;
         }
-    }, []);
+    }, [setSessionUser]);
 
     const register = useCallback(async (userData) => {
         try {
@@ -174,16 +182,14 @@ function AuthProvider({ children }) {
 
     const logout = useCallback(async () => {
         ++authEpochRef.current;
-        try {
-            await publicLogout();
-        } catch (error) {
-        } finally {
-            clearAuthToken();
-            setUser(null);
-            setAuthError(null);
-            showLogoutSuccessToast();
-        }
-    }, []);
+        const request = publicLogout();
+        clearAuthToken();
+        setSessionUser(null);
+        setLoading(false);
+        setAuthError(null);
+        try { await request; } catch { /* local sign-out already completed */ }
+        showLogoutSuccessToast();
+    }, [setSessionUser]);
 
     // Helper: can this user access a given view? Union of every effective role's
     // allowed views (admin ⇒ all).

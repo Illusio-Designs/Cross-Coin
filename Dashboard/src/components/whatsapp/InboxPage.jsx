@@ -182,7 +182,7 @@ function hasUnconfirmed(list) {
 }
 
 export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUnreadChange }) {
-  const { canAccessView } = useAuth();
+  const { canAccessView, user } = useAuth();
   const canOrders = canAccessView ? canAccessView('orders') : true;
   const canCustomer = canAccessView ? canAccessView('customer') : true;
 
@@ -195,6 +195,16 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
   const [q, setQ] = useState('');
   const [qDeb, setQDeb] = useState('');
   const [filter, setFilter] = useState('all');
+  const [owner, setOwner] = useState('all');
+  const [agents, setAgents] = useState([]);
+  const [assignmentBusy, setAssignmentBusy] = useState(false);
+  useEffect(() => {
+    const request = new AbortController();
+    adminApi.get(`${W}/inbox-agents`, { signal: request.signal })
+      .then(({ data }) => setAgents(data.agents || []))
+      .catch(() => {});
+    return () => request.abort();
+  }, []);
   const [status, setStatus] = useState('open');
   const [conversations, setConversations] = useState([]);
   const [total, setTotal] = useState(0);
@@ -285,7 +295,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
 
   // ════ Conversations ══════════════════════════════════════════════════════
   const listParams = (page, limit) => {
-    const p = { status, filter, page, limit, brandId: brandId || 'all' };
+    const p = { status, filter, owner, page, limit, brandId: brandId || 'all' };
     if (qDeb) p.q = qDeb;
     return p;
   };
@@ -364,7 +374,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
   const fetchRef = useRef(fetchConversations);
   fetchRef.current = fetchConversations;
 
-  useEffect(() => { fetchRef.current(); }, [qDeb, filter, status, brandId]);
+  useEffect(() => { fetchRef.current(); }, [qDeb, filter, owner, status, brandId]);
 
   const loadMore = async () => {
     if (loadingMore) return;
@@ -915,6 +925,26 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
     } catch (e) { showError('updateFailed', errMsg(e, 'Could not change the store')); }
   };
 
+  const assign = async (assignee) => {
+    if (!activeConv || assignmentBusy) return;
+    const { id, assigned_to } = activeConv;
+    const update = (next) => {
+      setActiveConv(current => current?.id === id ? { ...current, assigned_to: next } : current);
+      setConversations(current => current.map(chat => chat.id === id ? { ...chat, assigned_to: next } : chat));
+    };
+    setAssignmentBusy(true);
+    try {
+      const { data } = await adminApi.put(`${W}/conversations/${id}/assignee`, { assignee, expectedAssignee: assigned_to ?? null });
+      update(data.assigned_to);
+      fetchConversations({ silent: true });
+    } catch (error) {
+      if (error.response?.status === 409) update(error.response.data.assigned_to);
+      showError(null, error.response?.data?.message || 'Could not change ownership.');
+    } finally {
+      setAssignmentBusy(false);
+    }
+  };
+
   const saveNote = async () => {
     if (!activeConv) return;
     const id = activeConv.id;
@@ -1174,6 +1204,9 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
               );
             })}
           </div>
+          <Dropdown ariaLabel="Chat ownership" value={owner} onChange={setOwner} options={[
+            { value: 'all', label: 'Everyone' }, { value: 'mine', label: 'Mine' }, { value: 'unassigned', label: 'Unassigned' },
+          ]} />
           <div className="wib-list-sub">
             {convLoading && !conversations.length
               ? <Skeleton w={64} h={10} />
@@ -1617,6 +1650,16 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
               </div>
               <div><dt>Messages</dt><dd>{activeConv.opted_out ? <Pill tone="danger">Opted out (replied STOP)</Pill> : 'Allowed'}</dd></div>
             </dl>
+            <Dropdown ariaLabel="Assigned agent" value={String(activeConv.assigned_to ?? '')}
+              disabled={assignmentBusy} onChange={(value) => assign(value ? Number(value) : null)} options={[
+                { value: '', label: 'Unassigned' },
+                ...agents.map(agent => ({ value: String(agent.id), label: agent.username })),
+                ...(activeConv.assigned_to && !agents.some(agent => agent.id === activeConv.assigned_to)
+                  ? [{ value: String(activeConv.assigned_to), label: `Staff #${activeConv.assigned_to}` }] : []),
+              ]} />
+            {user?.id && activeConv.assigned_to == null && (
+              <BoardButton variant="secondary" size="small" disabled={assignmentBusy} onClick={() => assign(user.id)}>Claim chat</BoardButton>
+            )}
             <label htmlFor="wib-note" className="wib-note-label">Note for the team <span>(customer can&rsquo;t see this)</span></label>
             <TextareaBase id="wib-note" rows={3} value={note} onChange={(e) => setNote(e.target.value)} disabled={savingNote}
               placeholder="e.g. Prefers delivery after 6 pm" />

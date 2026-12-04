@@ -1,7 +1,9 @@
+import FileChooser from '../../components/ui/FileChooser';
+import { TextareaBase } from '../../components/base/textarea/textarea';
 // When accessed directly as a Next.js page, redirect to dashboard shell
 export { default } from './index';
 import { Button as BoardAction } from '../../components/base/buttons/button';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { showSuccess, showError } from '../../utils/toastNotification';
 import { brandService, brandSettingsService, facebookCapiService, googleAnalyticsService } from '../../services';
@@ -94,21 +96,21 @@ function FieldInput({ f, value, onChange, secretState, onSecret, error, disabled
   const id = `bf-${f.key}`;
   const [guideOpen, setGuideOpen] = useState(false);
   const [fileError, setFileError] = useState('');
-  const selectSecretFile = async (event) => {
-    const input = event.currentTarget;
-    const file = input.files?.[0];
+  const pendingFile = useRef(null);
+  useEffect(() => () => { pendingFile.current = null; }, [secretState]);
+  const selectSecretFile = async ([file]) => {
+    pendingFile.current = file;
     setFileError('');
     onChange(undefined);
-    if (!file) return;
     if (file.size > 16 * 1024) {
       setFileError('Choose a Google Cloud JSON key under 16 KB.');
       return;
     }
     try {
       const contents = await file.text();
-      if (input.isConnected && input.files?.[0] === file) onChange(contents);
+      if (pendingFile.current === file) onChange(contents);
     } catch {
-      if (input.isConnected && input.files?.[0] === file) setFileError('Could not read the key file. Choose it again.');
+      if (pendingFile.current === file) setFileError('Could not read the key file. Choose it again.');
     }
   };
   const toggleGuide = () => setGuideOpen((v) => !v);
@@ -129,7 +131,7 @@ function FieldInput({ f, value, onChange, secretState, onSecret, error, disabled
     control = secretState === 'replace' ? (
       <span className="oss-inline">
         {f.type === 'secret-file'
-          ? <input id={id} type="file" accept=".json,application/json" onChange={selectSecretFile} aria-invalid={!!(error || fileError)} disabled={disabled} />
+          ? <FileChooser id={id} accept=".json,application/json" onFiles={selectSecretFile} aria-invalid={!!(error || fileError)} disabled={disabled}>Choose JSON key</FileChooser>
           : <input id={id} type="password" autoComplete="new-password" value={value ?? ''} onChange={(e) => onChange(e.target.value)}
               placeholder="Paste the new value" aria-invalid={!!error} disabled={disabled} />}
         <BoardAction variant="ghost" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm oss-btn--quiet" onClick={() => { setFileError(''); onSecret(null); }}>Cancel</BoardAction>
@@ -154,7 +156,7 @@ function FieldInput({ f, value, onChange, secretState, onSecret, error, disabled
       ]} />
     );
   } else if (f.type === 'textarea') {
-    control = <textarea id={id} rows={3} value={value ?? ''} onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} disabled={disabled} />;
+    control = <TextareaBase id={id} rows={3} value={value ?? ''} onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} disabled={disabled} />;
   } else if (f.type === 'color') {
     control = (
       <span className="oss-inline">
