@@ -96,6 +96,7 @@ import "../styles/components/WhatsAppChat.css";
 import Analytics from "../components/common/Analytics";
 import UTMTracker from "../components/common/UTMTracker";
 import "../styles/components/PhonePopupModal.css";
+import "../styles/pages/mint.css";
 import ConsentSpeedInsights from "../components/common/ConsentSpeedInsights";
 import { Analytics as VercelAnalytics } from "@vercel/analytics/react";
 import ErrorBoundary from "../components/common/ErrorBoundary";

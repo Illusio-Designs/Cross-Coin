@@ -213,12 +213,12 @@ export default function TestProduct({ preview = true, initialProduct = null, ini
   // image + thumbnails), buy panel (brand, title, rating, price, sizes,
   // options, buttons) and the reviews block below.
   if (loading) return (
-    <TestLayout>
+    <TestLayout productPage>
       {preview && <Head><meta name="robots" content="noindex, nofollow" /></Head>}
       <ProductPageSkeleton />
     </TestLayout>
   );
-  if (!p) return <TestLayout>{preview && <Head><meta name="robots" content="noindex, nofollow" /></Head>}<div className="wrap"><p className="mono" style={{ padding: '60px 0', fontSize: 13 }}>Product not found. <a style={{ color: 'var(--crimson-text)', cursor: 'pointer' }} onClick={() => router.push(R.shop)}>Back to shop</a></p></div></TestLayout>;
+  if (!p) return <TestLayout productPage>{preview && <Head><meta name="robots" content="noindex, nofollow" /></Head>}<div className="wrap"><p className="mono" style={{ padding: '60px 0', fontSize: 13 }}>Product not found. <a style={{ color: 'var(--crimson-text)', cursor: 'pointer' }} onClick={() => router.push(R.shop)}>Back to shop</a></p></div></TestLayout>;
 
   // The selected variant (single pair or a pack) drives price + image. Fall back
   // to the product's own price when a product has no structured variants.
@@ -319,7 +319,7 @@ export default function TestProduct({ preview = true, initialProduct = null, ini
   const descHtml = (p.raw && (p.raw.description || p.raw.long_description || p.raw.longDescription)) || '';
 
   return (
-    <TestLayout>
+    <TestLayout productPage>
       {preview && <Head><title>{p.name} — CrossCoin Mint preview</title><meta name="robots" content="noindex, nofollow" /></Head>}
 
       <div className="wrap">
