@@ -1,6 +1,7 @@
 // Website → Policies: returns, shipping, privacy, terms — shared by every
 // store or written for one. The returns policy is checked against the real
 // return window.
+import { Button as BoardAction } from '../base/buttons/button';
 import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { policyService, websiteService } from '../../services';
@@ -136,9 +137,9 @@ export default function PoliciesTab({ brands, brand, brandId, q, registerAction 
         <ConfirmBar message={<>Delete <b>{form.title}</b>{row?.brand_id == null ? ' for every store' : ''}? The page stops working on the site.</>} confirmLabel="Delete" cancelLabel="Keep" busy={saving} onConfirm={remove} onCancel={() => setConfirmDel(false)} />
       ) : (
         <>
-          <button type="button" className="web-btn web-btn--primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+          <BoardAction variant="primary" wrapLabel={false} type="button" className="web-btn web-btn--primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</BoardAction>
           {form.id && <ViewOnSite url={lb ? siteUrl(lb, policyPath(lb, slugify(row.title))) : null} />}
-          {form.id && <button type="button" className="web-btn web-btn--danger" onClick={() => setConfirmDel(true)} disabled={saving}>Delete</button>}
+          {form.id && <BoardAction variant="danger" wrapLabel={false} type="button" className="web-btn web-btn--danger" onClick={() => setConfirmDel(true)} disabled={saving}>Delete</BoardAction>}
         </>
       ))}
     >
@@ -178,14 +179,14 @@ export default function PoliciesTab({ brands, brand, brandId, q, registerAction 
           {gstinReady
             ? <input id="po-gstin" className="web-input web-mono" value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} placeholder="24ABCDE1234F1Z5" maxLength={32} />
             : <Skeleton className="web-gstin-sk" h={38} r={10} />}
-          <button type="button" className="web-btn" onClick={saveGstin} disabled={!gstinReady || gstinBusy || gstin.trim() === gstinSaved}>{gstinBusy ? 'Saving…' : 'Save GSTIN'}</button>
+          <BoardAction variant="secondary" wrapLabel={false} type="button" className="web-btn" onClick={saveGstin} disabled={!gstinReady || gstinBusy || gstin.trim() === gstinSaved}>{gstinBusy ? 'Saving…' : 'Save GSTIN'}</BoardAction>
         </div>
       </div>
       <WebBody panel={panel}>
         <WebGridState
           loading={list.loading} error={list.error} onRetry={() => list.reload()} count={items.length}
           grid="web-grid web-grid--text" media={null} label="Loading policies…"
-          empty={<EmptyState title={q ? 'No policies match' : 'No policies yet'} description={q ? 'Try another search.' : 'Add returns, shipping, privacy and terms — every store needs them.'} action={!q ? <button type="button" className="web-btn web-btn--primary" onClick={openNew}>+ New policy</button> : null} />}
+          empty={<EmptyState title={q ? 'No policies match' : 'No policies yet'} description={q ? 'Try another search.' : 'Add returns, shipping, privacy and terms — every store needs them.'} action={!q ? <BoardAction variant="primary" wrapLabel={false} type="button" className="web-btn web-btn--primary" onClick={openNew}>+ New policy</BoardAction> : null} />}
         />
         {!list.error && items.length > 0 && (
           <div className={`web-grid web-grid--text${webStale(list.loading)}`} aria-busy={list.loading || undefined}>

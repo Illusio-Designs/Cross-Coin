@@ -1,3 +1,5 @@
+import FileChooser from '../ui/FileChooser';
+import { Button as BoardAction } from '../base/buttons/button';
 import { NativeTable } from '../base/table/table';
 import { useState, useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
@@ -176,7 +178,7 @@ function ImageThumb({ img, alt, onRemove, tag = null }) {
     <div className="pst-img">
       {src ? <img src={src} alt={alt} /> : null}
       {tag ? <span className="pst-img-tag" title={tag}>{tag}</span> : null}
-      <button type="button" className="pst-img-x" onClick={onRemove} aria-label={`Remove ${alt}`}>×</button>
+      <BoardAction variant="ghost" size="small" wrapLabel={false} type="button" className="pst-img-x" onClick={onRemove} aria-label={`Remove ${alt}`}>×</BoardAction>
     </div>
   );
 }
@@ -583,8 +585,8 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
   if (loadError) {
     return (
       <div className="dashboard-page pst">
-        <button type="button" className="pst-back" onClick={onClose}><HugeiconsIcon icon={ArrowLeft01Icon} size={16} strokeWidth={2} /> All products</button>
-        <div className="pst-panel pst-state"><p>{loadError}</p><button type="button" className="pst-btn" onClick={() => setReloadKey((k) => k + 1)}>Try again</button></div>
+        <BoardAction variant="secondary" wrapLabel={false} type="button" className="pst-back" onClick={onClose}><HugeiconsIcon icon={ArrowLeft01Icon} size={16} strokeWidth={2} /> All products</BoardAction>
+        <div className="pst-panel pst-state"><p>{loadError}</p><BoardAction variant="secondary" wrapLabel={false} type="button" className="pst-btn" onClick={() => setReloadKey((k) => k + 1)}>Try again</BoardAction></div>
       </div>
     );
   }
@@ -606,7 +608,7 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
         productId={form.id}
       />
 
-      <button type="button" className="pst-back" onClick={leave}><HugeiconsIcon icon={ArrowLeft01Icon} size={16} strokeWidth={2} /> All products</button>
+      <BoardAction variant="secondary" wrapLabel={false} type="button" className="pst-back" onClick={leave}><HugeiconsIcon icon={ArrowLeft01Icon} size={16} strokeWidth={2} /> All products</BoardAction>
       <header className="pst-head">
         <div>
           <h1 className="pst-title">{loading ? <Skeleton w="min(320px, 70%)" h={26} /> : title}</h1>
@@ -692,7 +694,7 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
                       <HugeiconsIcon icon={isOpen ? ArrowUp01Icon : ArrowDown01Icon} size={14} strokeWidth={2} />
                     </button>
                     {!v.id && form.variations.length > 1 && (
-                      <button type="button" className="pst-btn pst-btn--sm pst-btn--danger" onClick={() => removeVariation(index)}>Remove</button>
+                      <BoardAction variant="danger" size="small" wrapLabel={false} type="button" className="pst-btn pst-btn--sm pst-btn--danger" onClick={() => removeVariation(index)}>Remove</BoardAction>
                     )}
                   </div>
                   {isOpen && (
@@ -710,8 +712,8 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
                       <div className="pst-field">
                         <span className="pst-label">Photos of this variation</span>
                         <div className="pst-upload">
-                          <input type="file" multiple accept="image/*" aria-label={`Upload photos for variation ${index + 1}`} onChange={(e) => { addVariationImages(index, Array.from(e.target.files || [])); e.target.value = ''; }} />
-                          <button type="button" className="pst-btn pst-btn--sm" onClick={() => setImagePicker(index)}>Pick from library</button>
+                          <FileChooser multiple accept="image/*" onFiles={(files) => addVariationImages(index, files)}>Upload variation photos</FileChooser>
+                          <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-btn pst-btn--sm" onClick={() => setImagePicker(index)}>Pick from library</BoardAction>
                         </div>
                         <div className="pst-imgs">
                           {(form.variationImages?.[index] || []).length === 0
@@ -726,7 +728,7 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
                 </div>
               );
             })}
-            <button type="button" className="pst-btn" onClick={addVariation}>+ Add variation</button>
+            <BoardAction variant="secondary" wrapLabel={false} type="button" className="pst-btn" onClick={addVariation}>+ Add variation</BoardAction>
           </section>
 
           {/* ── Prices per brand ── */}
@@ -785,8 +787,8 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
           <section id="pst-sec-photos" className="pst-panel pst-sec">
             <h2>Photos</h2>
             <div className="pst-upload">
-              <input type="file" multiple accept="image/*" aria-label="Upload product photos" onChange={(e) => { addProductImages(Array.from(e.target.files || [])); e.target.value = ''; }} />
-              <button type="button" className="pst-btn pst-btn--sm" onClick={() => setImagePicker('product')}>Pick from library</button>
+              <FileChooser multiple accept="image/*" onFiles={addProductImages}>Upload product photos</FileChooser>
+              <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-btn pst-btn--sm" onClick={() => setImagePicker('product')}>Pick from library</BoardAction>
             </div>
             <p className="pst-help">All photos of this product: its own photos first (the first one is the main photo), then each variation’s photos, tagged with the variation. Removing a variation photo here removes it from that variation.</p>
             <div className="pst-imgs">
@@ -819,9 +821,9 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
           <section id="pst-sec-seo" className="pst-panel pst-sec">
             <div className="pst-sec-head">
               <h2>SEO</h2>
-              <button type="button" className="pst-btn pst-btn--sm" onClick={askRegenerate} disabled={regenerating || !form.id} title={form.id ? undefined : 'Save the product first'}>
+              <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-btn pst-btn--sm" onClick={askRegenerate} disabled={regenerating || !form.id} title={form.id ? undefined : 'Save the product first'}>
                 {regenerating ? 'Refilling…' : '↻ Refill from product data'}
-              </button>
+              </BoardAction>
             </div>
             <p className="pst-help">Leave a field empty to use the automatic value (from the name, brand, description, variations and your SEO settings).</p>
             <Input label="Meta title" name="seo.metaTitle" value={form.seo.metaTitle} onChange={(e) => setSeo('metaTitle', e.target.value)} placeholder={`Auto: ${form.name || 'Product name'} | ${brandSiteName(previewBrand)}`} />
@@ -883,7 +885,7 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
                 <b>Delete product</b>
                 <span>Removes it from every shop. Past orders keep their details.</span>
               </div>
-              <button type="button" className="pst-btn pst-btn--danger" onClick={askDelete}>Delete product</button>
+              <BoardAction variant="danger" wrapLabel={false} type="button" className="pst-btn pst-btn--danger" onClick={askDelete}>Delete product</BoardAction>
             </section>
           )}
 
@@ -891,8 +893,8 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
             {error && <span className="pst-err" role="alert">{error}</span>}
             <span className="pst-savebar-sp" />
             {dirty && !error && <span className="pst-dirty">Unsaved changes</span>}
-            <button type="button" className="pst-btn" onClick={leave} disabled={saving || videosUploading || detailImageUploading}>{isNew ? 'Cancel' : 'Back to list'}</button>
-            <button type="submit" className="pst-btn pst-btn--primary" disabled={saving || videosUploading || detailImageUploading}>{saving ? 'Saving…' : isNew ? 'Create product' : 'Save'}</button>
+            <BoardAction variant="secondary" wrapLabel={false} type="button" className="pst-btn" onClick={leave} disabled={saving || videosUploading || detailImageUploading}>{isNew ? 'Cancel' : 'Back to list'}</BoardAction>
+            <BoardAction variant="primary" wrapLabel={false} type="submit" className="pst-btn pst-btn--primary" disabled={saving || videosUploading || detailImageUploading}>{saving ? 'Saving…' : isNew ? 'Create product' : 'Save'}</BoardAction>
           </div>
         </form>
       )}

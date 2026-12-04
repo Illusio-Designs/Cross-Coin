@@ -1,3 +1,4 @@
+import { ga4Product } from '@/utils/ecommerceTracking';
 import ProductHighlights from '../../components/test/ProductHighlights';
 import dynamic from 'next/dynamic';
 import Head from 'next/head';
@@ -143,7 +144,7 @@ export default function TestProduct({ preview = true, initialProduct = null, ini
             fbqTrack('ViewContent', {
               content_ids: [String(prod.id)], content_type: 'product', content_name: prod.name,
               value: Number(v0?.price || prod.now || 0), currency: 'INR',
-            });
+            }, { gaItems: [ga4Product(prod, v0?.price || prod.now, 1, v0?.colors?.[0])] });
           } catch (_) { /* analytics never blocks the page */ }
           setProdReviews({ items: [], avg: null, count: 0 }); setFaqOpen(0);
           setPackTiers([]); setPackSel(1);

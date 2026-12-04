@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -154,8 +155,8 @@ function StaffForm({ editing, me, onDone }) {
       </fieldset>
       {errors.form && <ErrorState message={errors.form} />}
       <div className="oss-row-end">
-        <button type="button" className="oss-btn oss-btn--quiet" onClick={() => onDone(false)} disabled={saving}>Cancel</button>
-        <button type="submit" className="oss-btn oss-btn--main" disabled={saving}>{saving ? "Saving…" : editing ? "Save" : "Add to the dashboard"}</button>
+        <BoardAction variant="ghost" wrapLabel={false} type="button" className="oss-btn oss-btn--quiet" onClick={() => onDone(false)} disabled={saving}>Cancel</BoardAction>
+        <BoardAction variant="secondary" wrapLabel={false} type="submit" className="oss-btn oss-btn--main" disabled={saving}>{saving ? "Saving…" : editing ? "Save" : "Add to the dashboard"}</BoardAction>
       </div>
     </form>
   );
@@ -202,7 +203,7 @@ export default function StaffUsers() {
       <PageHeader
         title="Staff"
         description="Who can sign in to the dashboard and what each role can open."
-        actions={<button type="button" className="oss-btn oss-btn--main" onClick={() => setFormFor(formFor === "new" ? null : "new")}>{formFor === "new" ? "Close" : "+ Invite someone"}</button>}
+        actions={<BoardAction variant="secondary" wrapLabel={false} type="button" className="oss-btn oss-btn--main" onClick={() => setFormFor(formFor === "new" ? null : "new")}>{formFor === "new" ? "Close" : "+ Invite someone"}</BoardAction>}
       />
 
       {formFor && <StaffForm key={formFor === "new" ? "new" : formFor.id} editing={formFor === "new" ? null : formFor} me={me} onDone={done} />}
@@ -254,9 +255,9 @@ export default function StaffUsers() {
                           : <span className="mut">{stale ? "Nothing — consider removing access" : "Nothing recorded"}</span>}
                       </td>
                       <td className="r oss-nowrap">
-                        <button type="button" className="oss-btn oss-btn--sm" onClick={() => setFormFor(u)}>Edit</button>
+                        <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm" onClick={() => setFormFor(u)}>Edit</BoardAction>
                         {!self && (
-                          <button type="button" className="oss-btn oss-btn--sm oss-btn--danger" onClick={() => setRemoving(u)}>Remove</button>
+                          <BoardAction variant="danger" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm oss-btn--danger" onClick={() => setRemoving(u)}>Remove</BoardAction>
                         )}
                       </td>
                     </tr>

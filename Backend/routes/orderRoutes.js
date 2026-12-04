@@ -155,6 +155,7 @@ router.get('/:id/invoice',             isAuthenticated, require('../controller/i
 router.put('/:id/cancel',              isAuthenticated, validateBody(schemas.cancelOrder), cancelOrder);
 router.post('/:id/return',             isAuthenticated, zValidateBody(returnOrderSchema), initiateReturn);
 router.get('/:id/shipping/tracking',   isAuthenticated, getShippingTrackingForOrder);
+router.post('/:id/shipping/refresh-tracking', isAuthenticated, isOrderManager, require('../controller/orderShippingController.js').refreshOrderTracking);
 router.get('/:id/shipping/label',      isAuthenticated, getShippingLabelForOrder);
 
 module.exports = router;

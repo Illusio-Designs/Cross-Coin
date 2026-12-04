@@ -1,7 +1,9 @@
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { PageHeader, StatusPill, KpiTile, KpiGrid, FilterChips, EmptyState, ErrorState, Skeleton, SkeletonKpis, SkeletonTableRows, Button, Input } from "../../../components/ui";
+import { useAuth } from "../../../context/AuthContext";
 import Dropdown from "../../../components/ui/Dropdown";
 import { shippingFeeService, orderService, trafficReportService } from "../../../services";
 import { browserCostRates, REPORT_COST_RATES_QUERY } from "../../../lib/reportCostRates";
@@ -137,7 +139,7 @@ function FeeCard({ b, onSaved }) {
       <header className="oss-card-head">
         <b>{b.name}</b>
         {b.status !== "active" && <StatusPill tone="neutral" size="sm">Inactive</StatusPill>}
-        {!editing && <button type="button" className="oss-btn oss-btn--sm" onClick={start}>Edit</button>}
+        {!editing && <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm" onClick={start}>Edit</BoardAction>}
       </header>
       {editing ? (
         <form className="oss-fee-form" onSubmit={save}>
@@ -150,8 +152,8 @@ function FeeCard({ b, onSaved }) {
           {field("freeOver", "COD free when the cart is over", "0 = no free-delivery offer")}
           {field("codMax", "COD allowed up to", "Bigger orders must pay online")}
           <div className="oss-row-end">
-            <button type="button" className="oss-btn oss-btn--quiet" onClick={() => setEditing(false)} disabled={saving}>Cancel</button>
-            <button type="submit" className="oss-btn oss-btn--main" disabled={saving}>{saving ? "Saving…" : "Save"}</button>
+            <BoardAction variant="ghost" wrapLabel={false} type="button" className="oss-btn oss-btn--quiet" onClick={() => setEditing(false)} disabled={saving}>Cancel</BoardAction>
+            <BoardAction variant="secondary" wrapLabel={false} type="submit" className="oss-btn oss-btn--main" disabled={saving}>{saving ? "Saving…" : "Save"}</BoardAction>
           </div>
         </form>
       ) : (
@@ -298,7 +300,7 @@ function CourierLog({ summary, brands, logRef }) {
                       <b className="oss-mono">{e.waybill || "—"}</b>
                       <div className="oss-sub">
                         {e.order_number
-                          ? <button type="button" className="oss-link" onClick={() => openOrder(e.order_number)}>{e.order_number}</button>
+                          ? <BoardAction variant="ghost" wrapLabel={false} type="button" className="oss-link" onClick={() => openOrder(e.order_number)}>{e.order_number}</BoardAction>
                           : e.return_number ? `Return ${e.return_number}` : (e.order_ref || "no order")}
                       </div>
                     </td>
@@ -307,9 +309,9 @@ function CourierLog({ summary, brands, logRef }) {
                     <td data-mobile-label="Result"><StatusPill tone={o.tone} size="sm">{o.text}</StatusPill></td>
                     <td className="r ds-mobile-span ds-mobile-actions">
                       {o.retry && (
-                        <button type="button" className="oss-btn oss-btn--sm" disabled={replaying === e.id}
+                        <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm" disabled={replaying === e.id}
                           title="Run this update through again, e.g. after fixing the order’s AWB"
-                          onClick={() => replay(e.id)}>{replaying === e.id ? "Processing…" : "Process again"}</button>
+                          onClick={() => replay(e.id)}>{replaying === e.id ? "Processing…" : "Process again"}</BoardAction>
                       )}
                     </td>
                   </tr>
@@ -325,8 +327,8 @@ function CourierLog({ summary, brands, logRef }) {
         {total > 0 && (
           <span className="oss-pager">
             <span className="num">{num(from)}–{num(to)} of {num(total)}</span>
-            <button type="button" className="oss-btn oss-btn--sm" disabled={page <= 1 || isFetching} onClick={() => setPage((p) => p - 1)}>← Prev</button>
-            <button type="button" className="oss-btn oss-btn--sm" disabled={to >= total || isFetching} onClick={() => setPage((p) => p + 1)}>Next →</button>
+            <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm" disabled={page <= 1 || isFetching} onClick={() => setPage((p) => p - 1)}>← Prev</BoardAction>
+            <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm" disabled={to >= total || isFetching} onClick={() => setPage((p) => p + 1)}>Next →</BoardAction>
           </span>
         )}
       </div>
@@ -334,7 +336,7 @@ function CourierLog({ summary, brands, logRef }) {
         <summary>Nothing arriving? The address iThink must send updates to</summary>
         <div className="oss-help-body">
           <code>{WEBHOOK_URL}</code>
-          <button type="button" className="oss-btn oss-btn--sm" onClick={copyUrl}>{copied ? "Copied" : "Copy"}</button>
+          <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm" onClick={copyUrl}>{copied ? "Copied" : "Copy"}</BoardAction>
           <span className="mut">Give this to iThink as the order-status callback. Until updates arrive, statuses only refresh in the twice-daily sync (6 AM / 6 PM).</span>
         </div>
       </details>
@@ -413,6 +415,65 @@ function ProfitRates() {
   );
 }
 
+function PincodePriorityCard() {
+  const { isAdmin } = useAuth();
+  const client = useQueryClient();
+  const summary = useQuery({ queryKey: ["pincodePriority"], queryFn: shippingFeeService.getPincodePriority });
+  const [month, setMonth] = useState("");
+  const [file, setFile] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const fileRef = useRef(null);
+
+  async function upload(event) {
+    event.preventDefault();
+    if (!file || !month || saving) return;
+    setSaving(true);
+    setMessage("");
+    setError("");
+    try {
+      const saved = await shippingFeeService.uploadPincodePriority(file, month);
+      client.setQueryData(["pincodePriority"], saved);
+      setFile(null);
+      if (fileRef.current) fileRef.current.value = "";
+      setMessage(`Priority updated for ${num(saved.count)} pincodes.`);
+    } catch (failure) {
+      setError(failure.response?.data?.message || "Couldn’t upload the workbook.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="oss-card" id="pincode-priority" aria-labelledby="pincode-priority-title">
+      <h2 className="oss-h2" id="pincode-priority-title">iThink pincode priority</h2>
+      <p className="oss-sub">Used across all stores. iThink still checks pickup, delivery, and payment eligibility before booking.</p>
+      {summary.isPending ? <p role="status">Loading the active workbook…</p> :
+        summary.isError ? <ErrorState message="Couldn’t load the active workbook." onRetry={summary.refetch} /> :
+        <p>Active month <b>{summary.data?.month}</b> · {num(summary.data?.count)} pincodes</p>}
+      {isAdmin && (
+        <form onSubmit={upload}>
+          <div className="oss-grid">
+            <Input type="month" label="Workbook month" value={month} min={summary.data?.month || "2026-11"} required disabled={saving}
+              onChange={(event) => setMonth(event.target.value)} />
+            <label className="oss-label">
+              Priority workbook (.xlsx)
+              <input ref={fileRef} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                disabled={saving} required onChange={(event) => setFile(event.target.files?.[0] || null)} />
+            </label>
+          </div>
+          {error && <p className="oss-bad" role="alert">{error}</p>}
+          {message && <p role="status">{message}</p>}
+          <div className="oss-row-end">
+            <Button type="submit" disabled={!file || !month} loading={saving}>Replace active workbook</Button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
 export default function ShippingFees({ focus }) {
   const queryClient = useQueryClient();
   const logRef = useRef(null);
@@ -441,6 +502,7 @@ export default function ShippingFees({ focus }) {
         <div className="oss-section-heading">
           <h2 id="courier-monitoring">Courier monitoring</h2>
           <div className="oss-inline oss-inline--wrap">
+            <a className="oss-btn oss-btn--sm" href="#pincode-priority">Pincode priority</a>
             <a className="oss-btn oss-btn--sm" href="#delivery-fees">Jump to delivery fees</a>
             <a className="oss-btn oss-btn--sm" href="#profit-rates">Profit report rates</a>
           </div>
@@ -468,6 +530,7 @@ export default function ShippingFees({ focus }) {
             />
           </KpiGrid>
         )}
+        <PincodePriorityCard />
         <CourierLog summary={wh} brands={brands} logRef={logRef} />
       </section>
 

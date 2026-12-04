@@ -1,3 +1,4 @@
+jest.mock('../../services/iThinkPincodePriority.js', () => ({ getCourierPriority: jest.fn().mockResolvedValue(null) }));
 jest.mock('../../services/settingsHelper.js', () => ({
   getSetting: jest.fn(async (_brand, key, fallback) => ({
     ITHINK_WAREHOUSE_PINCODE: '363641',
@@ -567,4 +568,15 @@ test('an order cancelled before the locked booking read cannot submit to iThink'
   await expect(shipping.createOrderInShipping(bookingOrder, {}, provider, 'ithink', 'xpressbees', 'surface'))
     .resolves.toMatchObject({ success: false, action: 'skipped' });
   expect(provider.createOrUpdateForwardOrder).not.toHaveBeenCalled();
+});
+
+test('the uploaded pincode preference is tried first, then an eligible fallback on definitive rejection', async () => {
+  const { getCourierPriority } = require('../../services/iThinkPincodePriority.js');
+  getCourierPriority.mockResolvedValueOnce('xpressbees');
+  const choice = jest.spyOn(shipping, 'enhancedSyncSingleOrder')
+    .mockResolvedValueOnce(rejected)
+    .mockResolvedValueOnce({ success: true, waybill: 'TRACKED' });
+  const result = await shipping.autoSelectCourierWithFallback(order, providerWith());
+  expect(result.success).toBe(true);
+  expect(choice.mock.calls.map((call) => call[4])).toEqual(['xpressbees', 'delhivery']);
 });

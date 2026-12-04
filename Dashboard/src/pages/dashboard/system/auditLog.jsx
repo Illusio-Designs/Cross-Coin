@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { EmptyState, ErrorState, PageHeader, Pagination, Select, SkeletonTable, StatusPill } from '../../../components/ui';
@@ -42,7 +43,7 @@ export default function AuditLog() {
   return (
     <div className="dashboard-sections obz-rep oss">
       <PageHeader title="Audit Log" description="See who changed what and when. All times are IST."
-        actions={<button type="button" className="oss-btn" onClick={() => query.refetch()} disabled={query.isFetching}>Refresh</button>} />
+        actions={<BoardAction variant="secondary" wrapLabel={false} type="button" className="oss-btn" onClick={() => query.refetch()} disabled={query.isFetching}>Refresh</BoardAction>} />
 
       <section className="oss-card" aria-label="Audit log filters">
         <div className={styles.filters}>

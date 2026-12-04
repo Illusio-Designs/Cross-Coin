@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../base/buttons/button';
 import { NativeTable } from '../base/table/table';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -197,10 +198,10 @@ export default function AutomationsPage({ brandId = '', brands = [], isAdmin = f
               </button>
             ))}
           </div>
-          <button type="button" className="wpa-btn wpa-btn--sm" onClick={load} disabled={loading} aria-label="Refresh">
+          <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm" onClick={load} disabled={loading} aria-label="Refresh">
             <HugeiconsIcon icon={RefreshIcon} size={15} strokeWidth={2} />
             {loading ? 'Loading…' : 'Refresh'}
-          </button>
+          </BoardAction>
         </div>
       </header>
 
@@ -234,9 +235,9 @@ export default function AutomationsPage({ brandId = '', brands = [], isAdmin = f
             <b>{blocked.length} message{blocked.length === 1 ? " can't" : "s can't"} send yet:</b> {blockedText()}
           </span>
           {typeof goTo === 'function' && (
-            <button type="button" className="wpa-btn wpa-btn--primary" onClick={() => goTo('templates')}>
+            <BoardAction variant="primary" wrapLabel={false} type="button" className="wpa-btn wpa-btn--primary" onClick={() => goTo('templates')}>
               Set up missing templates
-            </button>
+            </BoardAction>
           )}
         </section>
       )}
@@ -249,7 +250,7 @@ export default function AutomationsPage({ brandId = '', brands = [], isAdmin = f
         <div className="wpa-card">
           <div className="wpa-state wpa-state--error" role="alert">
             <span>Couldn't load automatic messages. {error}</span>
-            <button type="button" className="wpa-btn wpa-btn--sm" onClick={load}>Try again</button>
+            <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm" onClick={load}>Try again</BoardAction>
           </div>
         </div>
       )}

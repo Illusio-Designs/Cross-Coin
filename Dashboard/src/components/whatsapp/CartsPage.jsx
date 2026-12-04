@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../base/buttons/button';
 import { NativeTable } from '../base/table/table';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -224,16 +225,16 @@ export default function CartsPage({ brandId = '', brands = [], isAdmin = false, 
     if (r.wa === 'wait') {
       if (!isAdmin) return <span className="wpb-faint">—</span>;
       return (
-        <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" disabled={sendingId === r.id} onClick={() => sendNow(r)}>
+        <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" disabled={sendingId === r.id} onClick={() => sendNow(r)}>
           {sendingId === r.id ? 'Sending…' : 'Send now'}
-        </button>
+        </BoardAction>
       );
     }
     if (r.wa === 'won' && r.order_number) {
-      return <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => openOrder(r.order_number)}>Open order</button>;
+      return <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => openOrder(r.order_number)}>Open order</BoardAction>;
     }
     if ((r.wa === 'sent' || r.wa === 'failed' || r.wa === 'clicked' || r.wa === 'won') && r.conversation_id && goTo) {
-      return <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => goTo('inbox', { conversationId: r.conversation_id })}>Open chat</button>;
+      return <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => goTo('inbox', { conversationId: r.conversation_id })}>Open chat</BoardAction>;
     }
     return <span className="wpb-faint">—</span>;
   }
@@ -278,9 +279,9 @@ export default function CartsPage({ brandId = '', brands = [], isAdmin = false, 
           <div className="wpb-state wpb-state--error" role="alert">
             <b>Couldn’t load abandoned carts</b>
             <span>{error}</span>
-            <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={load}>
+            <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={load}>
               <HugeiconsIcon icon={RefreshIcon} size={14} strokeWidth={2} /> Try again
-            </button>
+            </BoardAction>
           </div>
         ) : loading && rows.length === 0 ? (
           // First load, or a tab with nothing cached yet: header + placeholder rows.
@@ -342,7 +343,7 @@ export default function CartsPage({ brandId = '', brands = [], isAdmin = false, 
               )}
             </div>
             {isAdmin && (
-              <button type="button" className="wpb-btn wpb-btn--ghost" onClick={startEdit} disabled={!data}>Change rules</button>
+              <BoardAction variant="secondary" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost" onClick={startEdit} disabled={!data}>Change rules</BoardAction>
             )}
           </>
         ) : (
@@ -374,8 +375,8 @@ export default function CartsPage({ brandId = '', brands = [], isAdmin = false, 
             </div>
             <span className="wpb-hint">Each cart gets one message only. Times are India time. The win-back code is sent 30 days after a customer’s last order; each store needs an active coupon with that code (Growth → Coupons).</span>
             <div className="wpb-actions">
-              <button type="submit" className="wpb-btn" disabled={savingRules}>{savingRules ? 'Saving…' : 'Save rules'}</button>
-              <button type="button" className="wpb-btn wpb-btn--ghost" onClick={() => setEditRules(false)} disabled={savingRules}>Cancel</button>
+              <BoardAction variant="secondary" wrapLabel={false} type="submit" className="wpb-btn" disabled={savingRules}>{savingRules ? 'Saving…' : 'Save rules'}</BoardAction>
+              <BoardAction variant="secondary" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost" onClick={() => setEditRules(false)} disabled={savingRules}>Cancel</BoardAction>
             </div>
           </form>
         )}

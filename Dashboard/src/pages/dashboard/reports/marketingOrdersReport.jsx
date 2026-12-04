@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -50,8 +51,8 @@ export default function MarketingOrdersReport() {
     <PageHeader title="Marketing Orders"
       actions={<div className="obz-rep-head"><Dropdown value={brandId||'all'} onChange={v=>setBrandId(v==='all'?'':v)} options={[{value:'all',label:'All brands'},...brands.map(b=>({value:b.id,label:b.display_name||b.name}))]} className="bset-brand-select"/>
         <DateRangePicker label="" inline startDate={from} endDate={to} onStartChange={setFrom} onEndChange={setTo} maxDate={istDate()}/>
-        <button type="button" className="order-sync-main-btn" onClick={exportOrders} disabled={exporting||!data}>{exporting?'Exporting…':'Export orders'}</button>
-        <button type="button" className="order-sync-main-btn" onClick={()=>refetch()} disabled={isFetching}>Refresh</button></div>}/>
+        <BoardAction variant="secondary" wrapLabel={false} type="button" className="order-sync-main-btn" onClick={exportOrders} disabled={exporting||!data}>{exporting?'Exporting…':'Export orders'}</BoardAction>
+        <BoardAction variant="secondary" wrapLabel={false} type="button" className="order-sync-main-btn" onClick={()=>refetch()} disabled={isFetching}>Refresh</BoardAction></div>}/>
     {exportError?<p role="alert">{exportError}</p>:null}
     {isLoading?<SkeletonKpis count={4} label="Loading marketing orders…"/>:error?<div className="rep-state" role="alert">Could not load the report: {error.message}<button type="button" onClick={()=>refetch()}>Try again</button></div>:null}
     {data&&s?<>

@@ -917,6 +917,7 @@ const { createBrandPriceResolver } = require('../utils/brandPrice.js');
               consent_session_id: req.cookies?.session_id || null,
               items: createdOrder.OrderItems.map(i => ({
                 product_id: i.product_id,
+                variation_id: i.variation_id,
                 quantity: i.quantity,
                 price: parseFloat(i.price || 0),
                 name: i.Product?.name || '',

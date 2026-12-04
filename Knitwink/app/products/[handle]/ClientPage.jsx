@@ -6,6 +6,7 @@
 // Query's cache from initialProduct so there's no extra round-trip on
 // hydration. Subsequent navigations to the same slug hit the cache.
 
+import { ga4Product } from '../../../utils/ecommerceTracking';
 import { useEffect } from 'react'
 import { useParams } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
@@ -62,7 +63,7 @@ export default function ProductDetailClient({ initialHandle, initialProduct } = 
       value: Number(product.price ?? product.variations?.[0]?.price ?? 0),
       currency: 'INR',
       contents: [{ id: String(product.id), quantity: 1 }],
-    })
+    }, { gaItems: [ga4Product(product, product.price ?? product.variations?.[0]?.price)] })
   }, [product?.id])
 
   if (loading) return <ProductPageSkeleton />

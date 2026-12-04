@@ -10,7 +10,7 @@ import {
   toastAddedToCart, toastRemovedFromCart, toastCartCleared,
   toastAddedToWishlist, toastRemovedFromWishlist,
 } from '@/lib/toast';
-import { trackCartRemoval } from '@/utils/ecommerceTracking';
+import { ga4Product, trackCartRemoval } from '@/utils/ecommerceTracking';
 import { fbTrack, googleEvent, trackWishlist } from '@/utils/pixel';
 import { packLineId } from '@/lib/packPricing';
 
@@ -123,7 +123,7 @@ export function StoreProvider({ children }) {
         value: Number(item.price ?? 0) * item.quantity,
         currency: 'INR',
         contents: [{ id: String(item.productId ?? item.id), quantity: item.quantity }],
-      });
+      }, { gaItems: [ga4Product(item, item.price, item.quantity)] });
     }
   }, []);
 

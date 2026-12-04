@@ -467,3 +467,49 @@ html[data-boardui-admin] .boardui-search-select-menu {
   outline: 2px solid var(--color-border-focus-ring);
   outline-offset: -2px;
 }
+
+.wib-compose.wib-board-compose {
+  border-color: var(--color-border-button-default);
+  border-radius: var(--radius-xl);
+  background: var(--color-background-primary-default);
+}
+.wib-compose.wib-board-compose:focus-within { border-color: var(--color-border-focus-ring); }
+.wib-board-compose .wib-board-reply { flex: 1 1 220px; min-width: 0; }
+.wib-board-compose .wib-board-reply-surface { padding: 0; background: transparent; box-shadow: none; }
+.wib-board-compose textarea { flex: none; padding: 9px 6px; line-height: 20px; }
+.wib-composer .wib-board-icon { border-style: solid; }
+.wib-composer .wib-board-icon[aria-expanded="true"] { background: var(--color-background-tertiary-default); }
+.wib-board-icon[aria-busy="true"] > svg { visibility: hidden; }
+.wib-board-upload-spinner { position: absolute; inset: 0; display: grid; place-items: center; }
+.wib-board-compose .wib-board-send { background: var(--gradient-button-primary-default); color: white; }
+
+.wpa-board-schedule { max-width: 440px; }
+.wpa-board-schedule-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.gs-board-palette { border: 1px solid var(--color-border-button-default); }
+.gs-board-filters { padding: 8px 10px 4px; min-width: 0; }
+.gs-board-status { display: flex; align-items: center; gap: 6px; padding: 4px 12px; color: var(--color-text-secondary); font-size: 12px; }
+.gs-board-result .gs-main { min-width: 0; }
+
+[data-boardui-command-overlay] { z-index: 11010; }
+.boardui-editor-insert {
+  z-index: 10020;
+  border: 1px solid var(--color-border-button-default);
+  background: var(--color-background-primary-default);
+  box-shadow: var(--shadow-dropdown);
+}
+.boardui-editor-insert-item { display: grid; gap: 2px; }
+.boardui-editor-insert-item > span { color: var(--color-text-secondary); font-size: 12px; }
+
+[data-boardui-component]:is(.web-btn--primary, .pst-btn--primary, .ed-btn--primary, .wpa-btn--primary, .wpb-btn--primary):not(:disabled) {
+  background: var(--gradient-button-primary-default);
+  color: white;
+}
+[data-boardui-component]:is(.web-btn--primary, .pst-btn--primary, .ed-btn--primary, .wpa-btn--primary, .wpb-btn--primary):hover:not(:disabled) {
+  background: var(--gradient-button-primary-active);
+}

@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -292,11 +293,11 @@ export default function ProductsPage() {
         </div>
         <div className="pst-head-actions">
           {canAccessView?.('pack-pricing') && (
-            <button type="button" className="pst-btn" onClick={() => goToView('pack-pricing')}>Pack prices</button>
+            <BoardAction variant="secondary" wrapLabel={false} type="button" className="pst-btn" onClick={() => goToView('pack-pricing')}>Pack prices</BoardAction>
           )}
-          <button type="button" className="pst-btn pst-btn--primary" onClick={() => pushMode('new=1')}>
+          <BoardAction variant="primary" wrapLabel={false} type="button" className="pst-btn pst-btn--primary" onClick={() => pushMode('new=1')}>
             <HugeiconsIcon icon={Add01Icon} size={16} strokeWidth={2} /> New product
-          </button>
+          </BoardAction>
         </div>
       </header>
 
@@ -315,11 +316,11 @@ export default function ProductsPage() {
       {selectedIds.size > 0 && (
         <div className="pst-bulkbar" role="status">
           <span><b>{selectedIds.size}</b> product{selectedIds.size === 1 ? '' : 's'} selected</span>
-          <button type="button" className="pst-btn pst-btn--danger" disabled={deletingSelected} onClick={() => setDeleteIds([...selectedIds])}>
+          <BoardAction variant="danger" wrapLabel={false} type="button" className="pst-btn pst-btn--danger" disabled={deletingSelected} onClick={() => setDeleteIds([...selectedIds])}>
             <HugeiconsIcon icon={Delete02Icon} size={15} strokeWidth={2} />
             {deletingSelected ? 'Deleting…' : `Delete selected (${selectedIds.size})`}
-          </button>
-          <button type="button" className="pst-btn pst-btn--ghost" disabled={deletingSelected} onClick={() => setSelectedIds(new Set())}>Clear selection</button>
+          </BoardAction>
+          <BoardAction variant="secondary" wrapLabel={false} type="button" className="pst-btn pst-btn--ghost" disabled={deletingSelected} onClick={() => setSelectedIds(new Set())}>Clear selection</BoardAction>
         </div>
       )}
       {brands.length > 1 && (
@@ -337,7 +338,7 @@ export default function ProductsPage() {
         {error ? (
           <div className="pst-state">
             <p>{error}</p>
-            <button type="button" className="pst-btn" onClick={() => setReloadKey((k) => k + 1)}>Try again</button>
+            <BoardAction variant="secondary" wrapLabel={false} type="button" className="pst-btn" onClick={() => setReloadKey((k) => k + 1)}>Try again</BoardAction>
           </div>
         ) : firstLoad ? (
           <div className="pst-scroll" role="status" aria-busy="true">
@@ -374,8 +375,8 @@ export default function ProductsPage() {
               Showing {from}–{to} of {total.toLocaleString('en-IN')}
               {pages > 1 && (
                 <>
-                  <button type="button" className="pst-icon-btn" disabled={page <= 1 || loading} onClick={() => setPage((x) => x - 1)} aria-label="Previous page"><HugeiconsIcon icon={ArrowLeft01Icon} size={16} strokeWidth={2} /></button>
-                  <button type="button" className="pst-icon-btn" disabled={page >= pages || loading} onClick={() => setPage((x) => x + 1)} aria-label="Next page"><HugeiconsIcon icon={ArrowRight01Icon} size={16} strokeWidth={2} /></button>
+                  <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-icon-btn" disabled={page <= 1 || loading} onClick={() => setPage((x) => x - 1)} aria-label="Previous page"><HugeiconsIcon icon={ArrowLeft01Icon} size={16} strokeWidth={2} /></BoardAction>
+                  <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-icon-btn" disabled={page >= pages || loading} onClick={() => setPage((x) => x + 1)} aria-label="Next page"><HugeiconsIcon icon={ArrowRight01Icon} size={16} strokeWidth={2} /></BoardAction>
                 </>
               )}
             </span>
@@ -388,7 +389,7 @@ export default function ProductsPage() {
           <b>Search engine gaps{seoGaps != null ? ` · ${plural(seoGaps, 'product')}` : ''}</b>
           <span>Missing a meta title, meta description or photo text. Fix them together instead of one product at a time.</span>
         </div>
-        <button type="button" className="pst-btn" onClick={() => pushMode('seo=1')}>Fix SEO in bulk</button>
+        <BoardAction variant="secondary" wrapLabel={false} type="button" className="pst-btn" onClick={() => pushMode('seo=1')}>Fix SEO in bulk</BoardAction>
       </section>
     </div>
   );
@@ -472,10 +473,10 @@ function ProductRow({ p, selected, selectDisabled, onSelect, onPatch, onSaved, o
         </td>
         <td data-mobile-label="Shows on site"><span className={`pst-live ${p.visibility === 'live' ? 'is-live' : ''}`}>{VISIBILITY[p.visibility] || 'Hidden'}</span></td>
         <td className="r pst-acts ds-mobile-span ds-mobile-actions">
-          <button type="button" className="pst-btn pst-btn--sm" onClick={toggle} aria-expanded={open} disabled={!p.variationCount}>
+          <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-btn pst-btn--sm" onClick={toggle} aria-expanded={open} disabled={!p.variationCount}>
             {open ? 'Hide sizes' : 'Edit stock'}
-          </button>
-          <button type="button" className="pst-btn pst-btn--sm pst-btn--ghost" onClick={() => onOpen(p.missingCostCount > 0)}>{p.missingCostCount > 0 ? 'Edit costs' : 'Open'}</button>
+          </BoardAction>
+          <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-btn pst-btn--sm pst-btn--ghost" onClick={() => onOpen(p.missingCostCount > 0)}>{p.missingCostCount > 0 ? 'Edit costs' : 'Open'}</BoardAction>
         </td>
       </tr>
       {open && (varsLoading && !vars ? (
@@ -496,7 +497,7 @@ function ProductRow({ p, selected, selectDisabled, onSelect, onPatch, onSaved, o
           </tr>
         ))
       ) : varsError ? (
-        <tr className="pst-sub"><td colSpan={10} className="pst-sub-msg">{varsError} <button type="button" className="pst-link" onClick={loadVars}>Try again</button></td></tr>
+        <tr className="pst-sub"><td colSpan={10} className="pst-sub-msg">{varsError} <BoardAction variant="ghost" wrapLabel={false} type="button" className="pst-link" onClick={loadVars}>Try again</BoardAction></td></tr>
       ) : (vars || []).map((v) => (
         <VariationRow key={v.id} v={v} waiting={p.waiting} productOut={p.totalStock <= 0} onApply={applyStock} onSaved={onSaved} />
       )))}

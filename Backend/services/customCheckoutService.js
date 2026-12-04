@@ -565,7 +565,7 @@ async function purchasePayload(brandId, orderNumber) {
     email, phone: addr?.phone || guest?.phone || null,
     first_name: guest?.firstName || null, last_name: guest?.lastName || null,
     zip_code: addr?.pincode || null, city: addr?.city || null, state: addr?.state || null, country: 'in',
-    items: (order.OrderItems || []).map((i) => ({ product_id: i.product_id, quantity: i.quantity, price: Number(i.price) || 0, name: nameOf.get(i.product_id) || '' })),
+    items: (order.OrderItems || []).map((i) => ({ product_id: i.product_id, variation_id: i.variation_id, quantity: i.quantity, price: Number(i.price) || 0, name: nameOf.get(i.product_id) || '' })),
   };
 }
 
@@ -810,7 +810,7 @@ async function ingestCheckoutOrder(brandId, p, verifiedRazorpayPayment, { recove
       email: p.email || ship.email || null, phone: phone || null,
       first_name: firstName || null, last_name: lastName || null,
       zip_code: String(ship.pincode || '') || null, city: ship.city || null, state: ship.state || null, country: 'in',
-      items: lines.map((l) => ({ product_id: l.product_id, quantity: l.quantity, price: l.price, name: '' })),
+      items: lines.map((l) => ({ product_id: l.product_id, variation_id: l.variation_id, quantity: l.quantity, price: l.price, name: '' })),
       // Browser ids + cookie choice, if the store put them in the cart's
       // custom_attributes when it asked for the checkout token.
       ...trackingFromAttributes(p),

@@ -453,6 +453,13 @@ export const googleAnalyticsService = {
 // Dashboard → Shipping & courier (per-brand fees, free-delivery threshold,
 // COD limit, courier account + webhook summary).
 export const shippingFeeService = {
+  getPincodePriority: async () => (await adminApi.get('/api/shipping-fees/admin/pincode-priority')).data,
+  uploadPincodePriority: async (file, month) => {
+    const form = new FormData();
+    form.append('workbook', file);
+    form.append('month', month);
+    return (await adminApi.post('/api/shipping-fees/admin/pincode-priority', form, { timeout: 60000 })).data;
+  },
   getAdminOverview: async () => {
     try {
       const response = await adminApi.get("/api/shipping-fees/admin/overview");
@@ -710,10 +717,14 @@ export const orderService = {
     }
   },
 
-  recoverIThinkBooking: async (orderId, reviewedError) => {
+  refreshOrderTracking: async (orderId) => {
+    return (await adminApi.post(`/api/orders/${orderId}/shipping/refresh-tracking`, {}, { timeout: 35000 })).data;
+  },
+
+  recoverIThinkBooking: async (orderId, reviewedError, courier) => {
     try {
       return (await adminApi.post(`/api/orders/${orderId}/shipping/recover`, {
-        confirmedNoShipment: true, reviewedError,
+        confirmedNoShipment: true, reviewedError, ...courier,
       })).data;
     } catch (error) {
       throw error.response?.data || error;

@@ -45,7 +45,11 @@ function ga4Items(params) {
   const rows = contents && contents.length
     ? contents.map((c) => ({ item_id: String(c.id), quantity: c.quantity || 1 }))
     : (Array.isArray(params.content_ids) ? params.content_ids : []).map((id) => ({ item_id: String(id), quantity: 1 }));
-  if (rows.length === 1 && params.content_name) rows[0].item_name = params.content_name;
+  if (rows.length === 1) {
+    const item = rows[0];
+    if (params.content_name) item.item_name = params.content_name;
+    if (params.value != null && Number.isFinite(Number(params.value))) item.price = Number(params.value) / item.quantity;
+  }
   return rows;
 }
 
@@ -88,7 +92,7 @@ function fpTrack(event, params, tries = 0) {
 }
 
 // Mirror a funnel event to GA4. Safe/no-op if gtag isn't present.
-function ga4Track(event, params) {
+function ga4Track(event, params, gaItems) {
   if (typeof window === 'undefined') return;
   const name = GA4_EVENT[event];
   if (!name) return;
@@ -101,7 +105,7 @@ function ga4Track(event, params) {
     gtagTrack(name, {
       currency: params.currency || 'INR',
       value: Number(params.value || 0),
-      items: ga4Items(params),
+      items: gaItems ?? ga4Items(params),
     });
   } catch (_) { /* never throw */ }
 }
@@ -243,7 +247,7 @@ export function fbqTrack(event, params = {}, options = {}) {
   if (BLOCKED_EVENTS.includes(event)) return false;
 
   // GA4 (Google) mirror — independent of the Meta pixel (either may be absent).
-  if (options.ga4 !== false) ga4Track(event, params);
+  if (options.ga4 !== false) ga4Track(event, params, options.gaItems);
 
   // First-party funnel event → our own DB (fires regardless of Meta/GA presence).
   fpTrack(event, params);

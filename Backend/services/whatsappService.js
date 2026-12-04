@@ -55,13 +55,22 @@ async function waPostWithRetry(url, payload, config, attempts = 2) {
 
 // ─── Phone normaliser ─────────────────────────────────────────────────────────
 function formatE164(phone) {
-  if (!phone) return null;
+  if (!phone || String(phone).startsWith('wa:')) return null;
   const digits = String(phone).replace(/\D/g, '');
   if (digits.length === 10) return '+91' + digits;
   if (digits.length === 12 && digits.startsWith('91')) return '+' + digits;
   if (digits.length === 11 && digits.startsWith('0')) return '+91' + digits.slice(1);
   if (String(phone).startsWith('+')) return String(phone).replace(/\s/g, '');
   return '+' + digits;
+}
+
+function messageRecipient(phone, contactId) {
+  const to = formatE164(phone);
+  if (to) return { to: to.replace(/^\+/, '') };
+  if (String(phone || '').startsWith('wa:') && /^[A-Za-z0-9._:-]{1,50}$/.test(contactId || '')) {
+    return { recipient: contactId };
+  }
+  throw new Error('Invalid WhatsApp recipient');
 }
 
 // ─── Extract Meta error message ───────────────────────────────────────────────
@@ -302,25 +311,25 @@ async function uploadMedia(buffer, mimeType, filename, brandId = 1) {
 // ─── Send an image by public URL (no upload, no catalog) ─────────────────────
 // Used for catalog-free "product cards": product photo + caption with name,
 // price and a link to the product page. Works for every brand instantly.
-async function sendImageLink(to, imageLink, caption, brandId = 1) {
+async function sendImageLink(to, imageLink, caption, brandId = 1, { contactId, callbackData } = {}) {
   const { token, phoneNumberId } = await getCredentials(brandId);
-  const phone = String(formatE164(to) || '').replace('+', '');
+  const recipient = messageRecipient(to, contactId);
   const image = { link: imageLink };
   if (caption) image.caption = caption;
-  const payload = { messaging_product: 'whatsapp', recipient_type: 'individual', to: phone, type: 'image', image };
+  const payload = { messaging_product: 'whatsapp', recipient_type: 'individual', ...recipient, type: 'image', image, ...(callbackData ? { biz_opaque_callback_data: callbackData } : {}) };
   const res = await WA_HTTP.post(`${GRAPH_API_URL}/${phoneNumberId}/messages`, payload, { headers: authHeader(token) });
   return res.data;
 }
 
 // ─── Send a media message (image / video / audio / document) by media_id ─────
-async function sendMediaMessage(to, { mediaId, kind, caption, filename }, brandId = 1) {
+async function sendMediaMessage(to, { mediaId, kind, caption, filename, contactId, callbackData }, brandId = 1) {
   const { token, phoneNumberId } = await getCredentials(brandId);
-  const phone = String(formatE164(to) || '').replace('+', '');
+  const recipient = messageRecipient(to, contactId);
   const obj = { id: mediaId };
   // Captions are only allowed on image / video / document.
   if (caption && kind !== 'audio') obj.caption = caption;
   if (kind === 'document' && filename) obj.filename = filename;
-  const payload = { messaging_product: 'whatsapp', recipient_type: 'individual', to: phone, type: kind, [kind]: obj };
+  const payload = { messaging_product: 'whatsapp', recipient_type: 'individual', ...recipient, type: kind, [kind]: obj, ...(callbackData ? { biz_opaque_callback_data: callbackData } : {}) };
   const res = await WA_HTTP.post(`${GRAPH_API_URL}/${phoneNumberId}/messages`, payload, { headers: authHeader(token) });
   return res.data;
 }
@@ -1090,8 +1099,8 @@ async function checkRateLimit(to) {
 // opts.staff = typed by an agent (never rate-capped).
 async function sendTextMessage(phone, text, brandId = 1, contextMessageId = null, opts = {}) {
   const { token, phoneNumberId } = await getCredentials(brandId);
+  const recipient = messageRecipient(phone, opts.contactId);
   const to = formatE164(phone);
-  if (!to) throw new Error('Invalid phone number: ' + phone);
 
   if (!opts.staff && await checkRateLimit(to)) {
     await _recordAutomatic({ to, brandId, type: 'text', body: text, failed: RATE_LIMIT_REASON });
@@ -1102,7 +1111,8 @@ async function sendTextMessage(phone, text, brandId = 1, contextMessageId = null
   // legitimate text like "<3" or "size <M>").
   const sanitizedText = String(text);
 
-  const payload = { messaging_product: 'whatsapp', to, type: 'text', text: { body: sanitizedText } };
+  const payload = { messaging_product: 'whatsapp', ...(recipient.recipient ? { ...recipient, recipient_type: 'individual' } : { to }), type: 'text', text: { body: sanitizedText } };
+  if (opts.callbackData) payload.biz_opaque_callback_data = opts.callbackData;
   if (contextMessageId) {
     payload.context = { message_id: contextMessageId };
     logger.info(`[WhatsApp] Sending reply with context message_id: ${contextMessageId}`);
@@ -1137,10 +1147,14 @@ async function sendTextMessage(phone, text, brandId = 1, contextMessageId = null
 // send never fails for lack of media.
 async function sendTemplate(phone, templateName, bodyParams, brandId = 1, opts = {}) {
   const { token, phoneNumberId } = await getCredentials(brandId);
+  const recipient = messageRecipient(phone, opts.contactId);
   const to = formatE164(phone);
-  if (!to) throw new Error('Invalid phone number: ' + phone);
 
   const shape = await _templateShape(templateName, brandId, opts.language);
+  if (opts.staff && shape.category === 'MARKETING' &&
+      (await isPhoneOptedOut(phone) || !await require('./whatsappMarketingConsent.js').hasOptIn(phone, brandId))) {
+    throw Object.assign(new Error('This customer has no active opt-in for offers from this store.'), { deliveryNotAttempted: true });
+  }
 
   // Hourly cap only for marketing templates sent automatically.
   if (!opts.staff && shape.category !== 'UTILITY' && shape.category !== 'AUTHENTICATION' && await checkRateLimit(to)) {
@@ -1196,7 +1210,8 @@ async function sendTemplate(phone, templateName, bodyParams, brandId = 1, opts =
       `${GRAPH_API_URL}/${phoneNumberId}/messages`,
       {
         messaging_product: 'whatsapp',
-        to,
+        ...(recipient.recipient ? { ...recipient, recipient_type: 'individual' } : { to }),
+        ...(opts.callbackData ? { biz_opaque_callback_data: opts.callbackData } : {}),
         type: 'template',
         template: { name: templateName, language: { code: opts.language || shape.language || 'en' }, components },
       },
@@ -1873,9 +1888,10 @@ function automated(key, fn) {
       return { skipped: true, automation_disabled: true, automation_key: key };
     }
     if (AUTOMATION_BY_KEY[key]?.marketing) {
-      try {
-        if (await isPhoneOptedOut(phone)) return { skipped: true, opted_out: true, automation_key: key };
-      } catch (_) { /* opt-out lookup failure must not block the send */ }
+      if (await isPhoneOptedOut(phone)) return { skipped: true, opted_out: true, automation_key: key };
+      if (!await require('./whatsappMarketingConsent.js').hasOptIn(phone, brandId)) {
+        return { skipped: true, missing_opt_in: true, automation_key: key };
+      }
     }
     const customerName = data && (data.name || data.customerName) ? String(data.name || data.customerName) : null;
     return _autoCtx.run({ automationKey: key, customerName, brandId }, () => fn(phone, data, brandId, ...rest));
@@ -2454,7 +2470,7 @@ function nextSendingTime(d = new Date()) {
 
 // ── Broadcast audiences ──────────────────────────────────────────────────────
 const AUDIENCES = {
-  all: { label: 'Everyone who can get messages', desc: 'All customers who messaged or ordered and didn’t reply STOP' },
+  all: { label: 'Everyone who can get messages', desc: 'Customers who opted in to offers from the selected store' },
   buyers_90: { label: 'Bought in the last 90 days', desc: 'At least one order in the last 90 days' },
   delivered_happy: { label: 'Happy customers', desc: 'Have a delivered order and no return or RTO' },
   cart_7d: { label: 'Left a cart this week', desc: 'Reached checkout but didn’t order in the last 7 days' },
@@ -2568,7 +2584,16 @@ async function buildAudience(type, brandId = null) {
     const k = _custKey(_p10(s.customer_phone));
     if (k && people.delete(k)) optedOut++;
   }
-  return { type: t, people, optedOut };
+  const consent = await require('./whatsappMarketingConsent.js').listOptIns(brandId);
+  const allowed = new Set(consent.map(row => `${row.brand_id}:${row.phone_hash}`));
+  let missingOptIn = 0;
+  for (const [key, member] of people) {
+    if (!allowed.has(`${Number(brandId || member.brandId)}:${key}`)) {
+      people.delete(key);
+      missingOptIn++;
+    }
+  }
+  return { type: t, people, optedOut, missingOptIn };
 }
 
 const _audienceCache = new Map();
@@ -2576,8 +2601,8 @@ async function audienceCount(type, brandId = null) {
   const ck = `${type}|${brandId || 'all'}`;
   const hit = _audienceCache.get(ck);
   if (hit && hit.exp > Date.now()) return hit.data;
-  const { people, optedOut } = await buildAudience(type, brandId);
-  const data = { count: people.size, opted_out: optedOut };
+  const { people, optedOut, missingOptIn } = await buildAudience(type, brandId);
+  const data = { count: people.size, opted_out: optedOut, missing_opt_in: missingOptIn };
   _audienceCache.set(ck, { data, exp: Date.now() + 60 * 1000 });
   return data;
 }
@@ -2670,17 +2695,22 @@ async function runBroadcastJob(id, { delayMs = 200 } = {}) {
     const key = `broadcast:${id}`;
     let filter = {};
     try { filter = JSON.parse(b.audience_filter || '{}') || {}; } catch (_) { filter = {}; }
-    const { people, optedOut } = await buildAudience(filter.type || 'all', filter.brandId || null);
+    const attempts = require('./whatsappBroadcastAttempts.js');
+    await attempts.ensureSchema();
+    const { people, optedOut, missingOptIn } = await buildAudience(filter.type || 'all', filter.brandId || null);
     const already = await _db().query(
       `SELECT DISTINCT c.customer_phone AS phone FROM whatsapp_messages m
          JOIN whatsapp_conversations c ON c.id = m.conversation_id
         WHERE m.automation_key = :key AND m.direction = 'outbound'`,
       { replacements: { key }, type: QueryTypes.SELECT });
-    const done = new Set(already.map((r) => _custKey(_p10(r.phone))));
+    const previousAttempts = await attempts.recipients(id);
+    const done = new Set([...already.map((r) => _custKey(_p10(r.phone))), ...previousAttempts.map(row => row.recipient_key)]);
+    sent = Math.max(sent, previousAttempts.filter(row => row.state === 'accepted').length);
+    failed = Math.max(failed, previousAttempts.filter(row => row.state === 'failed').length);
     let members = [...people.values()].filter((m) => !done.has(m.key));
     members = await resolveAudiencePhones(members);
     if (!b.total_recipients) {
-      skipped = optedOut;
+      skipped = optedOut + missingOptIn;
       await WhatsappBroadcast.update({ total_recipients: done.size + members.length, skipped_count: skipped },
         { where: { id, status: 'running' } });
     }
@@ -2692,7 +2722,7 @@ async function runBroadcastJob(id, { delayMs = 200 } = {}) {
     for (let i = 0; i < members.length; i++) {
       if (i > 0 && i % 20 === 0) await saveProgress();
       const m = members[i];
-      const brand = Number(m.brandId) || Number(filter.brandId) || SHARED_WA_BRAND_ID;
+      const brand = Number(filter.brandId) || Number(m.brandId) || SHARED_WA_BRAND_ID;
       if (!brandNames.has(brand)) brandNames.set(brand, await _brandName(brand));
       const vals = { name: m.name || 'there', brand: brandNames.get(brand) };
       const params = fields.map((field, idx) => {
@@ -2722,19 +2752,28 @@ async function runBroadcastJob(id, { delayMs = 200 } = {}) {
         const paused = await finish('paused');
         return outcome({ stopped: paused ? 'paused' : 'cancelled' });
       }
-      if (optedOutNow) { skipped++; continue; }
+      if (optedOutNow || !await require('./whatsappMarketingConsent.js').hasOptIn(phone, brand)) { skipped++; continue; }
+      const token = await attempts.claim(id, m.key);
+      if (!token) continue;
+      let waId;
       try {
         const result = await _autoCtx.run({ automationKey: key, customerName: m.name, brandId: brand, language: filter.language },
           () => sendTemplate(phone, b.template_name, bodyParams, brand, {
             headerParameters, urlParameters, language: filter.language,
           }));
-        if (!result?.messages?.[0]?.id) throw new Error('WhatsApp did not return a message ID');
-        sent++; sentNow++;
+        waId = result?.messages?.[0]?.id;
+        if (!waId) throw new Error('WhatsApp did not return a message ID');
       } catch (err) {
-        failed++; failedNow++;
+        const definitive = Boolean(err?.response && err.response.status < 500) || err.code === 'RATE_LIMITED';
+        await attempts.finish(id, m.key, token, definitive ? 'failed' : 'unconfirmed');
+        if (definitive) { failed++; failedNow++; }
         const reason = sendFailureReason(err);
         failureReasons.set(reason, (failureReasons.get(reason) || 0) + 1);
-        logger.warn(`[Broadcast ${id}] send to …${m.p10.slice(-4)} failed: ${reason}`);
+        logger.warn(`[Broadcast ${id}] send to …${m.p10.slice(-4)}: ${reason}`);
+      }
+      if (waId) {
+        await attempts.finish(id, m.key, token, 'accepted', waId);
+        sent++; sentNow++;
       }
       if (delayMs > 0 && i < members.length - 1) await new Promise((r) => setTimeout(r, delayMs));
     }
@@ -2838,11 +2877,11 @@ async function runDueBroadcasts() {
 // Results per broadcast: delivered / read from the tagged rows, orders + sales
 // placed by recipients within 3 days after their message.
 async function broadcastResults(ids) {
-  const out = new Map(ids.map((id) => [Number(id), { delivered: 0, read: 0, failed_msgs: 0, orders: 0, sales: 0, stop_replies: 0 }]));
+  const out = new Map(ids.map((id) => [Number(id), { delivered: 0, read: 0, failed_msgs: 0, unconfirmed: 0, orders: 0, sales: 0, stop_replies: 0 }]));
   if (!ids.length) return out;
   const keys = ids.map((id) => `broadcast:${id}`);
   const sq = _db();
-  const [agg, sends, stops] = await Promise.all([
+  const [agg, sends, stops, unconfirmed] = await Promise.all([
     sq.query(`SELECT automation_key AS k, SUM(status IN ('delivered','read')) AS delivered, SUM(status = 'read') AS rd,
                      SUM(status = 'failed') AS failed
                 FROM whatsapp_messages WHERE automation_key IN (:keys) AND direction = 'outbound' GROUP BY automation_key`,
@@ -2859,12 +2898,14 @@ async function broadcastResults(ids) {
                               AND r.createdAt <= DATE_ADD(m.createdAt, INTERVAL 3 DAY)
                               AND LOWER(TRIM(r.body)) IN ('stop','unsubscribe','opt out','optout'))
                GROUP BY m.automation_key`, { replacements: { keys }, type: QueryTypes.SELECT }),
+    require('./whatsappBroadcastAttempts.js').unconfirmedCounts(ids),
   ]);
   const idOf = (k) => Number(String(k).split(':')[1]);
   for (const r of agg) {
     const o = out.get(idOf(r.k)); if (!o) continue;
     o.delivered = Number(r.delivered) || 0; o.read = Number(r.rd) || 0; o.failed_msgs = Number(r.failed) || 0;
   }
+  for (const r of unconfirmed) { const o = out.get(Number(r.broadcast_id)); if (o) o.unconfirmed = Number(r.total) || 0; }
   for (const r of stops) { const o = out.get(idOf(r.k)); if (o) o.stop_replies = Number(r.n) || 0; }
   if (sends.length) {
     const earliest = new Date(Math.min(...sends.map((s) => new Date(s.at).getTime())));

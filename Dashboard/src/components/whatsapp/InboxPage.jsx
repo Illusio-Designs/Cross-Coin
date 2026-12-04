@@ -1,3 +1,4 @@
+import { messageActionPreview } from './messageAction';
 // WhatsApp studio → Inbox.
 // Chat list (server-side search + filter chips), the open conversation, and the
 // customer / latest-order panel. Live updates come from the /stream long-poll.
@@ -7,12 +8,18 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
   Search01Icon, Cancel01Icon, ArrowLeft01Icon, InformationCircleIcon, Tick02Icon, RefreshIcon,
-  SentIcon, SmileIcon, Attachment01Icon, ShoppingBag01Icon, Clock01Icon, ArrowTurnBackwardIcon,
+  SentIcon, ShoppingBag01Icon, Clock01Icon, ArrowTurnBackwardIcon,
   WhatsappIcon, FlashIcon,
 } from '@hugeicons/core-free-icons';
 import { adminApi } from '../../services';
 import { loadChatMessages } from '../../utils/loadChatMessages';
 import { Modal, Select, Skeleton, SkeletonList, SkeletonText } from '../ui';
+import { Button as BoardButton } from '../base/buttons/button';
+import { IconButton } from '../base/buttons/icon-button';
+import { TextField } from '../base/input/input';
+import { SpinnerGlyph } from '../base/spinner/spinner';
+import { TextareaBase } from '../base/textarea/textarea';
+import { RiAttachment2, RiCloseLine, RiEmotionLine, RiShoppingBag3Line } from '@remixicon/react';
 import Dropdown from '../ui/Dropdown';
 import { useAuth } from '../../context/AuthContext';
 import { showSuccess, showError } from '../../utils/toastNotification';
@@ -1003,14 +1010,6 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
     requestAnimationFrame(() => { if (el) { el.focus(); try { el.setSelectionRange(pos + text.length, pos + text.length); } catch { /* ignore */ } } });
   };
 
-  // Auto-grow the composer (one line → up to ~6 lines).
-  useEffect(() => {
-    const el = replyRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
-  }, [reply]);
-
   const onComposerKey = (e) => {
     if (slash && slashMatches.length) {
       if (e.key === 'ArrowDown') { e.preventDefault(); setSlashIdx((i) => (i + 1) % slashMatches.length); return; }
@@ -1058,7 +1057,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
       if ((tplPick.params || []).length) body.params = tplValues.map((v) => String(v).trim());
       const { data } = await adminApi.post(`${W}/conversations/${convId}/template`, body);
       if (!data?.success) throw new Error(data?.message || 'Could not send the template');
-      showSuccess('messageSent', 'Template sent. You can type again once they reply.');
+      showSuccess('messageSent', 'Template queued. You can type again once they reply.');
       if (data.message && openReqRef.current === convId) { nearBottomRef.current = true; setMessages((prev) => mergeMessages(prev, [data.message])); }
       setTplPick(null); setTplValues([]);
       setConversations((prev) => prev.map((c) => (c.id === convId ? { ...c, last_message_at: new Date().toISOString(), waiting_since: null } : c)));
@@ -1112,11 +1111,11 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
       });
       if (data && data.success === false) throw new Error(data.message);
       if (data.failures?.length) {
-        const sent = new Set(data.sentProductIds);
-        setSelectedProducts((products) => products.filter((product) => !sent.has(Number(product.id))));
-        showError('sendFailed', `${data.sent} sent, ${data.failures.length} failed. ${data.failures[0].message}`);
+        const queued = new Set(data.queuedProductIds || data.sentProductIds || []);
+        setSelectedProducts((products) => products.filter((product) => !queued.has(Number(product.id))));
+        showError('sendFailed', `${data.queued ?? data.sent ?? 0} queued, ${data.failures.length} could not queue. ${data.failures[0].message}`);
       } else {
-        showSuccess('messageSent', selectedProducts.length > 1 ? `${data?.sent || selectedProducts.length} products sent` : 'Product sent');
+        showSuccess('messageSent', selectedProducts.length > 1 ? `${data?.queued || data?.sent || selectedProducts.length} products queued` : 'Product queued');
         setProductModal(false);
       }
       refreshActiveMessages(conv.id);
@@ -1192,7 +1191,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
           ) : convError ? (
             <div className="wib-state wib-state--error" role="alert">
               <p>{convError}</p>
-              <button type="button" className="wib-btn" onClick={() => fetchConversations()}>Try again</button>
+              <BoardButton variant="secondary" wrapLabel={false} type="button" className="wib-btn" onClick={() => fetchConversations()}>Try again</BoardButton>
             </div>
           ) : conversations.length === 0 ? (
             <div className="wib-state"><p>{emptyText}</p></div>
@@ -1220,7 +1219,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
                           <span className="wib-row-time">{listTime(c.last_message_at, now)}</span>
                         </span>
                         <span className="wib-row-line">
-                          <span className="wib-row-preview">{c.last_message || 'No messages yet'}</span>
+                          <span className="wib-row-preview">{messageActionPreview(c.last_message) || 'No messages yet'}</span>
                           {c.unread_count > 0 && <span className="wib-unread" aria-label={`${c.unread_count} unread`}>{c.unread_count}</span>}
                         </span>
                         {(wait || stage || closed || (!brandId && c.brand_id)) && (
@@ -1242,7 +1241,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
             <SkeletonList rows={3} avatar className="wib-list-skel" label="Loading more chats…" />
           ) : !convLoading && !convError && conversations.length > 0 && conversations.length < total && (
             <div className="wib-more">
-              <button type="button" className="wib-btn" onClick={loadMore}>Load more chats</button>
+              <BoardButton variant="secondary" wrapLabel={false} type="button" className="wib-btn" onClick={loadMore}>Load more chats</BoardButton>
             </div>
           )}
         </div>
@@ -1259,9 +1258,9 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
         ) : (
           <>
             <header className="wib-chat-hd">
-              <button type="button" className="wib-icon-btn wib-back" onClick={closeChat} aria-label="Back to chats">
+              <BoardButton variant="secondary" size="small" wrapLabel={false} type="button" className="wib-icon-btn wib-back" onClick={closeChat} aria-label="Back to chats">
                 <HugeiconsIcon icon={ArrowLeft01Icon} size={18} strokeWidth={2.2} aria-hidden="true" />
-              </button>
+              </BoardButton>
               {convPending ? (
                 // Opened from a link before we know who it is — placeholder name.
                 <div className="wib-chat-title" aria-hidden="true">
@@ -1280,17 +1279,17 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
                 <Pill tone={winTone}>{windowOpen ? (winLeft ? `Reply window · ${winLeft}` : 'Reply window open') : 'Window closed'}</Pill>
               )}
               {isResolved && <Pill tone="success">Resolved</Pill>}
-              <button type="button" className="wib-icon-btn wib-info-btn" onClick={() => setShowInfo(true)} aria-label="Customer and order details">
+              <BoardButton variant="secondary" size="small" wrapLabel={false} type="button" className="wib-icon-btn wib-info-btn" onClick={() => setShowInfo(true)} aria-label="Customer and order details">
                 <HugeiconsIcon icon={InformationCircleIcon} size={18} strokeWidth={2} aria-hidden="true" />
-              </button>
+              </BoardButton>
               {isResolved ? (
-                <button type="button" className="wib-btn" onClick={() => setConvStatus(activeConv.id, 'open')}>
+                <BoardButton variant="secondary" wrapLabel={false} type="button" className="wib-btn" onClick={() => setConvStatus(activeConv.id, 'open')}>
                   <HugeiconsIcon icon={RefreshIcon} size={15} strokeWidth={2} aria-hidden="true" /> Re-open
-                </button>
+                </BoardButton>
               ) : (
-                <button type="button" className="wib-btn" onClick={() => setConvStatus(activeConv.id, 'resolved')}>
+                <BoardButton variant="secondary" wrapLabel={false} type="button" className="wib-btn" onClick={() => setConvStatus(activeConv.id, 'resolved')}>
                   <HugeiconsIcon icon={Tick02Icon} size={15} strokeWidth={2} aria-hidden="true" /> Mark resolved
-                </button>
+                </BoardButton>
               )}
             </header>
 
@@ -1300,14 +1299,14 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
                 <ThreadSkeleton rows={SKEL_OLDER} day={false} label="Loading older messages…" />
               ) : (
                 <div className="wib-older">
-                  <button type="button" className="wib-btn wib-btn--sm" onClick={loadOlder}>Load older messages</button>
+                  <BoardButton variant="secondary" size="small" wrapLabel={false} type="button" className="wib-btn wib-btn--sm" onClick={loadOlder}>Load older messages</BoardButton>
                 </div>
               ))}
               {msgLoading ? <ThreadSkeleton />
                 : msgError ? (
                   <div className="wib-state wib-state--error" role="alert">
                     <p>{msgError}</p>
-                    <button type="button" className="wib-btn" onClick={() => openChat(activeConv)}>Try again</button>
+                    <BoardButton variant="secondary" wrapLabel={false} type="button" className="wib-btn" onClick={() => openChat(activeConv)}>Try again</BoardButton>
                   </div>
                 )
                   : messages.length === 0 ? <div className="wib-state"><p>No messages in this chat yet.</p></div>
@@ -1331,6 +1330,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
                               <MsgContent msg={m} brandId={activeConv.brand_id || brandId} />
                               <div className="wib-meta">
                                 {msgTime(m.sent_at || m.createdAt)}
+                                {!out && m.error_reason && <span className="wib-retry" title={m.error_reason}>Action needs review</span>}
                                 {out && (
                                   m.status === 'sending' ? <span title={m.error_reason || 'Sending'}><HugeiconsIcon icon={Clock01Icon} size={11} strokeWidth={2} aria-label={m.error_reason || 'Sending'} />{m.error_reason ? ' Unconfirmed' : ''}</span>
                                     : m.status === 'failed' && typeof m.id === 'number' && ['text', 'image', 'video', 'audio', 'document'].includes(m.type) ? (
@@ -1358,7 +1358,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
             {isResolved ? (
               <div className="wib-resolved">
                 This chat is resolved.
-                <button type="button" className="wib-btn wib-btn--sm" onClick={() => setConvStatus(activeConv.id, 'open')}>Re-open</button>
+                <BoardButton variant="secondary" size="small" wrapLabel={false} type="button" className="wib-btn wib-btn--sm" onClick={() => setConvStatus(activeConv.id, 'open')}>Re-open</BoardButton>
               </div>
             ) : showTemplatePicker ? (
               <div className="wib-tpl">
@@ -1375,13 +1375,13 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
                 )
                   : tplState === 'error' ? (
                     <div className="wib-tpl-msg">
-                      Couldn&rsquo;t load the templates. <button type="button" className="wib-link" onClick={() => loadTemplateOptions(activeConv.id)}>Try again</button>
+                      Couldn&rsquo;t load the templates. <BoardButton variant="ghost" wrapLabel={false} type="button" className="wib-link" onClick={() => loadTemplateOptions(activeConv.id)}>Try again</BoardButton>
                     </div>
                   )
                     : tplOptions.length === 0 ? (
                       <div className="wib-tpl-msg">
                         No approved templates can be sent to this chat yet.{' '}
-                        {goTo && <button type="button" className="wib-link" onClick={() => goTo('templates')}>Open Templates</button>}
+                        {goTo && <BoardButton variant="ghost" wrapLabel={false} type="button" className="wib-link" onClick={() => goTo('templates')}>Open Templates</BoardButton>}
                       </div>
                     ) : (
                       <>
@@ -1407,10 +1407,10 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
                               </div>
                             )}
                             <div className="wib-tpl-actions">
-                              <button type="button" className="wib-btn" onClick={() => { setTplPick(null); setTplValues([]); }} disabled={tplSending}>Cancel</button>
-                              <button type="button" className="wib-btn wib-btn--primary" onClick={sendTemplate} disabled={tplSending}>
+                              <BoardButton variant="secondary" wrapLabel={false} type="button" className="wib-btn" onClick={() => { setTplPick(null); setTplValues([]); }} disabled={tplSending}>Cancel</BoardButton>
+                              <BoardButton variant="primary" wrapLabel={false} type="button" className="wib-btn wib-btn--primary" onClick={sendTemplate} disabled={tplSending}>
                                 {tplSending ? 'Sending…' : 'Send template'}
-                              </button>
+                              </BoardButton>
                             </div>
                           </div>
                         )}
@@ -1418,14 +1418,14 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
                     )}
               </div>
             ) : (
-              <div className="wib-composer">
+              <div className="wib-composer" data-boardui-component="">
                 {topCanned.length > 0 && (
                   <div className="wib-qr-row">
                     <span className="wib-qr-label">Quick replies:</span>
                     {topCanned.map((c) => (
-                      <button key={c.id} type="button" className="wib-qr-chip" onClick={() => insertCanned(c)} title={c.title || ''}>
+                      <BoardButton key={c.id} variant="secondary" size="small" className="wib-qr-chip" onClick={() => insertCanned(c)} title={c.title || ''}>
                         /{normShortcut(c.shortcut)}
-                      </button>
+                      </BoardButton>
                     ))}
                   </div>
                 )}
@@ -1436,9 +1436,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
                         <b>Replying to {replyTo.direction === 'inbound' ? activeName : 'your message'}</b>
                         <span>{msgPreview(replyTo)}</span>
                       </div>
-                      <button type="button" className="wib-icon-btn" onClick={() => setReplyTo(null)} aria-label="Cancel reply">
-                        <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={2} aria-hidden="true" />
-                      </button>
+                      <IconButton icon={RiCloseLine} size="small" className="wib-board-icon" onClick={() => setReplyTo(null)} aria-label="Cancel reply" />
                     </div>
                   )}
                   {slash && (
@@ -1450,7 +1448,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
                       {slashMatches.length === 0 ? (
                         <div className="wib-pop-empty">
                           {canned.length === 0 ? 'No quick replies yet.' : `No quick reply matches “/${slash.query}”.`}
-                          {goTo && <> <button type="button" className="wib-link" onMouseDown={(e) => e.preventDefault()} onClick={() => goTo('quick-replies')}>Manage quick replies</button></>}
+                          {goTo && <> <BoardButton variant="ghost" wrapLabel={false} type="button" className="wib-link" onMouseDown={(e) => e.preventDefault()} onClick={() => goTo('quick-replies')}>Manage quick replies</BoardButton></>}
                         </div>
                       ) : slashMatches.map((c, i) => (
                         <button key={c.id} type="button" role="option" aria-selected={i === slashIdx}
@@ -1470,34 +1468,33 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
                       ))}
                     </div>
                   )}
-                  <form className="wib-compose" onSubmit={(e) => { e.preventDefault(); sendReply(); }}>
+                  <form className="wib-compose wib-board-compose" onSubmit={(e) => { e.preventDefault(); sendReply(); }}>
                     <input ref={fileInputRef} type="file" hidden
                       accept="image/*,video/*,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv"
                       onChange={(e) => { const f = e.target.files?.[0]; if (f) sendMediaFile(f); e.target.value = ''; }} />
-                    <label htmlFor="wib-reply" className="wib-sr">Reply</label>
-                    <textarea
-                      id="wib-reply" ref={replyRef} rows={1} value={reply}
-                      placeholder="Type a message, or / for quick replies"
-                      onChange={(e) => { setReply(e.target.value); detectSlash(e.target.value, e.target.selectionStart); }}
-                      onKeyDown={onComposerKey}
-                      onKeyUp={(e) => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) detectSlash(e.currentTarget.value, e.currentTarget.selectionStart); }}
-                      onClick={(e) => detectSlash(e.currentTarget.value, e.currentTarget.selectionStart)}
-                      onBlur={() => setTimeout(() => setSlash(null), 150)}
-                    />
+                    <TextField className="wib-board-reply" aria-label="Reply" value={reply} onChange={setReply}>
+                      <TextareaBase
+                        ref={replyRef} rows={1} maxRows={6} autoResize fieldClassName="wib-board-reply-surface"
+                        placeholder="Type a message, or / for quick replies"
+                        onInput={(e) => detectSlash(e.currentTarget.value, e.currentTarget.selectionStart)}
+                        onKeyDown={onComposerKey}
+                        onKeyUp={(e) => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) detectSlash(e.currentTarget.value, e.currentTarget.selectionStart); }}
+                        onClick={(e) => detectSlash(e.currentTarget.value, e.currentTarget.selectionStart)}
+                        onBlur={() => setTimeout(() => setSlash(null), 150)}
+                      />
+                    </TextField>
                     <div className="wib-compose-tools">
-                      <button type="button" className={`wib-icon-btn${showEmoji ? ' is-on' : ''}`} onClick={() => setShowEmoji((s) => !s)} aria-label="Emoji" aria-expanded={showEmoji}>
-                        <HugeiconsIcon icon={SmileIcon} size={18} strokeWidth={2} aria-hidden="true" />
-                      </button>
-                      <button type="button" className="wib-icon-btn" onClick={openProducts} aria-label="Send products" title="Send products">
-                        <HugeiconsIcon icon={ShoppingBag01Icon} size={18} strokeWidth={2} aria-hidden="true" />
-                      </button>
-                      <button type="button" className="wib-icon-btn" onClick={() => fileInputRef.current?.click()} disabled={uploadingMedia}
-                        aria-label="Attach a photo, video or document" title="Attach a photo, video or document">
-                        {uploadingMedia ? <span className="wib-spin" aria-hidden="true" /> : <HugeiconsIcon icon={Attachment01Icon} size={18} strokeWidth={2} aria-hidden="true" />}
-                      </button>
-                      <button type="submit" className="wib-send" disabled={!reply.trim()}>
+                      <IconButton icon={RiEmotionLine} className="wib-board-icon" onClick={() => setShowEmoji((open) => !open)}
+                        aria-label="Emoji" aria-expanded={showEmoji} />
+                      <IconButton icon={RiShoppingBag3Line} className="wib-board-icon" onClick={openProducts}
+                        aria-label="Send products" title="Send products" />
+                      <IconButton icon={RiAttachment2} className="wib-board-icon" onClick={() => fileInputRef.current?.click()} disabled={uploadingMedia}
+                        aria-label={uploadingMedia ? 'Sending attachment' : 'Attach a photo, video or document'} aria-busy={uploadingMedia}
+                        title="Attach a photo, video or document"
+                        indicator={uploadingMedia && <span className="wib-board-upload-spinner"><SpinnerGlyph size="xs" /></span>} />
+                      <BoardButton type="submit" className="wib-send wib-board-send" disabled={!reply.trim()} wrapLabel={false}>
                         <HugeiconsIcon icon={SentIcon} size={16} strokeWidth={2} aria-hidden="true" /> <span>Send</span>
-                      </button>
+                      </BoardButton>
                     </div>
                   </form>
                   {unfilled.length > 0 && (
@@ -1518,9 +1515,9 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
         <aside className={`wib-side${showInfo ? ' is-open' : ''}`} aria-label="Customer and order">
           <div className="wib-side-close">
             <b>Customer and order</b>
-            <button type="button" className="wib-icon-btn" onClick={() => setShowInfo(false)} aria-label="Close details">
+            <BoardButton variant="secondary" size="small" wrapLabel={false} type="button" className="wib-icon-btn" onClick={() => setShowInfo(false)} aria-label="Close details">
               <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={2} aria-hidden="true" />
-            </button>
+            </BoardButton>
           </div>
 
           {/* Latest order */}
@@ -1532,7 +1529,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
           ) : ctxState === 'error' ? (
             <section className="wib-card wib-state--error" role="alert">
               <p className="wib-muted">Couldn&rsquo;t load this customer&rsquo;s orders.</p>
-              <button type="button" className="wib-btn wib-btn--sm" onClick={() => loadCtx(activeConv.id)}>Try again</button>
+              <BoardButton variant="secondary" size="small" wrapLabel={false} type="button" className="wib-btn wib-btn--sm" onClick={() => loadCtx(activeConv.id)}>Try again</BoardButton>
             </section>
           ) : !latestOrder ? (
             <section className="wib-card">
@@ -1567,11 +1564,11 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
                 {canOrders && (
                   <div className="wib-order-actions">
                     {o.stage === 'to_confirm' && (
-                      <button type="button" className="wib-btn wib-btn--primary" disabled={confirmingOrder === o.id} onClick={() => confirmOrder(o)}>
+                      <BoardButton variant="primary" wrapLabel={false} type="button" className="wib-btn wib-btn--primary" disabled={confirmingOrder === o.id} onClick={() => confirmOrder(o)}>
                         {confirmingOrder === o.id ? 'Confirming…' : 'Confirm order'}
-                      </button>
+                      </BoardButton>
                     )}
-                    <button type="button" className="wib-btn" onClick={() => openInOrders(o.orderNumber)}>Open in Orders</button>
+                    <BoardButton variant="secondary" wrapLabel={false} type="button" className="wib-btn" onClick={() => openInOrders(o.orderNumber)}>Open in Orders</BoardButton>
                     {o.awb && (
                       <a className="wib-btn" href={`${API_BASE}/api/track/${encodeURIComponent(o.orderNumber)}`} target="_blank" rel="noopener noreferrer">Track parcel</a>
                     )}
@@ -1597,7 +1594,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
             <div className="wib-card-hd">
               <b>Customer</b>
               {chatCtx?.customer && canCustomer && (
-                <button type="button" className="wib-link" onClick={() => openCustomer(chatCtx.customer)}>Full customer profile →</button>
+                <BoardButton variant="ghost" wrapLabel={false} type="button" className="wib-link" onClick={() => openCustomer(chatCtx.customer)}>Full customer profile →</BoardButton>
               )}
             </div>
             {!chatCtx?.stats && (ctxState === 'loading' || ctxState === 'idle') && <Skeleton w="80%" h={11} />}
@@ -1609,7 +1606,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
             )}
             <dl className="wib-dl">
               <div><dt>Name</dt><dd>{convPending ? <Skeleton w={110} h={11} /> : activeConv.customer_name || '—'}</dd></div>
-              <div><dt>Phone</dt><dd>{convPending ? <Skeleton w={96} h={11} /> : phoneLabel(activeConv.customer_phone) || '—'}</dd></div>
+              <div><dt>Phone</dt><dd>{convPending ? <Skeleton w={96} h={11} /> : phoneLabel(activeConv.customer_phone) || 'Phone not shared'}</dd></div>
               <div>
                 <dt><label htmlFor="wib-store">Store</label></dt>
                 <dd>
@@ -1625,8 +1622,8 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
               placeholder="e.g. Prefers delivery after 6 pm" />
             {(note.trim() !== String(activeConv.agent_notes || '').trim()) && (
               <div className="wib-note-actions">
-                <button type="button" className="wib-btn wib-btn--sm" onClick={() => setNote(activeConv.agent_notes || '')} disabled={savingNote}>Undo</button>
-                <button type="button" className="wib-btn wib-btn--sm wib-btn--primary" onClick={saveNote} disabled={savingNote}>{savingNote ? 'Saving…' : 'Save note'}</button>
+                <BoardButton variant="secondary" size="small" wrapLabel={false} type="button" className="wib-btn wib-btn--sm" onClick={() => setNote(activeConv.agent_notes || '')} disabled={savingNote}>Undo</BoardButton>
+                <BoardButton variant="primary" size="small" wrapLabel={false} type="button" className="wib-btn wib-btn--sm wib-btn--primary" onClick={saveNote} disabled={savingNote}>{savingNote ? 'Saving…' : 'Save note'}</BoardButton>
               </div>
             )}
           </section>
@@ -1670,10 +1667,10 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
           {selectedProducts.length > 0 && <p className="wib-muted">{selectedProducts.length} selected</p>}
         </div>
         <div className="modal-footer">
-          <button type="button" className="wib-btn" onClick={() => setProductModal(false)}>Cancel</button>
-          <button type="button" className="wib-btn wib-btn--primary" disabled={!selectedProducts.length || sendingProduct} onClick={sendProducts}>
+          <BoardButton variant="secondary" wrapLabel={false} type="button" className="wib-btn" onClick={() => setProductModal(false)}>Cancel</BoardButton>
+          <BoardButton variant="primary" wrapLabel={false} type="button" className="wib-btn wib-btn--primary" disabled={!selectedProducts.length || sendingProduct} onClick={sendProducts}>
             {sendingProduct ? 'Sending…' : selectedProducts.length > 1 ? `Send ${selectedProducts.length} products` : 'Send product'}
-          </button>
+          </BoardButton>
         </div>
       </Modal>
     </div>

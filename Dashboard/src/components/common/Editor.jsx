@@ -1,3 +1,5 @@
+import { Dropdown, DropdownItem, DropdownPopover, DropdownTrigger } from '../base/dropdown/dropdown';
+import { Button as BoardAction } from '../base/buttons/button';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useEditor, EditorContent, BubbleMenu } from '@tiptap/react';
 import { Extension, generateHTML, generateJSON } from '@tiptap/core';
@@ -488,14 +490,6 @@ const Editor = ({
     return () => { document.body.style.overflow = prev; window.removeEventListener('keydown', onKey); };
   }, [full]);
 
-  // Close the Insert menu on outside click.
-  useEffect(() => {
-    if (!insertOpen) return undefined;
-    const onDoc = (e) => { if (!e.target.closest?.('.ed-insert')) setInsertOpen(false); };
-    document.addEventListener('mousedown', onDoc);
-    return () => document.removeEventListener('mousedown', onDoc);
-  }, [insertOpen]);
-
   /* ---------------------------- editing helpers --------------------------- */
 
   // Insert block content: replace the current empty paragraph, else insert
@@ -723,38 +717,34 @@ const Editor = ({
           <div className="ed-toolbar" role="toolbar" aria-label="Formatting" onKeyDown={onToolbarKey}>
             <span role="group" aria-label="Text style" className="ed-styles">
               {[['p', 'Text', 'Paragraph'], ['h2', 'H2', 'Heading'], ['h3', 'H3', 'Small heading'], ['quote', '“ ”', 'Quote']].map(([v, short, long]) => (
-                <button key={v} type="button" className={`ed-tool ed-tool--text${textStyle === v ? ' is-on' : ''}`} aria-pressed={textStyle === v}
-                  aria-label={long} title={long} onMouseDown={(e) => e.preventDefault()} onClick={() => setTextStyle(v)}>{short}</button>
+                <BoardAction variant="ghost" size="small" wrapLabel={false} key={v} type="button" className={`ed-tool ed-tool--text${textStyle === v ? ' is-on' : ''}`} aria-pressed={textStyle === v}
+                  aria-label={long} title={long} onMouseDown={(e) => e.preventDefault()} onClick={() => setTextStyle(v)}>{short}</BoardAction>
               ))}
             </span>
             <span className="ed-sep" aria-hidden="true" />
             {tools.map((t, i) => (t.sep ? <span key={`s${i}`} className="ed-sep" aria-hidden="true" /> : (
-              <button
+              <BoardAction variant="ghost" size="small" wrapLabel={false}
                 key={t.id} type="button" className={`ed-tool${t.pressed ? ' is-on' : ''}`}
                 aria-label={t.label} title={t.label}
                 {...(t.pressed !== undefined ? { 'aria-pressed': !!t.pressed } : {})}
                 onMouseDown={(e) => e.preventDefault()} onClick={t.on}
-              ><Icon icon={t.icon} /></button>
+              ><Icon icon={t.icon} /></BoardAction>
             )))}
             <span className="ed-sep" aria-hidden="true" />
-            <div className="ed-insert">
-              <button type="button" className="ed-insert-btn" aria-haspopup="menu" aria-expanded={insertOpen} onClick={() => setInsertOpen((o) => !o)}>
-                + Insert <Icon icon={ArrowDown01Icon} size={14} />
-              </button>
-              {insertOpen && (
-                <div className="ed-menu" role="menu" aria-label="Insert" onKeyDown={(e) => { if (e.key === 'Escape') setInsertOpen(false); }}>
-                  {SLASH_ITEMS.filter((it) => INSERT_ITEMS.includes(it.id) && (allowImages || !it.img)).map((it) => (
-                    <button key={it.id} type="button" role="menuitem" className="ed-menu-item" onClick={() => { setInsertOpen(false); runBlock(it.id); }}>
-                      <b>{it.t}</b><span>{it.d}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <Dropdown isOpen={insertOpen} onOpenChange={setInsertOpen}>
+              <DropdownTrigger className="ed-insert-btn">+ Insert <Icon icon={ArrowDown01Icon} size={14} /></DropdownTrigger>
+              <DropdownPopover aria-label="Insert into description" variant="compact" className="boardui-editor-insert">
+                {SLASH_ITEMS.filter((item) => INSERT_ITEMS.includes(item.id) && (allowImages || !item.img)).map((item) => (
+                  <DropdownItem key={item.id} onSelect={() => { setInsertOpen(false); runBlock(item.id); }}>
+                    <span className="boardui-editor-insert-item"><b>{item.t}</b><span>{item.d}</span></span>
+                  </DropdownItem>
+                ))}
+              </DropdownPopover>
+            </Dropdown>
             <span className="ed-end">
-              <button type="button" className="ed-tool ed-tool--quiet" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)" disabled={!editor.can().undo()} onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().undo().run()}><Icon icon={UndoIcon} /></button>
-              <button type="button" className="ed-tool ed-tool--quiet" aria-label="Redo (Ctrl+Shift+Z)" title="Redo (Ctrl+Shift+Z)" disabled={!editor.can().redo()} onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().redo().run()}><Icon icon={RedoIcon} /></button>
-              <button type="button" className="ed-tool ed-tool--quiet" aria-label={full ? 'Exit full screen' : 'Full screen'} title={full ? 'Exit full screen (Esc)' : 'Full screen'} aria-pressed={full} onClick={() => setFull((f) => !f)}><Icon icon={full ? ArrowShrinkIcon : ArrowExpandIcon} /></button>
+              <BoardAction variant="ghost" size="small" wrapLabel={false} type="button" className="ed-tool ed-tool--quiet" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)" disabled={!editor.can().undo()} onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().undo().run()}><Icon icon={UndoIcon} /></BoardAction>
+              <BoardAction variant="ghost" size="small" wrapLabel={false} type="button" className="ed-tool ed-tool--quiet" aria-label="Redo (Ctrl+Shift+Z)" title="Redo (Ctrl+Shift+Z)" disabled={!editor.can().redo()} onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().redo().run()}><Icon icon={RedoIcon} /></BoardAction>
+              <BoardAction variant="ghost" size="small" wrapLabel={false} type="button" className="ed-tool ed-tool--quiet" aria-label={full ? 'Exit full screen' : 'Full screen'} title={full ? 'Exit full screen (Esc)' : 'Full screen'} aria-pressed={full} onClick={() => setFull((f) => !f)}><Icon icon={full ? ArrowShrinkIcon : ArrowExpandIcon} /></BoardAction>
             </span>
           </div>
 
@@ -857,8 +847,8 @@ const Editor = ({
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); editor.commands.focus(); } }}
               />
             </label>
-            <button type="button" className="ed-btn" onClick={() => openImage(true)}>Replace</button>
-            <button type="button" className="ed-btn ed-btn--danger" aria-label="Remove image" title="Remove image" onClick={() => editor.chain().focus().deleteSelection().run()}><Icon icon={Delete02Icon} size={15} /></button>
+            <BoardAction variant="secondary" wrapLabel={false} type="button" className="ed-btn" onClick={() => openImage(true)}>Replace</BoardAction>
+            <BoardAction variant="danger" wrapLabel={false} type="button" className="ed-btn ed-btn--danger" aria-label="Remove image" title="Remove image" onClick={() => editor.chain().focus().deleteSelection().run()}><Icon icon={Delete02Icon} size={15} /></BoardAction>
           </div>
         )}
       </div>
@@ -901,7 +891,7 @@ const Editor = ({
             {issues.map((it, i) => (
               <span key={it.code}>
                 {i > 0 ? ' · ' : ''}{it.message}
-                {it.code === 'image-alt' && allowImages && <> <button type="button" className="ed-linkbtn" onClick={firstNoAlt}>Show me</button></>}
+                {it.code === 'image-alt' && allowImages && <> <BoardAction variant="secondary" wrapLabel={false} type="button" className="ed-linkbtn" onClick={firstNoAlt}>Show me</BoardAction></>}
               </span>
             ))}
           </span>
@@ -957,9 +947,9 @@ function LinkPanel({ editor, isSameStore, onClose }) {
         {href && !url ? 'That link can’t be used.' : same === null ? 'Links to your own store open in the same tab; other sites open in a new tab.' : same ? 'Your store — opens in the same tab.' : 'Another site — opens in a new tab.'}
       </span>
       <div className="ed-panel-actions">
-        {existing && <button type="button" className="ed-btn ed-btn--danger" onClick={remove}>Remove link</button>}
-        <button type="button" className="ed-btn" onClick={onClose}>Cancel</button>
-        <button type="button" className="ed-btn ed-btn--primary" disabled={!url} onClick={save}>{existing ? 'Update link' : 'Add link'}</button>
+        {existing && <BoardAction variant="danger" wrapLabel={false} type="button" className="ed-btn ed-btn--danger" onClick={remove}>Remove link</BoardAction>}
+        <BoardAction variant="secondary" wrapLabel={false} type="button" className="ed-btn" onClick={onClose}>Cancel</BoardAction>
+        <BoardAction variant="primary" wrapLabel={false} type="button" className="ed-btn ed-btn--primary" disabled={!url} onClick={save}>{existing ? 'Update link' : 'Add link'}</BoardAction>
       </div>
     </div>
   );
@@ -1026,12 +1016,12 @@ function ImagePanel({ replace, initial, uploading, fileInputRef, uploadFile, onC
       </div>
       {!altOk && <span className="ed-hint">Write a short description first — it helps Google and shoppers using screen readers.</span>}
       <div className="ed-panel-actions ed-panel-actions--start">
-        <button type="button" className="ed-btn ed-btn--primary" disabled={!altOk || uploading} onClick={pickFile}>
+        <BoardAction variant="primary" wrapLabel={false} type="button" className="ed-btn ed-btn--primary" disabled={!altOk || uploading} onClick={pickFile}>
           <Icon icon={Upload04Icon} size={15} /> {uploading ? 'Uploading…' : 'Upload from device'}
-        </button>
-        <button type="button" className={`ed-btn${source === 'library' ? ' is-on' : ''}`} disabled={!altOk} onClick={loadLibrary}>Photos library</button>
-        <button type="button" className={`ed-btn${source === 'url' ? ' is-on' : ''}`} disabled={!altOk} onClick={() => setSource('url')}>Paste a link</button>
-        <button type="button" className="ed-btn ed-btn--quiet" onClick={onClose}>Cancel</button>
+        </BoardAction>
+        <BoardAction variant="secondary" wrapLabel={false} type="button" className={`ed-btn${source === 'library' ? ' is-on' : ''}`} disabled={!altOk} onClick={loadLibrary}>Photos library</BoardAction>
+        <BoardAction variant="secondary" wrapLabel={false} type="button" className={`ed-btn${source === 'url' ? ' is-on' : ''}`} disabled={!altOk} onClick={() => setSource('url')}>Paste a link</BoardAction>
+        <BoardAction variant="ghost" wrapLabel={false} type="button" className="ed-btn ed-btn--quiet" onClick={onClose}>Cancel</BoardAction>
       </div>
 
       {altOk && source === 'url' && (
@@ -1040,9 +1030,9 @@ function ImagePanel({ replace, initial, uploading, fileInputRef, uploadFile, onC
             <span>Image link</span>
             <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" inputMode="url" />
           </label>
-          <button type="button" className="ed-btn ed-btn--primary ed-btn--end" disabled={!/^https?:\/\//i.test(url.trim())} onClick={() => onChoose(url.trim(), alt.trim(), show)}>
+          <BoardAction variant="primary" wrapLabel={false} type="button" className="ed-btn ed-btn--primary ed-btn--end" disabled={!/^https?:\/\//i.test(url.trim())} onClick={() => onChoose(url.trim(), alt.trim(), show)}>
             {replace ? 'Use this image' : 'Insert'}
-          </button>
+          </BoardAction>
         </div>
       )}
 
@@ -1055,7 +1045,7 @@ function ImagePanel({ replace, initial, uploading, fileInputRef, uploadFile, onC
               {Array.from({ length: 12 }, (_, i) => <Skeleton key={i} className="ed-lib-sk" h="auto" r={8} />)}
             </div>
           )}
-          {lib.error && <span className="ed-hint ed-hint--bad">{lib.error}. <button type="button" className="ed-linkbtn" onClick={() => { libraryCache = null; loadLibrary(); }}>Try again</button></span>}
+          {lib.error && <span className="ed-hint ed-hint--bad">{lib.error}. <BoardAction variant="secondary" wrapLabel={false} type="button" className="ed-linkbtn" onClick={() => { libraryCache = null; loadLibrary(); }}>Try again</BoardAction></span>}
           {lib.items && !shown.length && <span className="ed-hint">No photos found.</span>}
           {shown.length > 0 && (
             <div className="ed-lib-grid">

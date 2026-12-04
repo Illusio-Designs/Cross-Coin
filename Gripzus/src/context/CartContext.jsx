@@ -7,7 +7,7 @@ import {
   clearCart as apiClearCart,
 } from '../services/cart';
 import { toastAddedToCart, toastRemovedFromCart, toastCartCleared } from '../utils/toast';
-import { trackCartRemoval } from '../utils/ecommerceTracking';
+import { ga4Product, trackCartRemoval } from '../utils/ecommerceTracking';
 import { fbTrack, googleEvent } from '../utils/pixel';
 
 /* Gripzus cart — backend-synced (same model as Knitwink).
@@ -163,7 +163,7 @@ export function CartProvider({ children }) {
       value: unitPrice * qty,
       currency: 'INR',
       contents: [{ id: String(item.id), quantity: qty }],
-    });
+    }, { gaItems: [ga4Product(item, unitPrice, qty)] });
 
     if (isAuthed()) {
       try {
@@ -234,7 +234,7 @@ export function CartProvider({ children }) {
       value: Number(packUnit) * perPair.length,
       currency: 'INR',
       contents: [{ id: String(product.id), quantity: perPair.length }],
-    });
+    }, { gaItems: perPair.map((pair) => ga4Product(product, packUnit, 1, pair.color)) });
 
     // Merge pairs of the same colour/variation into one line with a quantity.
     const byVar = new Map();

@@ -740,6 +740,12 @@ const startServer = async () => {
             logger.error('bundle_tiers per-product columns migration failed: ' + err.message);
         }
 
+        try {
+            await require('./services/iThinkPincodePriority.js').ensureTable();
+        } catch (err) {
+            logger.error('iThink pincode priority table migration failed: ' + err.message);
+        }
+
         // ── Idempotent migration: users.roles (multi-role support) ─────────
         // Production doesn't run sequelize sync, so ensure the column exists
         // here. Guarded by information_schema → a no-op once applied and safe

@@ -1,5 +1,6 @@
 'use client';
 
+import { ga4Product } from '../../utils/ecommerceTracking';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import Icon from '@/components/Icon';
 import { useCart } from '@/context/CartContext';
@@ -60,7 +61,7 @@ export default function ProductShowcase({ product }) {
       value: Number(product.price ?? 0),
       currency: 'INR',
       contents: [{ id: String(product.id), quantity: 1 }],
-    });
+    }, { gaItems: [ga4Product(product, product.price, 1, colorNames[color])] });
   }, [product?.id]);
 
   // Match the thumbnail rail's height to the main image so it never runs longer

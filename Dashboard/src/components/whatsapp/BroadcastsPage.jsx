@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../base/buttons/button';
 import { NativeTable } from '../base/table/table';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -92,7 +93,7 @@ function whenText(b, bucket) {
   if (bucket === 'sent') return fmtWhen(b.completed_at || b.started_at);
   if (bucket === 'stopped') {
     const f = toNum(b.failed_count);
-    return `${fmtWhen(b.started_at || b.createdAt || b.created_at)}${f ? ` · ${num(f)} failed` : ''}`;
+    return `${fmtWhen(b.started_at || b.createdAt || b.created_at)}${f ? ` · ${num(f)} failed` : ''}${b.unconfirmed ? ` · ${num(b.unconfirmed)} unconfirmed` : ''}`;
   }
   if (bucket === 'cancelled') return fmtWhen(b.updatedAt || b.scheduled_at);
   return `Created ${fmtWhen(b.createdAt || b.created_at)}`;
@@ -228,13 +229,13 @@ export default function BroadcastsPage({ brandId = '', brands = [], isAdmin = fa
               : `Send “${b.template_name}” to every customer in this audience now?`}
           </span>
           <div className="wpa-confirm-actions">
-            <button type="button" className="wpa-btn wpa-btn--sm" onClick={() => setConfirm(null)} disabled={busy}>
+            <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm" onClick={() => setConfirm(null)} disabled={busy}>
               {isCancel ? 'Keep it' : 'Go back'}
-            </button>
-            <button type="button" className={`wpa-btn wpa-btn--sm ${isCancel ? 'wpa-btn--danger-solid' : 'wpa-btn--primary'}`}
+            </BoardAction>
+            <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className={`wpa-btn wpa-btn--sm ${isCancel ? 'wpa-btn--danger-solid' : 'wpa-btn--primary'}`}
               onClick={() => (isCancel ? doCancel(b) : doRun(b))} disabled={busy}>
               {busy ? 'Working…' : isCancel ? 'Yes, cancel' : 'Yes, send now'}
-            </button>
+            </BoardAction>
           </div>
         </div>
       );
@@ -244,8 +245,8 @@ export default function BroadcastsPage({ brandId = '', brands = [], isAdmin = fa
     if (!canCancel && !canRun) return null;
     return (
       <div className="wpa-btn-row">
-        {canCancel && <button type="button" className="wpa-btn wpa-btn--sm" onClick={() => setConfirm({ id: b.id, kind: 'cancel' })}>Cancel</button>}
-        {canRun && <button type="button" className="wpa-btn wpa-btn--sm" onClick={() => setConfirm({ id: b.id, kind: 'run' })}>Start sending</button>}
+        {canCancel && <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm" onClick={() => setConfirm({ id: b.id, kind: 'cancel' })}>Cancel</BoardAction>}
+        {canRun && <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm" onClick={() => setConfirm({ id: b.id, kind: 'run' })}>Start sending</BoardAction>}
       </div>
     );
   };
@@ -258,15 +259,15 @@ export default function BroadcastsPage({ brandId = '', brands = [], isAdmin = fa
           <p className="wpa-sub">One message to many customers. Each row shows who got it, who read it and what it sold.</p>
         </div>
         <div className="wpa-head-actions">
-          <button type="button" className="wpa-btn" onClick={load} disabled={loading} aria-label="Refresh">
+          <BoardAction variant="secondary" wrapLabel={false} type="button" className="wpa-btn" onClick={load} disabled={loading} aria-label="Refresh">
             <HugeiconsIcon icon={RefreshIcon} size={15} strokeWidth={2} />
             {loading ? 'Loading…' : 'Refresh'}
-          </button>
+          </BoardAction>
           {typeof goTo === 'function' && (
-            <button type="button" className="wpa-btn wpa-btn--primary" onClick={() => goTo('broadcast-new')}>
+            <BoardAction variant="primary" wrapLabel={false} type="button" className="wpa-btn wpa-btn--primary" onClick={() => goTo('broadcast-new')}>
               <HugeiconsIcon icon={Add01Icon} size={15} strokeWidth={2} />
               New broadcast
-            </button>
+            </BoardAction>
           )}
         </div>
       </header>
@@ -301,7 +302,7 @@ export default function BroadcastsPage({ brandId = '', brands = [], isAdmin = fa
         {error ? (
           <div className="wpa-state wpa-state--error" role="alert">
             <span>Couldn't load broadcasts. {error}</span>
-            <button type="button" className="wpa-btn wpa-btn--sm" onClick={load}>Try again</button>
+            <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm" onClick={load}>Try again</BoardAction>
           </div>
         ) : first ? (
           <div className="wpa-scroll" role="status" aria-busy="true">
@@ -318,7 +319,7 @@ export default function BroadcastsPage({ brandId = '', brands = [], isAdmin = fa
                 <b>No broadcasts yet.</b>
                 <span>Send one approved message to many customers at once — for a sale, a new drop or to win back quiet customers.</span>
                 {typeof goTo === 'function' && (
-                  <button type="button" className="wpa-btn wpa-btn--primary wpa-btn--sm" onClick={() => goTo('broadcast-new')}>New broadcast</button>
+                  <BoardAction variant="primary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--primary wpa-btn--sm" onClick={() => goTo('broadcast-new')}>New broadcast</BoardAction>
                 )}
               </>
             ) : (

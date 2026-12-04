@@ -727,7 +727,7 @@ class IThinkService {
    */
   async getShipmentStatus(waybill) {
     const tracking = await this.getTrackingHistory(waybill);
-    const awbData = tracking?.data?.[waybill];
+    const awbData = require('../utils/iThinkTracking.js').findTrackingEntry(tracking?.data, waybill);
     if (!awbData) return tracking;
     return {
       current_status: awbData.current_status,

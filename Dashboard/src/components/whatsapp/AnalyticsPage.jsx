@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../base/buttons/button';
 import { NativeTable } from '../base/table/table';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -50,9 +51,9 @@ function State({ kind, title, text, onRetry }) {
       <b>{title}</b>
       {text && <span>{text}</span>}
       {onRetry && (
-        <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={onRetry}>
+        <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={onRetry}>
           <HugeiconsIcon icon={RefreshIcon} size={14} strokeWidth={2} /> Try again
-        </button>
+        </BoardAction>
       )}
     </div>
   );
@@ -175,7 +176,7 @@ export default function AnalyticsPage({ brandId = '', brands = [], isAdmin = fal
           {error && (
             <div className="wpb-banner t-danger" role="alert">
               <span>Couldn’t refresh: {error}</span>
-              <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={load}>Try again</button>
+              <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={load}>Try again</BoardAction>
             </div>
           )}
 

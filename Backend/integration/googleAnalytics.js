@@ -22,16 +22,14 @@ async function sendGAEvent(eventName, order, params = {}) {
   // GA4 requires a client_id — use order_number as a stable fallback when browser client_id isn't available
   const clientId = order.ga_client_id || order.client_id || `server_${order.order_number || Date.now()}`;
 
-  const items = (order.items || []).map(item => ({
-    item_id: String(item.product_id || item.id || ''),
-    item_name: item.name || item.item_name || item.product_name || '',
-    quantity: item.quantity || 1,
-    price: parseFloat(item.price || item.unit_price || 0),
-  }));
-
-  if (items.some(i => !i.item_name)) {
-    console.warn(`⚠️ Google Analytics: Some items missing item_name for order ${order.order_number}`, items);
-  }
+  const items = eventName === 'purchase'
+    ? await require('../services/gaPurchaseItems.js').gaPurchaseItems(order.items || [])
+    : (order.items || []).map((item) => ({
+      item_id: String(item.product_id || item.id || ''),
+      item_name: item.name || item.item_name || item.product_name || '',
+      quantity: item.quantity || 1,
+      price: parseFloat(item.price || item.unit_price || 0),
+    }));
 
   // The shopper's GA4 session (from the _ga_<stream> cookie, sent with the
   // order): without it Measurement Protocol events join no visit, and GA4

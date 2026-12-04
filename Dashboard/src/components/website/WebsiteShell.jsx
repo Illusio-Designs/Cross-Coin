@@ -9,6 +9,7 @@
  * Styles: styles/dashboard/website.css (.web-*). Shared look: components/ui
  * (StatusPill, ConfirmBar, EmptyState, ErrorState).
  */
+import { Button as BoardAction } from '../base/buttons/button';
 import { useCallback, useEffect, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Search01Icon, Cancel01Icon } from '@hugeicons/core-free-icons';
@@ -114,7 +115,7 @@ export default function WebsiteShell({ tab = 'sliders' }) {
         </div>
         {action && (action.htmlFor
           ? <label htmlFor={action.htmlFor} className={`web-btn web-btn--primary${action.busy ? ' is-busy' : ''}`} aria-disabled={action.busy || undefined}>{action.label}</label>
-          : <button type="button" className="web-btn web-btn--primary" onClick={action.onClick} disabled={action.busy}>{action.label}</button>)}
+          : <BoardAction variant="primary" wrapLabel={false} type="button" className="web-btn web-btn--primary" onClick={action.onClick} disabled={action.busy}>{action.label}</BoardAction>)}
       </header>
 
       <div className="web-bar">

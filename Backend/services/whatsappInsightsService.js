@@ -677,7 +677,7 @@ async function sendCartNow(id) {
     return { status: 502, body: { success: false, code: 'SEND_FAILED', message: `WhatsApp didn’t accept the message: ${metaMsg}` } };
   }
   if (result && result.skipped) {
-    const why = result.automation_disabled ? 'The abandoned-cart message is switched off in Automatic messages' : 'This customer has opted out of WhatsApp messages';
+    const why = result.automation_disabled ? 'The abandoned-cart message is switched off in Automatic messages' : result.missing_opt_in ? 'This customer has no recorded WhatsApp opt-in for this store' : 'This customer has opted out of WhatsApp messages';
     return { status: 409, body: { success: false, code: 'SKIPPED', message: why } };
   }
   const waMessageId = result?.messages?.[0]?.id || null;
@@ -1188,9 +1188,10 @@ async function handleInboundAutomation(conversation, message, deps = {}) {
     if (!message.optOut && (message.awaitingAddress || conv.awaiting_address_for)) return none;
 
     const isText = type === 'text' && text.trim();
+    const isOptOut = message.optOut || (isText && matchesOptOut(text, settings.opt_out_words));
 
     // 1) Opt-out words — whole message match, case-insensitive.
-    if (isText && (message.optOut || matchesOptOut(text, settings.opt_out_words))) {
+    if (!deps.awayOnly && isOptOut) {
       if (!message.newlyOptedOut) {
         if (Number(conv.opted_out) || conv.opted_out === true) return { handled: true, action: 'opt_out_repeat' };
         const [, meta] = await exec('UPDATE whatsapp_conversations SET opted_out = 1, updatedAt = :now WHERE id = :id AND opted_out = 0', { id: conv.id, now });
@@ -1205,7 +1206,7 @@ async function handleInboundAutomation(conversation, message, deps = {}) {
     }
 
     // 2) "Where is my order?" → latest order stage + tracking link (max once an hour).
-    if (isText && isOrderStatusQuery(text)) {
+    if (!deps.awayOnly && isText && isOrderStatusQuery(text)) {
       if (!settings.auto_order_status.enabled) return { handled: true, action: 'order_status_off' };
       const lockKey = `${conv.id}:order_status`;
       if (_autoLocks.has(lockKey) || await recentAuto(conv.id, 'order_status', HOUR)) return { handled: true, action: 'order_status_limited' };
@@ -1238,7 +1239,7 @@ async function handleInboundAutomation(conversation, message, deps = {}) {
     }
 
     // 3) Away message — outside opening hours, once per chat every 12 hours.
-    if (settings.away.enabled && !isWithinHours(now, settings.away.start, settings.away.end)) {
+    if (!deps.skipAway && settings.away.enabled && !isWithinHours(now, settings.away.start, settings.away.end)) {
       const lockKey = `${conv.id}:away`;
       if (_autoLocks.has(lockKey) || await recentAuto(conv.id, 'away', 12 * HOUR)) return none;
       _autoLocks.add(lockKey);
@@ -1247,13 +1248,14 @@ async function handleInboundAutomation(conversation, message, deps = {}) {
           .replace(/\{start\}/g, fmt12(settings.away.start))
           .replace(/\{end\}/g, fmt12(settings.away.end));
         await sendAutoText(conv, body, 'away', sendText);
-        return { handled: false, action: 'away' };
+        return { handled: true, action: 'away' };
       } finally {
         _autoLocks.delete(lockKey);
       }
     }
     return none;
   } catch (e) {
+    if (deps.throwOnFailure) throw e;
     logger.warn('[wa-insights] handleInboundAutomation error: ' + e.message);
     return none;
   }

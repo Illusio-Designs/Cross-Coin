@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../base/buttons/button';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Add01Icon, RefreshIcon } from '@hugeicons/core-free-icons';
@@ -199,9 +200,9 @@ export default function QuickRepliesPage({ brandId = '', brands = [], isAdmin = 
             Answers you type often. In any chat, type <b className="wpb-mono">/</b> and the shortcut — the customer’s name and order fill in by themselves.
           </p>
         </div>
-        <button type="button" className="wpb-btn" onClick={() => { startNew(); scrollToEditor(); }}>
+        <BoardAction variant="secondary" wrapLabel={false} type="button" className="wpb-btn" onClick={() => { startNew(); scrollToEditor(); }}>
           <HugeiconsIcon icon={Add01Icon} size={16} strokeWidth={2} /> New quick reply
-        </button>
+        </BoardAction>
       </header>
 
       <div className="wpb-split">
@@ -218,17 +219,17 @@ export default function QuickRepliesPage({ brandId = '', brands = [], isAdmin = 
               <div className="wpb-state wpb-state--error" role="alert">
                 <b>Couldn’t load quick replies</b>
                 <span>{error}</span>
-                <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={load}>
+                <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={load}>
                   <HugeiconsIcon icon={RefreshIcon} size={14} strokeWidth={2} /> Try again
-                </button>
+                </BoardAction>
               </div>
             ) : visible.length === 0 ? (
               <div className="wpb-state">
                 <b>{rows.length ? 'Nothing in this topic yet' : 'No quick replies yet'}</b>
                 <span>{rows.length ? 'Pick another topic, or add one here.' : 'Add the answers your team types most — “Where is my order”, “How to return”…'}</span>
-                <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => { startNew(); scrollToEditor(); }}>
+                <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => { startNew(); scrollToEditor(); }}>
                   <HugeiconsIcon icon={Add01Icon} size={14} strokeWidth={2} /> New quick reply
-                </button>
+                </BoardAction>
               </div>
             ) : (
               <ul className={`wpb-qr-list${loading ? ' is-stale' : ''}`}>
@@ -310,22 +311,22 @@ export default function QuickRepliesPage({ brandId = '', brands = [], isAdmin = 
               <div className="wpb-confirm" role="alertdialog" aria-label="Delete quick reply">
                 <span>Delete <b className="wpb-mono">/{cleanKey(current?.shortcut)}</b>? The team won’t be able to use it any more.</span>
                 <div className="wpb-actions">
-                  <button type="button" className="wpb-btn wpb-btn--danger-solid" onClick={remove} disabled={deleting}>
+                  <BoardAction variant="secondary" wrapLabel={false} type="button" className="wpb-btn wpb-btn--danger-solid" onClick={remove} disabled={deleting}>
                     {deleting ? 'Deleting…' : 'Yes, delete'}
-                  </button>
-                  <button type="button" className="wpb-btn wpb-btn--ghost" onClick={() => setConfirmDel(false)} disabled={deleting}>Keep it</button>
+                  </BoardAction>
+                  <BoardAction variant="secondary" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost" onClick={() => setConfirmDel(false)} disabled={deleting}>Keep it</BoardAction>
                 </div>
               </div>
             ) : (
               <div className="wpb-actions">
-                <button type="submit" className="wpb-btn" disabled={!canSave || (!dirty && selId !== 'new')}>
+                <BoardAction variant="secondary" wrapLabel={false} type="submit" className="wpb-btn" disabled={!canSave || (!dirty && selId !== 'new')}>
                   {saving ? 'Saving…' : selId === 'new' ? 'Add quick reply' : 'Save'}
-                </button>
+                </BoardAction>
                 {typeof selId === 'number' && (
-                  <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--danger" onClick={() => setConfirmDel(true)}>Delete</button>
+                  <BoardAction variant="danger" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--danger" onClick={() => setConfirmDel(true)}>Delete</BoardAction>
                 )}
                 {selId === 'new' && rows.length > 0 && (
-                  <button type="button" className="wpb-btn wpb-btn--ghost" onClick={() => pick(visible[0] || rows[0])}>Cancel</button>
+                  <BoardAction variant="secondary" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost" onClick={() => pick(visible[0] || rows[0])}>Cancel</BoardAction>
                 )}
                 {dirty && typeof selId === 'number' && <span className="wpb-hint">Unsaved changes</span>}
               </div>

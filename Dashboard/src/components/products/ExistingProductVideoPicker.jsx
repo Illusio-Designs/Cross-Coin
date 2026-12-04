@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../base/buttons/button';
 import { useEffect, useState } from 'react';
 import Dropdown from '../ui/Dropdown';
 import { productService } from '../../services';
@@ -57,7 +58,7 @@ export default function ExistingProductVideoPicker({ productId, videos, onAdd, o
 
   return (
     <div className="pst-video-picker">
-      <div className="pst-sec-head"><h3>Use videos from another product</h3><button type="button" className="pst-btn pst-btn--sm" onClick={onClose} disabled={disabled}>Close video picker</button></div>
+      <div className="pst-sec-head"><h3>Use videos from another product</h3><BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-btn pst-btn--sm" onClick={onClose} disabled={disabled}>Close video picker</BoardAction></div>
       <label className="pst-field">Search products
         <input className="pst-input" type="search" aria-label="Search products for videos" value={search} disabled={disabled} onChange={event => { setSearch(event.target.value); setPage(1); setSourceId(''); }} placeholder="Search by product name" />
       </label>
@@ -68,9 +69,9 @@ export default function ExistingProductVideoPicker({ productId, videos, onAdd, o
           ...products.map(product => ({ value: String(product.id), label: `${product.name} (#${product.id})` })),
         ]} />
       {pages > 1 && <div className="pst-video-actions">
-        <button type="button" className="pst-btn pst-btn--sm" disabled={disabled || loading || page === 1} onClick={() => { setPage(value => value - 1); setSourceId(''); }}>Previous products</button>
+        <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-btn pst-btn--sm" disabled={disabled || loading || page === 1} onClick={() => { setPage(value => value - 1); setSourceId(''); }}>Previous products</BoardAction>
         <span>Page {page} of {pages}</span>
-        <button type="button" className="pst-btn pst-btn--sm" disabled={disabled || loading || page >= pages} onClick={() => { setPage(value => value + 1); setSourceId(''); }}>Next products</button>
+        <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-btn pst-btn--sm" disabled={disabled || loading || page >= pages} onClick={() => { setPage(value => value + 1); setSourceId(''); }}>Next products</BoardAction>
       </div>}
       {error && <p role="alert" className="pst-video-error">{error}</p>}
       {loadingVideos && <p role="status">Loading product videos…</p>}
@@ -86,7 +87,7 @@ export default function ExistingProductVideoPicker({ productId, videos, onAdd, o
         })}
       </div>
       <p className="pst-help">Selected videos keep their captions and covers. Save this product to publish them. Changes to the source product will not change this selection.</p>
-      <button type="button" className="pst-btn pst-btn--primary" disabled={disabled || loadingVideos || !selected.length || !remaining} onClick={add}>Add selected videos ({selected.length})</button>
+      <BoardAction variant="primary" wrapLabel={false} type="button" className="pst-btn pst-btn--primary" disabled={disabled || loadingVideos || !selected.length || !remaining} onClick={add}>Add selected videos ({selected.length})</BoardAction>
     </div>
   );
 }

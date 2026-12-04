@@ -5,17 +5,17 @@
 import { useSyncExternalStore } from 'react';
 import { fbqTrack } from '@/utils/fbqTrack';
 import { gtagTrack } from '@/utils/gtagTrack';
-import { trackCartRemoval } from '@/utils/ecommerceTracking';
+import { ga4Product, trackCartRemoval } from '@/utils/ecommerceTracking';
 
 // Meta Pixel + CAPI AddToCart (also GA4 + first-party funnel). Fired from the
 // add helpers so every add path (PDP, quick-add, buy-more-save-more) is covered.
-function fireAddToCart({ id, name, unit, qty }) {
+function fireAddToCart({ id, name, unit, qty }, lines) {
   try {
     fbqTrack('AddToCart', {
       content_ids: [String(id)], content_type: 'product', content_name: name || '',
       contents: [{ id: String(id), quantity: qty || 1 }],
       value: Number(unit || 0) * (qty || 1), currency: 'INR',
-    });
+    }, { gaItems: lines.map((line) => ga4Product(line, line.unit, line.qty, line.color)) });
   } catch (_) { /* analytics never blocks the cart */ }
 }
 
@@ -58,7 +58,7 @@ export function addItem({ id, vid, name, brand, color, size, pack, packq, unit, 
   if (ex) { ex.qty += qty; ex.unit = unit; ex.base = base || unit; ex.sitePriced = sitePriced; }
   else cart = [...cart, { key, id, sitePriced, vid: vid || null, name, brand, color, size, pack, packq, unit, was: was || 0, base: base || unit, img: img || '', qty, packId: packId || null, packSize: packSize || null }];
   emit();
-  fireAddToCart({ id, name, unit, qty });
+  fireAddToCart({ id, name, unit, qty }, [{ id, name, unit, qty, color }]);
 }
 
 // Add a multi-pack bundle as one bundle group: mint a packId and create one line
@@ -81,7 +81,7 @@ export function addPack({ id, vid, name, brand, size, img, perPair, was, base, p
   });
   cart = [...cart, ...lines];
   emit();
-  fireAddToCart({ id, name, unit: perPair, qty: packSize });
+  fireAddToCart({ id, name, unit: perPair, qty: packSize }, lines);
 }
 
 // Group the cart for display: plain lines pass through; lines sharing a packId

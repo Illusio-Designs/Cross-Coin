@@ -1,3 +1,4 @@
+import { ga4Product } from '../../utils/ecommerceTracking';
 import { useState, useEffect, useRef } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
@@ -205,7 +206,7 @@ export default function ProductDetail({ slug: slugProp, initialProduct = null, i
       value: Number(p.price ?? 0),
       currency: 'INR',
       contents: [{ id: String(p.id), quantity: 1 }],
-    });
+    }, { gaItems: [ga4Product(p, p.price, 1, wanted?.name || p.colors?.[0]?.name)] });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug, initialProduct]);
 

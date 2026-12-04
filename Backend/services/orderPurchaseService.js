@@ -55,7 +55,7 @@ async function sendLinkedOrderPurchase(order, req) {
     marketing_consent: req?.body?.marketing_consent,
     consent_session_id: req?.cookies?.session_id || null,
     items: items.map((item) => ({
-      product_id: item.product_id, quantity: item.quantity, price: Number(item.price) || 0, name: item.Product?.name || '',
+      product_id: item.product_id, variation_id: item.variation_id, quantity: item.quantity, price: Number(item.price) || 0, name: item.Product?.name || '',
     })),
   });
 }

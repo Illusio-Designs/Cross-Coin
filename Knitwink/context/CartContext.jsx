@@ -9,7 +9,7 @@ import {
   clearCart as apiClearCart,
 } from '@/lib/api/cart';
 import { toastAddedToCart } from '@/lib/toast';
-import { trackCartRemoval } from '@/utils/ecommerceTracking';
+import { ga4Product, trackCartRemoval } from '@/utils/ecommerceTracking';
 import { fbTrack, googleEvent } from '@/utils/pixel';
 
 const GUEST_CART_KEY = 'knitwink_guest_cart';
@@ -186,7 +186,7 @@ export function CartProvider({ children }) {
       value: unitPrice * qty,
       currency: 'INR',
       contents: [{ id: String(product.id), quantity: qty }],
-    });
+    }, { gaItems: [ga4Product(product, unitPrice, qty, selectedColor)] });
 
     if (authed) {
       try {

@@ -1,3 +1,4 @@
+import { buttonLabel, messageAction } from './messageAction';
 // Message bubble content for the WhatsApp inbox: text with WhatsApp-style
 // formatting, photos, videos, voice notes, documents, reactions and the COD
 // button taps. Media is fetched through the backend proxy (signed URL when the
@@ -269,15 +270,6 @@ function DocumentMsg({ src, media }) {
   );
 }
 
-// COD quick-reply taps arrive as "confirm_cod_<order>" / "reject_cod_<order>".
-export function codButtonLabel(body) {
-  if (typeof body !== 'string') return null;
-  const m = body.trim().match(/^(confirm|reject)_cod_(.+)$/i);
-  if (!m) return null;
-  const isConfirm = m[1].toLowerCase() === 'confirm';
-  return { isConfirm, order: m[2], text: isConfirm ? 'Confirmed delivery address' : 'Reported wrong address' };
-}
-
 export function msgPreview(msg) {
   if (!msg) return '';
   if (msg.type === 'audio') return 'Voice message';
@@ -286,8 +278,9 @@ export function msgPreview(msg) {
   if (msg.type === 'document') return 'Document';
   if (msg.type === 'reaction') return msg.body || '👍';
   if (typeof msg.body === 'string' && msg.body.startsWith('{')) return 'Media';
-  const cod = codButtonLabel(msg.body);
-  if (cod) return cod.text;
+  const action = msg.direction !== 'outbound' && messageAction(msg.body);
+  if (action) return action.label;
+  if (msg.type === 'button') return buttonLabel(msg.body);
   return msg.body || '';
 }
 
@@ -324,16 +317,16 @@ export function FormattedText({ text }) {
 }
 
 export function MsgContent({ msg, brandId }) {
-  const cod = codButtonLabel(msg.body);
-  if (cod) {
+  const action = msg.direction !== 'outbound' && messageAction(msg.body);
+  if (action) {
     return (
       <span className="wib-cod">
-        <span aria-hidden="true">{cod.isConfirm ? '✅' : '✏️'}</span>
-        {cod.text}
-        {cod.order && <span className="wib-cod-order">· #{cod.order}</span>}
+        <span>{action.label}</span>
+        <span className="wib-cod-order">Order #{action.order}</span>
       </span>
     );
   }
+  if (msg.type === 'button') return <span className="wib-cod">{buttonLabel(msg.body)}</span>;
 
   let media = null;
   let type = msg.type;

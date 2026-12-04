@@ -757,6 +757,8 @@ const JOBS = [
   { key: 'product-alerts', name: 'Back in stock / price drop', schedule: 'Every 30 min, 9 am–9 pm', messagesCustomers: true,
     requirements: 'Back in stock or price drop automation enabled', automations: ['back_in_stock', 'price_drop'],
     cron: '20,50 9-20 * * *', tz: IST, mode: 'queue', queue: 'once', run: productAlerts },
+  { key: 'wa-message-work', name: 'Pending WhatsApp messages and replies', schedule: 'Every minute', messagesCustomers: true,
+    cron: '* * * * *', tz: IST, mode: 'inline', run: () => require('../services/whatsappMessageWork.js').run() },
   { key: 'wa-broadcasts', name: 'WhatsApp broadcasts', schedule: 'Every 5 min, 10 am–8 pm', messagesCustomers: true,
     requirements: 'Scheduled or paused broadcast due, or an interrupted broadcast to resume',
     cron: '*/5 10-19 * * *', tz: IST, mode: 'queue', queue: 'once', run: waBroadcasts },

@@ -1,6 +1,6 @@
 const {EventEmitter}=require('events');
 jest.mock('sequelize',()=>({Op:{gte:Symbol('gte'),lt:Symbol('lt')},QueryTypes:{SELECT:'SELECT'}}),{virtual:true});
-jest.mock('../../model/whatsappConversationModel.js',()=>({WhatsappConversation:{findAll:jest.fn(),findByPk:jest.fn(),findOne:jest.fn()},WhatsappMessage:{findAll:jest.fn(),findOne:jest.fn(),update:jest.fn(),create:jest.fn()}}));
+jest.mock('../../model/whatsappConversationModel.js',()=>({WhatsappConversation:{findAll:jest.fn(),findByPk:jest.fn(),findOne:jest.fn()},WhatsappMessage:{findAll:jest.fn(),findByPk:jest.fn(),findOne:jest.fn(),update:jest.fn(),create:jest.fn()}}));
 jest.mock('../../services/whatsappService.js',()=>({sendMediaMessage:jest.fn(),sendTextMessage:jest.fn()}));
 jest.mock('../../config/db.js', () => ({ sequelize: { query: jest.fn(), transaction: jest.fn(), literal: jest.fn() } }));
 jest.mock('../../services/whatsappInsightsService.js', () => ({
@@ -9,6 +9,8 @@ jest.mock('../../services/whatsappInsightsService.js', () => ({
   handleInboundAutomation: jest.fn(async () => ({ handled: true })),
 }));
 jest.mock('../../config/logging.js',()=>({logger:{warn:jest.fn(),error:jest.fn(),info:jest.fn()}}));
+jest.mock('../../services/whatsappMessageWork.js', () => ({ ensureSchema: jest.fn(), queue: jest.fn(), startSoon: jest.fn() }));
+jest.mock('../../services/whatsappMarketingConsent.js', () => ({ ensureSchema: jest.fn(), revokeOptIn: jest.fn(), recordOptIn: jest.fn() }));
 jest.mock('../../utils/uploadsDir.js',()=>'/tmp/whatsapp-test-media');
 jest.mock('../../services/notificationService.js',()=>({getLatestWhatsAppId:jest.fn(),waitForWhatsApp:jest.fn(),notifyWhatsAppChanged:jest.fn(),emitNewWhatsApp:jest.fn()}));
 const {streamUpdates,receiveWebhook,getConversations,getMessages,retryAttachment}=require('../../controller/whatsappController.js');
@@ -59,6 +61,7 @@ test('the webhook records STOP with the inbound message before acknowledging it'
   const thread = { id: 7, brand_id: 5, customer_name: 'Test customer', opted_out: false, update: jest.fn() };
   const res = response();
   WhatsappMessage.findOne.mockResolvedValueOnce(null);
+  WhatsappMessage.create.mockResolvedValueOnce({ id: 8 });
   WhatsappConversation.findOne.mockResolvedValueOnce(thread);
   WhatsappConversation.findByPk.mockResolvedValueOnce(thread);
   sequelize.transaction.mockImplementationOnce(async (work) => {
@@ -71,6 +74,8 @@ test('the webhook records STOP with the inbound message before acknowledging it'
     body: { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: { messages: [inbound] } }] }] },
   }, res);
   expect(WhatsappMessage.create).toHaveBeenCalledWith(expect.objectContaining({ wa_message_id: 'stop-fixture' }), { transaction });
+  expect(require('../../services/whatsappMarketingConsent.js').revokeOptIn).toHaveBeenCalledWith('919999999999', transaction);
+  expect(require('../../services/whatsappMessageWork.js').queue).toHaveBeenCalledWith(8, 7, 'inbound', expect.objectContaining({ optOut: true }), transaction);
   expect(thread.update).toHaveBeenCalledWith(expect.objectContaining({ opted_out: true }), { transaction });
   expect(res.status).toHaveBeenCalledWith(200);
   await new Promise(setImmediate);
@@ -121,22 +126,71 @@ test('an active thread can refresh receipts outside the newest page', async () =
   expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true, receipts: [receipt] }));
 });
 
-test('retry sends the stored attachment as media and skips the reply-window query for an active chat', async () => {
+test('retry queues a stored attachment and the worker sends it as media', async () => {
   const wa = require('../../services/whatsappService.js');
+  const work = require('../../services/whatsappMessageWork.js');
+  const { processSavedMessage } = require('../../controller/whatsappController.js');
   const { sequelize } = require('../../config/db.js');
-  const message = { type: 'image', body: '{"url":"fixture-image"}', update: jest.fn() };
-  const updateConversation = jest.fn().mockResolvedValue(null);
-  WhatsappConversation.findByPk.mockResolvedValueOnce({
-    last_inbound_at: new Date(), brand_id: 5, customer_phone: 'test-recipient', update: updateConversation,
-  });
+  const transaction = {};
+  const stored = { id: 10, conversation_id: 7, type: 'image', body: '{"url":"fixture-image"}' };
+  const message = { ...stored, toJSON: () => stored };
+  const conversation = { id: 7, last_inbound_at: new Date(), brand_id: 5, customer_phone: 'test-recipient', update: jest.fn().mockResolvedValue(null) };
+  WhatsappConversation.findByPk.mockResolvedValueOnce(conversation).mockResolvedValueOnce(conversation);
   WhatsappMessage.findOne.mockResolvedValueOnce(message);
+  WhatsappMessage.findByPk.mockResolvedValueOnce({ ...stored, status: 'sending' });
   WhatsappMessage.update.mockResolvedValueOnce([1]);
+  sequelize.transaction.mockImplementationOnce(fn => fn(transaction));
   wa.sendMediaMessage.mockResolvedValueOnce({ messages: [{ id: 'new-provider-id' }] });
+
   const res = response();
   await retryAttachment({ params: { id: 7, messageId: 10 } }, res);
   expect(sequelize.query).not.toHaveBeenCalled();
-  expect(wa.sendMediaMessage).toHaveBeenCalledWith('test-recipient', expect.objectContaining({ mediaId: 'fixture-image', kind: 'image' }), 5);
-  expect(wa.sendTextMessage).not.toHaveBeenCalled();
-  expect(message.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'sent', wa_message_id: 'new-provider-id' }));
-  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
+  expect(work.queue).toHaveBeenCalledWith(10, 7, 'outbound', { brandId: 5 }, transaction);
+  expect(wa.sendMediaMessage).not.toHaveBeenCalled();
+  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true, message: expect.objectContaining({ status: 'sending' }) }));
+
+  await processSavedMessage(10, 'outbound', { brandId: 5 });
+  expect(wa.sendMediaMessage).toHaveBeenCalledWith('test-recipient',
+    expect.objectContaining({ mediaId: 'fixture-image', kind: 'image', callbackData: 'obzus:staff:10' }), 5);
+  expect(WhatsappMessage.update).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'sent', wa_message_id: 'new-provider-id' }), expect.anything());
+});
+
+test('an ID-only WhatsApp message appears in the inbox without running phone-based order automation', async () => {
+  const work = require('../../services/whatsappMessageWork.js');
+  const { sequelize } = require('../../config/db.js');
+  const transaction = { LOCK: { UPDATE: 'update' } };
+  const thread = { id: 9, brand_id: 1, customer_name: 'Shopper', update: jest.fn() };
+  WhatsappMessage.findOne.mockResolvedValueOnce(null);
+  WhatsappMessage.create.mockResolvedValueOnce({ id: 14 });
+  WhatsappConversation.findOne.mockResolvedValueOnce(thread);
+  WhatsappConversation.findByPk.mockResolvedValueOnce(thread);
+  sequelize.transaction.mockImplementationOnce(fn => fn(transaction));
+  const inbound = { from_user_id: 'IN.abc123', id: 'id-only-fixture', timestamp: String(Math.floor(Date.now() / 1000)), type: 'text', text: { body: 'Hello' } };
+  const res = response();
+  await receiveWebhook({
+    webhookVerified: true,
+    body: { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: { messages: [inbound] } }] }] },
+  }, res);
+
+  expect(res.status).toHaveBeenCalledWith(200);
+  expect(WhatsappConversation.findOne).toHaveBeenCalledWith({ where: { customer_phone: expect.stringMatching(/^wa:[a-p]{17}$/) } });
+  expect(WhatsappMessage.create).toHaveBeenCalledWith(expect.objectContaining({ body: 'Hello', conversation_id: 9 }), { transaction });
+  expect(work.queue).not.toHaveBeenCalled();
+});
+
+test('a receipt can attach to a staff message before its send response is saved', async () => {
+  WhatsappMessage.findAll.mockResolvedValueOnce([]);
+  WhatsappMessage.findOne.mockResolvedValueOnce({ id: 17, status: 'sending' });
+  WhatsappMessage.update.mockResolvedValueOnce([1]);
+  const res = response();
+  await receiveWebhook({
+    webhookVerified: true,
+    body: { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+      statuses: [{ id: 'wamid-fast', status: 'delivered', biz_opaque_callback_data: 'obzus:staff:17' }],
+    } }] }] },
+  }, res);
+
+  expect(WhatsappMessage.update).toHaveBeenCalledWith({ status: 'delivered', wa_message_id: 'wamid-fast' },
+    { where: { id: 17, status: ['sending', 'received', 'sent'] } });
+  expect(res.status).toHaveBeenCalledWith(200);
 });

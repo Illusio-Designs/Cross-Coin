@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../base/buttons/button';
 import { NativeTable } from '../base/table/table';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -158,9 +159,9 @@ function State({ kind, title, text, onRetry, children }) {
       <b>{title}</b>
       {text && <span>{text}</span>}
       {onRetry && (
-        <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={onRetry}>
+        <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={onRetry}>
           <HugeiconsIcon icon={RefreshIcon} size={14} strokeWidth={2} /> Try again
-        </button>
+        </BoardAction>
       )}
       {children}
     </div>
@@ -518,9 +519,9 @@ export default function ProfilePage({ isAdmin = false, goTo, brands = [] }) {
         <section className="wpb-card wpp-empty" aria-label="WhatsApp not connected">
           <b>WhatsApp isn’t connected yet</b>
           <span>Add the access token and the phone number ID under Connection keys. Once WhatsApp accepts them, the profile, health and display name appear here.</span>
-          <button type="button" className="wpb-btn wpb-btn--sm" onClick={() => document.getElementById('wpp-keys')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+          <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--sm" onClick={() => document.getElementById('wpp-keys')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
             Go to Connection keys
-          </button>
+          </BoardAction>
         </section>
       )}
 
@@ -558,9 +559,9 @@ export default function ProfilePage({ isAdmin = false, goTo, brands = [] }) {
                 {prof.err && !notConfigured && <span className="wpb-hint t-danger">{prof.err}</span>}
               </div>
               <div className="wpp-number-check">
-                <button type="button" className="wpb-btn wpb-btn--ghost" onClick={checkConnection} disabled={checking}>
+                <BoardAction variant="secondary" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost" onClick={checkConnection} disabled={checking}>
                   <HugeiconsIcon icon={RefreshIcon} size={14} strokeWidth={2} /> {checking ? 'Checking…' : checked ? 'Check again' : 'Check connection'}
-                </button>
+                </BoardAction>
                 {statusLine && <span className={`wpp-small ${checked ? (problems ? 't-warn' : 't-success') : 'wpb-faint'}`}>{statusLine}</span>}
               </div>
               {checked && checks.length > 0 && (
@@ -605,15 +606,15 @@ export default function ProfilePage({ isAdmin = false, goTo, brands = [] }) {
                   </div>
                   <input ref={fileRef} type="file" accept="image/jpeg,image/png" className="wpb-sr" tabIndex={-1} onChange={pickPhoto} aria-label="Choose a new profile photo" />
                   <span className="wpb-actions">
-                    {photo && <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => setPhoto(null)}>Undo</button>}
-                    <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => fileRef.current?.click()} disabled={prof.data?.photoUploadReady === false}>Change</button>
+                    {photo && <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => setPhoto(null)}>Undo</BoardAction>}
+                    <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => fileRef.current?.click()} disabled={prof.data?.photoUploadReady === false}>Change</BoardAction>
                   </span>
                 </div>
 
                 <div className="wpp-name">
                   <div className="wpp-name-top">
                     <span className="wpb-hint">Display name <b className="wpb-strong wpp-ml">{displayName}</b>{nameStatus && <> <Badge tone={nameStatus[0]}>{nameStatus[1]}</Badge></>}</span>
-                    {!nameOpen && <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => { setNameOpen(true); setNameErr(''); setNameDraft(''); }}>Request name change</button>}
+                    {!nameOpen && <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => { setNameOpen(true); setNameErr(''); setNameDraft(''); }}>Request name change</BoardAction>}
                   </div>
                   {review && (
                     <span className="wpp-small">
@@ -637,8 +638,8 @@ export default function ProfilePage({ isAdmin = false, goTo, brands = [] }) {
                         <span className="wpp-small t-danger" role="alert">{nameErr} <a className="wpb-link" href={MANAGER_URL} target="_blank" rel="noopener noreferrer">Open WhatsApp Manager</a></span>
                       )}
                       <span className="wpb-actions">
-                        <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => { setNameOpen(false); setNameErr(''); }}>Cancel</button>
-                        <button type="submit" className="wpb-btn wpb-btn--sm" disabled={nameBusy || nameDraft.trim().length < LIMITS.nameMin}>{nameBusy ? 'Sending…' : 'Send for review'}</button>
+                        <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => { setNameOpen(false); setNameErr(''); }}>Cancel</BoardAction>
+                        <BoardAction variant="secondary" size="small" wrapLabel={false} type="submit" className="wpb-btn wpb-btn--sm" disabled={nameBusy || nameDraft.trim().length < LIMITS.nameMin}>{nameBusy ? 'Sending…' : 'Send for review'}</BoardAction>
                       </span>
                     </form>
                   )}
@@ -689,10 +690,10 @@ export default function ProfilePage({ isAdmin = false, goTo, brands = [] }) {
                       {saveErr && <span className="wpp-small t-danger" role="alert">{saveErr}</span>}
                     </span>
                     <span className="wpb-actions">
-                      <button type="button" className="wpb-btn wpb-btn--ghost" onClick={discard} disabled={saving}>Discard</button>
-                      <button type="button" className="wpb-btn wpb-btn--go" onClick={save} disabled={invalid || saving}>
+                      <BoardAction variant="secondary" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost" onClick={discard} disabled={saving}>Discard</BoardAction>
+                      <BoardAction variant="secondary" wrapLabel={false} type="button" className="wpb-btn wpb-btn--go" onClick={save} disabled={invalid || saving}>
                         {saving ? 'Saving…' : invalid ? 'Can’t save yet' : 'Save to WhatsApp'}
-                      </button>
+                      </BoardAction>
                     </span>
                   </div>
                 )}
@@ -781,14 +782,14 @@ export default function ProfilePage({ isAdmin = false, goTo, brands = [] }) {
                       <span className="wpp-keyval" title={isToken ? undefined : k.value}>{k.value || '—'}</span>
                       <span className="wpb-actions">
                         {!isToken && k.value && (
-                          <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => copy(k.field, k.value)}>
+                          <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => copy(k.field, k.value)}>
                             <HugeiconsIcon icon={Copy01Icon} size={13} strokeWidth={2} /> {copied === k.field ? 'Copied' : 'Copy'}
-                          </button>
+                          </BoardAction>
                         )}
-                        <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" disabled={isEditing}
+                        <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" disabled={isEditing}
                           onClick={() => { setEditing(k.field); setKeyDraft(isToken ? '' : k.value || ''); setKeyResult(null); }}>
                           {isToken ? (isEditing ? 'Replacing…' : k.isSet ? 'Replace' : 'Add') : k.isSet ? 'Edit' : 'Add'}
-                        </button>
+                        </BoardAction>
                       </span>
                     </div>
                     {isEditing && (
@@ -797,10 +798,10 @@ export default function ProfilePage({ isAdmin = false, goTo, brands = [] }) {
                           type={isToken ? 'password' : 'text'} autoComplete={isToken ? 'new-password' : 'off'} inputMode={isToken ? undefined : 'numeric'}
                           placeholder={isToken ? 'Paste the new token (it starts with EAA…)' : 'Numbers only'} aria-label={`New ${k.label.toLowerCase()}`}
                           value={keyDraft} onChange={(e) => setKeyDraft(e.target.value)} />
-                        <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => { setEditing(null); setKeyDraft(''); }} disabled={keyBusy}>Cancel</button>
-                        <button type="submit" className="wpb-btn wpb-btn--sm" disabled={keyBusy || (!keyDraft.trim() && !k.optional)}>
+                        <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => { setEditing(null); setKeyDraft(''); }} disabled={keyBusy}>Cancel</BoardAction>
+                        <BoardAction variant="secondary" size="small" wrapLabel={false} type="submit" className="wpb-btn wpb-btn--sm" disabled={keyBusy || (!keyDraft.trim() && !k.optional)}>
                           {keyBusy ? 'Testing…' : isToken || k.field === 'phoneNumberId' ? 'Test and save' : 'Save'}
-                        </button>
+                        </BoardAction>
                         <span className="wpp-small wpb-faint wpp-full">
                           {isToken || k.field === 'phoneNumberId'
                             ? `We send a test call to WhatsApp first. The old ${isToken ? 'token' : 'ID'} keeps working until the new one passes.`

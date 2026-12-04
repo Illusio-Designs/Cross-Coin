@@ -1,4 +1,5 @@
 'use client';
+import { ga4Product } from '../../../utils/ecommerceTracking';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -163,7 +164,7 @@ export default function ProductPage({ initialProduct = null, initialBrandReviews
       value: Number(displayPrice ?? product.price ?? 0),
       currency: 'INR',
       contents: [{ id: String(product.id), quantity: 1 }],
-    });
+    }, { gaItems: [ga4Product(product, displayPrice, 1, selectedColor || activeVariation?.colors?.[0])] });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product?.id]);
 

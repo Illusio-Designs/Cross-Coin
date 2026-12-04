@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -302,7 +303,7 @@ function StoresTable({ stores, onPick }) {
             <tr key={s.brand || '-'}>
               <td>
                 {s.brand && s.brand !== 'other'
-                  ? <button type="button" className="sl-link" onClick={() => onPick(s.brand)}>{s.name}</button>
+                  ? <BoardAction variant="ghost" wrapLabel={false} type="button" className="sl-link" onClick={() => onPick(s.brand)}>{s.name}</BoardAction>
                   : <span className="mut">{s.name}</span>}
               </td>
               <td className="num">{num(s.requests)}</td>
@@ -481,7 +482,7 @@ function SettingsTab({ data, onSaved }) {
       </section>
 
       <div className="sl-actions">
-        <button type="submit" className="sh-btn sh-btn--primary" disabled={saving}>{saving ? 'Saving…' : 'Save settings'}</button>
+        <BoardAction variant="primary" wrapLabel={false} type="submit" className="sh-btn sh-btn--primary" disabled={saving}>{saving ? 'Saving…' : 'Save settings'}</BoardAction>
         {msg && <span className={`sh-msg sh-msg--${msg.tone}`} role="status">{msg.text}</span>}
       </div>
     </form>
@@ -552,7 +553,7 @@ export default function ServerLogs() {
       ) : error && !data ? (
         <div className="rep-panel rep-state sh-error">
           Couldn't load server logs: {error.message || 'try again'}
-          <div><button type="button" className="sh-btn" onClick={() => refetch()}>Try again</button></div>
+          <div><BoardAction variant="secondary" wrapLabel={false} type="button" className="sh-btn" onClick={() => refetch()}>Try again</BoardAction></div>
         </div>
       ) : tab === 'settings' ? (
         <SettingsTab data={data} onSaved={() => qc.invalidateQueries({ queryKey: ['server-logs'] })} />

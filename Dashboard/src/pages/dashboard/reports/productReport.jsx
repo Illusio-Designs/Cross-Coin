@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import FilterChips from '../../../components/ui/FilterChips';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -339,9 +340,9 @@ export default function ProductReport() {
             />
             <DateRangePicker label="" inline startDate={from} endDate={to}
               onStartChange={setFrom} onEndChange={setTo} maxDate={istDate()} />
-            <button type="button" className="order-sync-main-btn" onClick={doExport} disabled={!filtered.length}>
+            <BoardAction variant="secondary" wrapLabel={false} type="button" className="order-sync-main-btn" onClick={doExport} disabled={!filtered.length}>
               <DlIcon /> Export CSV
-            </button>
+            </BoardAction>
           </div>
         }
       />

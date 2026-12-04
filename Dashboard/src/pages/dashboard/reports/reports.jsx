@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
@@ -217,7 +218,7 @@ function DayTable({ daily, from, to, onExport }) {
   return (
     <div className="rep-panel rep-panel--flush">
       <div className="rep-ph"><h3>Day by day</h3><span className="hint">by the day the order was placed · newest first</span>
-        <button type="button" className="order-sync-main-btn" onClick={onExport} style={{ marginLeft: 'auto' }}><DlIcon /> CSV</button></div>
+        <BoardAction variant="secondary" wrapLabel={false} type="button" className="order-sync-main-btn" onClick={onExport} style={{ marginLeft: 'auto' }}><DlIcon /> CSV</BoardAction></div>
       <div className="rep-tbl-wrap" style={{ maxHeight: 420, overflowY: 'auto' }}>
         <NativeTable withScroll={false} className="rep-table">
           <thead><tr><th>Day</th><th className="r">Orders</th><th className="r">Order value</th><th className="r">AOV</th><th className="r">Cancelled</th><th className="r">RTO</th><th className="r">Not delivered yet</th><th className="r">Refunds</th><th className="r">Net sales</th></tr></thead>
@@ -403,17 +404,17 @@ export default function Reports() {
             />
             <DateRangePicker label="" inline startDate={from} endDate={to}
               onStartChange={setFrom} onEndChange={setTo} maxDate={istDate()} />
-            <button type="button" className="order-sync-main-btn" onClick={exportSummary} disabled={!data}>
+            <BoardAction variant="secondary" wrapLabel={false} type="button" className="order-sync-main-btn" onClick={exportSummary} disabled={!data}>
               <DlIcon /> Summary CSV
-            </button>
-            <button type="button" className="order-sync-main-btn" onClick={() => runExport('delivered')} disabled={!!exporting}
+            </BoardAction>
+            <BoardAction variant="secondary" wrapLabel={false} type="button" className="order-sync-main-btn" onClick={() => runExport('delivered')} disabled={!!exporting}
               title="Excel of orders delivered in this range (all brands)">
               <DlIcon /> {exporting === 'delivered' ? 'Exporting…' : 'Delivered orders'}
-            </button>
-            <button type="button" className="order-sync-main-btn" onClick={() => runExport('gst')} disabled={!!exporting}
+            </BoardAction>
+            <BoardAction variant="secondary" wrapLabel={false} type="button" className="order-sync-main-btn" onClick={() => runExport('gst')} disabled={!!exporting}
               title="GST sales report: delivered orders by invoice date, per line item (all brands)">
               <DlIcon /> {exporting === 'gst' ? 'Exporting…' : 'GST report'}
-            </button>
+            </BoardAction>
           </div>
         }
       />
@@ -564,7 +565,7 @@ export default function Reports() {
               <div className="rep-panel rep-panel--flush">
                 <div className="rep-ph">
                   <h3>By brand</h3>
-                  <button type="button" className="order-sync-main-btn" onClick={exportBrands} disabled={!byBrand.length}><DlIcon /> CSV</button>
+                  <BoardAction variant="secondary" wrapLabel={false} type="button" className="order-sync-main-btn" onClick={exportBrands} disabled={!byBrand.length}><DlIcon /> CSV</BoardAction>
                 </div>
                 <div className="rep-tbl-wrap">
                   <NativeTable withScroll={false} className="rep-table">
@@ -589,7 +590,7 @@ export default function Reports() {
             <div className="rep-panel rep-panel--flush">
               <div className="rep-ph">
                 <h3>Top products</h3>
-                <button type="button" className="order-sync-main-btn" onClick={exportProducts} disabled={!topProducts.length}><DlIcon /> CSV</button>
+                <BoardAction variant="secondary" wrapLabel={false} type="button" className="order-sync-main-btn" onClick={exportProducts} disabled={!topProducts.length}><DlIcon /> CSV</BoardAction>
               </div>
               <div className="rep-tbl-wrap">
                 <NativeTable withScroll={false} className="rep-table">

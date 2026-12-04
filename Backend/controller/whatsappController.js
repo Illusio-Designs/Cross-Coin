@@ -4,6 +4,9 @@ const { WhatsappConversation, WhatsappMessage, WhatsappCannedResponse, WhatsappB
 const whatsappService = require('../services/whatsappService.js');
 const { logger } = require('../config/logging.js');
 const { Op } = require('sequelize');
+const messageWork = require('../services/whatsappMessageWork.js');
+const marketingConsent = require('../services/whatsappMarketingConsent.js');
+const { createHash } = require('crypto');
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function errMsg(err) {
@@ -677,35 +680,81 @@ exports.streamUpdates = async (req, res) => {
 // A timeout, reset connection or upstream 5xx does not establish whether Meta
 // accepted a send. Keep it pending so staff cannot accidentally send it twice.
 function sendDefinitelyFailed(err) {
-  return !!(err?.response && err.response.status < 500)
+  return err?.deliveryNotAttempted === true || !!(err?.response && err.response.status < 500)
     || ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'].includes(err?.code);
 }
 
-function dispatchStaffReply(saved, conv, text, quotedWaMessageId, brandId) {
-  setImmediate(async () => {
-    const startedAt = Date.now();
-    try {
-      const result = await whatsappService.sendTextMessage(conv.customer_phone, text, conv.brand_id || brandId, quotedWaMessageId || null, { staff: true });
-      if (result?.rate_limited) throw new Error('Hourly message limit for this number reached');
-      const waId = result?.messages?.[0]?.id;
-      if (!waId) throw new Error('WhatsApp did not return a message ID');
-      await WhatsappMessage.update(
-        { wa_message_id: waId, status: 'sent', error_reason: null, sent_at: new Date() },
-        { where: { id: saved.id, status: 'sending' } }
-      );
-      await conv.update(staffReplyUpdate(conv, text)).catch(() => {});
-      logger.info(`[WhatsApp] staff reply ${saved.id} accepted by Meta in ${Date.now() - startedAt}ms`);
-    } catch (err) {
-      const definite = sendDefinitelyFailed(err);
-      await WhatsappMessage.update(
-        { status: definite ? 'failed' : 'sending', error_reason: definite ? whatsappService.sendFailureReason(err) : 'Delivery unconfirmed; do not retry until checked in WhatsApp Manager' },
-        { where: { id: saved.id, status: 'sending' } }
-      ).catch(() => {});
-      logger.error(`[WhatsApp] reply ${definite ? 'failed' : 'unconfirmed'} for conversation ${conv.id} after ${Date.now() - startedAt}ms: ${whatsappService.sendFailureReason(err)}`);
-    } finally {
-      require('../services/notificationService.js').notifyWhatsAppChanged('status');
-    }
+async function queueStaffMessage(conv, values, details) {
+  await messageWork.ensureSchema();
+  const { sequelize } = require('../config/db.js');
+  const saved = await sequelize.transaction(async (transaction) => {
+    const row = await WhatsappMessage.create({
+      conversation_id: conv.id, direction: 'outbound', status: 'sending', sent_at: new Date(), ...values,
+    }, { transaction });
+    await messageWork.queue(row.id, conv.id, 'outbound', details, transaction);
+    return row;
   });
+  messageWork.startSoon(saved.id);
+  return saved;
+}
+
+async function queueStaffRetry(conv, message, details) {
+  await messageWork.ensureSchema();
+  const { sequelize } = require('../config/db.js');
+  const queued = await sequelize.transaction(async (transaction) => {
+    const [claimed] = await WhatsappMessage.update({ status: 'sending', error_reason: null }, {
+      where: { id: message.id, conversation_id: conv.id, status: 'failed', wa_message_id: null }, transaction,
+    });
+    if (!claimed) return false;
+    await messageWork.queue(message.id, conv.id, 'outbound', details, transaction);
+    return true;
+  });
+  if (queued) messageWork.startSoon(message.id);
+  return queued;
+}
+
+async function dispatchStaffReply(saved, conv, details) {
+  if (saved.type !== 'template' && !(await replyWindow(conv)).open) {
+    await saved.update({ status: 'failed', error_reason: 'Reply window closed. Send an approved template.' });
+    require('../services/notificationService.js').notifyWhatsAppChanged('status');
+    return;
+  }
+  const brandId = details.brandId || conv.brand_id;
+  const phone = conv.customer_phone;
+  const options = { staff: true, contactId: conv.wa_contact_id, callbackData: `obzus:staff:${saved.id}` };
+  let preview = saved.body;
+  try {
+    let result;
+    if (saved.type === 'template') {
+      result = await whatsappService.sendTemplate(phone, saved.template_name, details.params, brandId,
+        { ...details.templateOptions, ...options });
+    } else if (saved.type === 'text') {
+      result = await whatsappService.sendTextMessage(phone, saved.body, brandId, details.quotedWaMessageId || null, options);
+    } else {
+      const media = JSON.parse(saved.body);
+      preview = media.text || media.caption || 'Attachment';
+      const linkedImage = saved.type === 'image' && /^https?:\/\//i.test(media.url);
+      result = linkedImage
+        ? await whatsappService.sendImageLink(phone, media.url, media.caption, brandId, options)
+        : await whatsappService.sendMediaMessage(phone, {
+            ...options, mediaId: media.url, kind: saved.type, caption: media.text || media.caption,
+            filename: saved.type === 'document' ? media.caption : undefined,
+          }, brandId);
+    }
+    const waId = result?.messages?.[0]?.id;
+    if (!waId) throw new Error('WhatsApp did not return a message ID');
+    await WhatsappMessage.update(
+      { wa_message_id: waId, status: 'sent', error_reason: null, sent_at: new Date() },
+      { where: { id: saved.id, status: 'sending' } },
+    );
+    await conv.update(staffReplyUpdate(conv, String(preview || '').slice(0, 1000))).catch(() => {});
+  } catch (err) {
+    if (!sendDefinitelyFailed(err)) throw err;
+    await WhatsappMessage.update({ status: 'failed', error_reason: whatsappService.sendFailureReason(err) },
+      { where: { id: saved.id, status: 'sending' } });
+  } finally {
+    require('../services/notificationService.js').notifyWhatsAppChanged('status');
+  }
 }
 
 exports.sendReply = async (req, res) => {
@@ -729,32 +778,17 @@ exports.sendReply = async (req, res) => {
     // Resolve the quoted message's DB id (only when the agent is replying to one).
     let quotedMsgDbId = null;
     if (quotedWaMessageId) {
-      const quotedMsg = await WhatsappMessage.findOne({ where: { wa_message_id: quotedWaMessageId }, attributes: ['id'] });
-      quotedMsgDbId = quotedMsg?.id || null;
+      const quotedMsg = await WhatsappMessage.findOne({ where: { wa_message_id: quotedWaMessageId, conversation_id: conv.id }, attributes: ['id'] });
+      if (!quotedMsg) return res.status(400).json({ success: false, message: 'The quoted message does not belong to this conversation.' });
+      quotedMsgDbId = quotedMsg.id;
     }
 
-    // Save the row and respond BEFORE the Meta round-trip. Previously the response
-    // waited for the full send to Meta (0.5–2s), so the agent's bubble sat on the
-    // "sending" clock the whole time — the "send takes too long" complaint. Now the
-    // Meta send runs in the background and writes its result back to this same row:
-    // wa_message_id (so delivered/read webhooks can match it) on success, status
-    // 'failed' on error (retryable from the chat, like the WhatsApp app).
-    const saved = await WhatsappMessage.create({
-      conversation_id:   id,
-      wa_message_id:     null,
-      direction:         'outbound',
-      type:              'text',
-      body:              text,
-      quoted_message_id: quotedMsgDbId,
-      status:            'sending',
-      sent_at:           new Date(),
-      sent_by:           req.user?.id || null,
-    });
+    const saved = await queueStaffMessage(conv, {
+      type: 'text', body: text, quoted_message_id: quotedMsgDbId, sent_by: req.user?.id || null,
+    }, { brandId: conv.brand_id || brandId, quotedWaMessageId });
 
     res.json({ success: true, message: saved });
     logger.info(`[WhatsApp] staff reply ${saved.id} queued in ${Date.now() - startedAt}ms`);
-
-    dispatchStaffReply(saved, conv, text, quotedWaMessageId, brandId);
   } catch (err) {
     res.status(500).json({ success: false, message: errMsg(err) });
   }
@@ -772,13 +806,9 @@ exports.retryReply = async (req, res) => {
     if (!win.open) return windowClosedResponse(res, win);
     const quoted = message.quoted_message_id
       ? await WhatsappMessage.findByPk(message.quoted_message_id, { attributes: ['wa_message_id'] }) : null;
-    const [claimed] = await WhatsappMessage.update(
-      { status: 'sending', error_reason: null },
-      { where: { id: message.id, conversation_id: id, status: 'failed', wa_message_id: null } }
-    );
-    if (!claimed) return res.status(409).json({ success: false, message: 'This message is no longer awaiting retry' });
+    const queued = await queueStaffRetry(conv, message, { brandId: conv.brand_id, quotedWaMessageId: quoted?.wa_message_id });
+    if (!queued) return res.status(409).json({ success: false, message: 'This message is no longer awaiting retry' });
     res.json({ success: true, message: { ...message.toJSON(), status: 'sending', error_reason: null } });
-    dispatchStaffReply(message, conv, message.body, quoted?.wa_message_id, conv.brand_id);
   } catch (err) {
     res.status(500).json({ success: false, message: errMsg(err) });
   }
@@ -805,36 +835,13 @@ exports.sendMediaReply = async (req, res) => {
     const kind = whatsappService.mediaKindFromMime(file.mimetype);
 
     const mediaId = await whatsappService.uploadMedia(file.buffer, file.mimetype, file.originalname, brandId);
-    const result = await whatsappService.sendMediaMessage(
-      conv.customer_phone,
-      { mediaId, kind, caption, filename: file.originalname },
-      brandId,
-    );
-
-    // Store in the same JSON shape inbound media uses, so MsgContent renders it.
     const body = JSON.stringify({
       url: mediaId,
       mime: file.mimetype,
       caption: kind === 'document' ? file.originalname : (caption || null),
       text: caption || null,
     });
-    const preview = kind === 'image' ? '📷 Photo'
-      : kind === 'video' ? '🎥 Video'
-      : kind === 'audio' ? '🎤 Audio'
-      : `📎 ${file.originalname}`;
-
-    const saved = await WhatsappMessage.create({
-      conversation_id: id,
-      wa_message_id:   result?.messages?.[0]?.id || null,
-      direction:       'outbound',
-      type:            kind,
-      body,
-      status:          'sent',
-      sent_at:         new Date(),
-      sent_by:         req.user?.id || null,
-    });
-    await conv.update(staffReplyUpdate(conv, caption || preview));
-
+    const saved = await queueStaffMessage(conv, { type: kind, body, sent_by: req.user?.id || null }, { brandId });
     res.json({ success: true, message: saved });
   } catch (err) {
     logger.error('[WhatsApp] sendMediaReply failed:', errMsg(err));
@@ -859,29 +866,9 @@ exports.retryAttachment = async (req, res) => {
     let media;
     try { media = JSON.parse(message.body); } catch (_) { /* old attachment without metadata */ }
     if (!media?.url) return res.status(400).json({ success: false, message: 'Please reattach the original file' });
-    const [claimed] = await WhatsappMessage.update({ status: 'sending' }, { where: { ...where, status: 'failed' } });
-    if (!claimed) return res.status(409).json({ success: false, message: 'This attachment is no longer awaiting retry' });
-
-    const brand = conv.brand_id || whatsappService.SHARED_WA_BRAND_ID;
-    const linkedImage = message.type === 'image' && /^https?:\/\//i.test(media.url);
-    let result;
-    try {
-      result = linkedImage
-        ? await whatsappService.sendImageLink(conv.customer_phone, media.url, media.caption, brand)
-        : await whatsappService.sendMediaMessage(conv.customer_phone, {
-            mediaId: media.url, kind: message.type, caption: media.text || media.caption,
-            filename: message.type === 'document' ? media.caption : undefined,
-          }, brand);
-      if (!result?.messages?.[0]?.id) throw new Error('WhatsApp did not confirm the attachment');
-    } catch (err) {
-      const reason = errMsg(err);
-      await WhatsappMessage.update({ status: 'failed', error_reason: reason.slice(0, 255) }, { where: { ...where, status: 'sending' } });
-      return res.status(502).json({ success: false, message: reason });
-    }
-    await message.update({ status: 'sent', error_reason: null, wa_message_id: result.messages[0].id, sent_at: new Date() });
-    await conv.update(staffReplyUpdate(conv, media.text || media.caption || 'Attachment')).catch(() => {});
-    require('../services/notificationService.js').notifyWhatsAppChanged('status');
-    return res.json({ success: true, message });
+    const queued = await queueStaffRetry(conv, message, { brandId: conv.brand_id });
+    if (!queued) return res.status(409).json({ success: false, message: 'This attachment is no longer awaiting retry' });
+    return res.json({ success: true, message: { ...message.toJSON(), status: 'sending', error_reason: null } });
   } catch (err) {
     return res.status(500).json({ success: false, message: errMsg(err) });
   }
@@ -940,33 +927,9 @@ exports.sendTemplateMessage = async (req, res) => {
     } catch (e) {
       return res.status(e.status || 500).json({ success: false, message: e.message });
     }
-    let result;
-    try {
-      result = await whatsappService.sendTemplate(conv.customer_phone, prep.metaName, prep.params, prep.brandId, { ...prep.opts, staff: true });
-    } catch (e) {
-      const reason = whatsappService.metaError(e);
-      await WhatsappMessage.create({
-        conversation_id: conv.id, direction: 'outbound', type: 'template', body: prep.renderedBody,
-        status: 'failed', sent_at: new Date(), template_name: prep.metaName, sent_by: req.user?.id || null,
-        error_reason: String(reason).slice(0, 255),
-      }).catch(() => {});
-      return res.status(502).json({ success: false, message: `WhatsApp did not accept the message: ${reason}` });
-    }
-    if (result?.rate_limited) {
-      return res.status(429).json({ success: false, message: 'Hourly message limit for this customer reached. Try again later.' });
-    }
-    const saved = await WhatsappMessage.create({
-      conversation_id: conv.id,
-      wa_message_id: result?.messages?.[0]?.id || null,
-      direction: 'outbound',
-      type: 'template',
-      body: prep.renderedBody,
-      status: 'sent',
-      sent_at: new Date(),
-      template_name: prep.metaName,
-      sent_by: req.user?.id || null,
-    });
-    await conv.update(staffReplyUpdate(conv, prep.renderedBody.slice(0, 1000)));
+    const saved = await queueStaffMessage(conv, {
+      type: 'template', body: prep.renderedBody, template_name: prep.metaName, sent_by: req.user?.id || null,
+    }, { brandId: prep.brandId, params: prep.params, templateOptions: prep.opts });
     res.json({ success: true, message: saved });
   } catch (err) {
     logger.error('[WhatsApp] sendTemplateMessage failed: ' + errMsg(err));
@@ -1181,24 +1144,6 @@ async function handleAutoReply(phone, text, brandId) {
       return;
     }
 
-    // One thread per phone on the shared number → opt-out is per PHONE (all
-    // brands), never scoped by brand_id.
-    const variants = (() => { const d = String(phone).replace(/\D/g, ''); const t = d.slice(-10); return [...new Set([d, t, `91${t}`, `+91${t}`])]; })();
-    // STOP / opt-out words are handled (and confirmed) by
-    // whatsappInsightsService.handleInboundAutomation before this runs; this is
-    // only a silent safety net so the flag is set phone-wide even if an admin
-    // removed "stop" from the opt-out word list.
-    if (lower === 'stop' || lower === 'unsubscribe') {
-      await WhatsappConversation.update({ opted_out: true }, { where: { customer_phone: variants } });
-      return;
-    }
-
-    if (lower === 'start' || lower === 'subscribe') {
-      await WhatsappConversation.update({ opted_out: false }, { where: { customer_phone: variants } });
-      await say(`✅ You're now subscribed to ${storeName} WhatsApp updates. You'll receive order notifications and offers.`, false);
-      return;
-    }
-
     // Cancel window — customer replies CANCEL within 2h of placing a COD order.
     // Goes through the normal cancel (transaction, stock + coupon + points
     // restore, courier cancel, order.cancelled event).
@@ -1210,6 +1155,10 @@ async function handleAutoReply(phone, text, brandId) {
           String(o.payment_type).toLowerCase() === 'cod'
           && ['awaiting_confirmation', 'confirmed', 'pending'].includes(String(o.status))
           && new Date(o.created_at).getTime() >= twoHoursAgo);
+        if (candidates.length > 1) {
+          await say('More than one order can be cancelled. Please send the order number so our support team can help.', false);
+          return;
+        }
         const target = candidates[0] ? await Order.findByPk(candidates[0].id) : null;
         if (!target) {
           await say(`Your order is already being processed and cannot be cancelled via WhatsApp.\n\nTo cancel, please contact our support team with your order number.`, false);
@@ -1230,7 +1179,7 @@ async function handleAutoReply(phone, text, brandId) {
       return;
     }
   } catch (err) {
-    logger.warn('Auto-reply error: ' + err.message);
+    throw err;
   }
 }
 
@@ -1245,7 +1194,6 @@ async function handleAutoReply(phone, text, brandId) {
 async function processCodReply(phone, kind, value, brandId) {
   const { Order } = require('../model/orderModel.js');
   const { ShippingAddress } = require('../model/shippingAddressModel.js');
-  const { Op: OpCod } = require('sequelize');
   const whatsappSvc = require('../services/whatsappService.js');
   const notificationService = require('../services/notificationService.js');
 
@@ -1282,20 +1230,12 @@ async function processCodReply(phone, kind, value, brandId) {
     const mine = (await recentOrdersByPhone(phone)).filter((o) =>
       o.status === 'awaiting_confirmation' && String(o.payment_type).toLowerCase() === 'cod');
     if (!mine.length) return;
-    let preferred = null;
-    try {
-      const { WhatsappConversation: WC, WhatsappMessage: WM } = require('../model/whatsappConversationModel.js');
-      const d = String(phone).replace(/\D/g, ''); const t10 = d.slice(-10);
-      const conv = await WC.findOne({ where: { customer_phone: [...new Set([d, t10, `91${t10}`, `+91${t10}`])] }, attributes: ['id'] });
-      if (conv) {
-        const last = await WM.findOne({
-          where: { conversation_id: conv.id, direction: 'outbound', template_name: { [OpCod.like]: 'cod_order_confirmation%' } },
-          order: [['id', 'DESC']], attributes: ['body'],
-        });
-        if (last?.body) preferred = mine.find((o) => String(last.body).includes(o.order_number)) || null;
-      }
-    } catch (_) { /* fall back to the newest */ }
-    const pick = preferred || mine[0];
+    if (mine.length > 1) {
+      await whatsappSvc.sendAutoText('chat_auto_replies', phone,
+        'There are several orders waiting for confirmation. Please use the button on the WhatsApp message for the order you mean.', brandId, { gate: false });
+      return true;
+    }
+    const [pick] = mine;
     pendingOrder = await Order.findOne({
       where: { id: pick.id, status: 'awaiting_confirmation', payment_type: 'cod', cod_address_confirmed: false },
     });
@@ -1321,7 +1261,92 @@ async function processCodReply(phone, kind, value, brandId) {
     notificationService.emitNewOrder({ ...pendingOrder.toJSON(), _event: 'cod_address_rejected' });
     logger.warn(`[WhatsApp] COD address rejected → requested new address for ${pendingOrder.order_number}`);
   }
+  return true;
 }
+
+// Apply one action to a persisted, signature-verified inbound message.
+exports.processSavedMessage = async (messageId, lane, details) => {
+  const message = await WhatsappMessage.findByPk(messageId);
+  if (!message) return;
+  const conv = await WhatsappConversation.findByPk(message.conversation_id);
+  if (!conv) return;
+  if (lane === 'outbound') {
+    if (message.status === 'sending') await dispatchStaffReply(message, conv, details);
+    return;
+  }
+
+  const { customer_phone: phone } = conv;
+  const brandId = details.brandId || conv.brand_id || 1;
+  const text = message.body || '';
+  const insight = require('../services/whatsappInsightsService.js');
+  const input = { type: message.type, body: text, optOut: details.optOut, newlyOptedOut: details.newlyOptedOut };
+  if (details.optOut) {
+    await insight.handleInboundAutomation(conv, input, { throwOnFailure: true });
+    return;
+  }
+  if (!(await replyWindow(conv)).open) {
+    if (message.type === 'button' || conv.awaiting_address_for || /^cancel(?: order)?$/i.test(text.trim())) {
+      throw new Error('The customer-service window closed before the action was processed.');
+    }
+    return;
+  }
+
+  if (details.optInRequested) {
+    if (details.optInRecorded && !conv.opted_out) {
+      const { name } = await brandCopy(brandId);
+      await whatsappService.sendAutoText('chat_auto_replies', phone,
+        `You're subscribed to offers from ${name}. Reply STOP to unsubscribe.`, brandId, { gate: false });
+    }
+    return;
+  }
+  if (message.type === 'button') {
+    if (/^help$/i.test(text.trim())) {
+      await whatsappService.sendAutoText('chat_auto_replies', phone, 'Our support team can help. Please share your question or order number here.', brandId, { gate: false });
+      return;
+    }
+    const delivery = text.match(/^ndr_(retry|address|cancel)_(.+)$/i);
+    if (delivery) {
+      const { Order } = require('../model/orderModel.js');
+      const order = await Order.findOne({ where: { order_number: delivery[2] } });
+      if (order && await require('../services/orderService.js').matchesOrderShippingPhone(order, phone)) {
+        await require('../services/ndrService.js').onCustomerChoice(delivery[2], delivery[1].toLowerCase(), phone, order.brand_id);
+      }
+    } else if (/^(confirm|reject)_cod_/i.test(text)) {
+      await processCodReply(phone, 'button', text, brandId);
+    }
+    return;
+  }
+
+  if (message.type === 'text' && text) {
+    const command = text.trim().toLowerCase();
+    if (/^(help|agent|talk to (an? )?(agent|person|human))$/.test(command)) {
+      await conv.update({ status: 'open' });
+      await whatsappService.sendAutoText('chat_auto_replies', phone,
+        'Our support team can help. Please share your question or order number here.', brandId, { gate: false });
+      return;
+    }
+    if (/^(cancel|cancel order)$/.test(command)) {
+      await handleAutoReply(phone, text, brandId);
+      return;
+    }
+    if (conv.awaiting_address_for) {
+      if (conv.awaiting_address_for.startsWith('ndr:')) {
+        await require('../services/ndrService.js').onNewAddress(conv.awaiting_address_for.slice(4), text, phone, brandId);
+      } else {
+        await captureNewAddress(phone, text, conv.awaiting_address_for, brandId);
+      }
+      return;
+    }
+    if (await processCodReply(phone, 'text', text, brandId)) return;
+    const status = await insight.handleInboundAutomation(conv, input, { skipAway: true, throwOnFailure: true });
+    if (status.handled) return;
+    if (/^(?:hi|hello|hey|track\b.*)$|track my order|where is my order|return|exchange/i.test(text.trim())) {
+      await handleAutoReply(phone, text, brandId);
+      return;
+    }
+  }
+  await insight.handleInboundAutomation(conv, input, { awayOnly: true, throwOnFailure: true });
+};
 
 // ─── Capture a customer's corrected delivery address (Wrong Address flow) ─────
 // Fired when the customer's text reply arrives while their conversation is
@@ -1382,9 +1407,15 @@ exports.receiveWebhook = async (req, res) => {
         const value = change.value || {};
         for (const msg of (value.messages || [])) {
          try {
-          const phone       = msg?.from;
+          const contactId = String(msg?.from_user_id || '').trim();
+          const idOnly = !msg?.from && /^[A-Za-z0-9._:-]{1,50}$/.test(contactId);
+          // Existing installations use a required, unique 20-character phone
+          // column. Use an opaque key for an ID-only chat, never a fake phone.
+          const idKey = idOnly ? 'wa:' + createHash('sha256').update(contactId).digest('hex').slice(0, 17)
+            .replace(/[0-9]/g, digit => String.fromCharCode(103 + Number(digit))) : null;
+          const phone = msg?.from || idKey;
           const waMessageId = msg?.id;
-          const sentAt      = new Date(Number(msg?.timestamp) * 1000);
+          const sentAt = new Date(Number(msg?.timestamp) * 1000);
           if (!phone || !waMessageId || !msg.timestamp || !Number.isFinite(sentAt.getTime())) continue;
 
           // ── De-duplicate FIRST (Meta webhooks are at-least-once) ─────────
@@ -1405,7 +1436,7 @@ exports.receiveWebhook = async (req, res) => {
           // Live WhatsApp profile name (cheap — it's already in the webhook
           // payload). The expensive brand/name lookups from the customer's orders
           // are deferred below and run only for a genuinely NEW conversation.
-          const waName = value.contacts?.find(c => c.wa_id === phone)?.profile?.name || null;
+          const waName = value.contacts?.find(c => c.wa_id === phone || (contactId && c.user_id === contactId))?.profile?.name || null;
 
           // ── Resolve message type + body + media_url ──────────────────────
           let msgType = 'text';
@@ -1487,7 +1518,8 @@ exports.receiveWebhook = async (req, res) => {
           const MEDIA_TYPES = ['image', 'video', 'audio', 'document'];
           const bodyContent = MEDIA_TYPES.includes(msgType)
             ? JSON.stringify({ url: mediaUrl, mime: mediaMime, caption: mediaCaption, text })
-            : (msgType === 'button' ? (buttonPayload || text) : text);
+            : (msgType === 'button' && /^(?:ndr_(?:retry|address|cancel)|(?:confirm|reject)_cod)_/i.test(buttonPayload || '')
+              ? buttonPayload : text);
 
           // A bracketed token like "[unsupported]" is our marker for a format the
           // Cloud API can't deliver (polls, view-once, newer interactive types).
@@ -1508,13 +1540,15 @@ exports.receiveWebhook = async (req, res) => {
           // or quoted in text) is the strongest brand signal — it pins the
           // thread to that exact order's brand (so a Soxbae address confirmation
           // is tagged Soxbae, not the customer's most-recent brand).
-          const refBrand = await resolveBrandByOrderRef(buttonPayload || text);
+          const refBrand = idOnly ? null : await resolveBrandByOrderRef(buttonPayload || text);
           const resolvedBrand = refBrand || namedBrand;
           let optOut = false;
-          if (trusted && msgType === 'text') {
+          const optInRequested = trusted && !idOnly && ['text', 'button'].includes(msgType) &&
+            /^(start|subscribe)$/i.test(bodyContent.trim());
+          if (trusted && !idOnly && ['text', 'button'].includes(msgType)) {
             const insights = require('../services/whatsappInsightsService.js');
             inboxSettings ||= await insights.getInboxSettings();
-            optOut = insights.matchesOptOut(text, ['STOP', 'UNSUBSCRIBE', ...inboxSettings.opt_out_words]);
+            optOut = insights.matchesOptOut(bodyContent, ['STOP', 'UNSUBSCRIBE', ...inboxSettings.opt_out_words]);
           }
 
           // ── Hot path: find the existing thread by its INDEXED phone FIRST ──
@@ -1526,21 +1560,28 @@ exports.receiveWebhook = async (req, res) => {
           // scans entirely and pay for them only when a brand-new customer first
           // writes. This was the main source of WhatsApp DB load.
           const existing = await WhatsappConversation.findOne({ where: { customer_phone: phone } });
-          const phoneBrand = !existing && (resolvedBrand || await resolveBrandByPhone(phone));
-          const contactName = waName || existing?.customer_name || await resolveCustomerNameByPhone(phone);
+          const phoneBrand = !existing && (resolvedBrand || (idOnly ? whatsappService.SHARED_WA_BRAND_ID : await resolveBrandByPhone(phone)));
+          const contactName = waName || existing?.customer_name || (!idOnly && await resolveCustomerNameByPhone(phone)) || null;
           const { sequelize } = require('../config/db.js');
-          const { conv, newlyOptedOut } = await sequelize.transaction(async (transaction) => {
+          const automate = trusted && !idOnly && msgType !== 'reaction';
+          if (automate) await messageWork.ensureSchema();
+          if (optOut || optInRequested) await marketingConsent.ensureSchema();
+          const { conv, saved } = await sequelize.transaction(async (transaction) => {
             let [thread, created] = existing ? [
               await WhatsappConversation.findByPk(existing.id, { transaction, lock: transaction.LOCK.UPDATE }), false,
             ] : await WhatsappConversation.findOrCreate({
               where: { customer_phone: phone },
-              defaults: { brand_id: phoneBrand, customer_name: contactName, wa_contact_id: phone,
+              defaults: { brand_id: phoneBrand, customer_name: contactName, wa_contact_id: idOnly ? contactId : phone,
                 last_message: lastMsgPreview, last_message_at: sentAt, last_inbound_at: sentAt, unread_count: 1, status: 'open', opted_out: optOut },
               transaction,
             });
             if (!created && !existing) thread = await WhatsappConversation.findByPk(thread.id, { transaction, lock: transaction.LOCK.UPDATE });
             const newlyOptedOut = optOut && (created || !Number(thread.opted_out));
-            await WhatsappMessage.create({
+            const effectiveBrand = resolvedBrand || thread.brand_id || 1;
+            const optInRecorded = optInRequested && !optOut &&
+              (created || !thread.last_inbound_at || sentAt >= new Date(thread.last_inbound_at)) &&
+              await marketingConsent.recordOptIn(phone, effectiveBrand, transaction);
+            const saved = await WhatsappMessage.create({
               conversation_id: thread.id, wa_message_id: waMessageId, direction: 'inbound',
               type: msgType, body: bodyContent, status: 'received', sent_at: sentAt,
             }, { transaction });
@@ -1550,6 +1591,7 @@ exports.receiveWebhook = async (req, res) => {
               if (waName || (!thread.customer_name && contactName)) upd.customer_name = contactName;
               if (resolvedBrand) upd.brand_id = resolvedBrand;
               if (newlyOptedOut) upd.opted_out = true;
+              else if (optInRecorded) upd.opted_out = false;
               if (msgType !== 'reaction') {
                 if (!thread.last_message_at || sentAt >= new Date(thread.last_message_at)) {
                   upd.last_message = lastMsgPreview;
@@ -1559,53 +1601,15 @@ exports.receiveWebhook = async (req, res) => {
               }
               await thread.update(upd, { transaction });
             }
-            return { conv: thread, newlyOptedOut };
+            if (optOut) await marketingConsent.revokeOptIn(phone, transaction);
+            if (automate) await messageWork.queue(saved.id, thread.id, 'inbound',
+              { optOut, newlyOptedOut, optInRequested, optInRecorded, brandId: effectiveBrand }, transaction);
+            return { conv: thread, saved };
           });
 
-          // The brand for COD confirmations and the auto-reply bot is the thread's
-          // attributed brand — no re-resolving by phone on every message.
-          const effectiveBrand = conv.brand_id || resolvedBrand || 1;
-
-          const notificationService = require('../services/notificationService.js');
-          notificationService.emitNewWhatsApp(phone, lastMsgPreview);
-          logger.info(`WhatsApp inbound [${phone}] (${msgType}): ${lastMsgPreview}`);
-
-          // COD flow:
-          //  • if we're awaiting a corrected address from this customer, their
-          //    next text IS the new address → capture it and re-confirm;
-          //  • otherwise a text YES/NO or "Confirm Address" button advances the
-          //    pending COD order to `confirmed`.
-          if (trusted && !optOut && msgType === 'text' && text && String(conv.awaiting_address_for || '').startsWith('ndr:')) {
-            // Failed delivery: the customer tapped Change Address; this is it.
-            const _orderNo = conv.awaiting_address_for.slice(4);
-            setImmediate(() => require('../services/ndrService.js').onNewAddress(_orderNo, text, phone, effectiveBrand).catch(e => logger.error('[WhatsApp] NDR address error: ' + e.message)));
-          } else if (trusted && !optOut && msgType === 'text' && text && conv.awaiting_address_for) {
-            const _orderNo = conv.awaiting_address_for;
-            setImmediate(() => captureNewAddress(phone, text, _orderNo, effectiveBrand).catch(e => logger.error('[WhatsApp] capture address error: ' + e.message)));
-          } else if (trusted && msgType === 'button' && /^ndr_(retry|address|cancel)_/.test(buttonPayload || '')) {
-            const [, _choice, _orderNo] = buttonPayload.match(/^ndr_(retry|address|cancel)_(.+)$/);
-            setImmediate(() => require('../services/ndrService.js').onCustomerChoice(_orderNo, _choice, phone, effectiveBrand).catch(e => logger.error('[WhatsApp] NDR reply error: ' + e.message)));
-          } else if (trusted && !optOut && msgType === 'text' && text) {
-            setImmediate(() => processCodReply(phone, 'text', text, effectiveBrand).catch(e => logger.error('[WhatsApp] COD text reply error: ' + e.message)));
-          } else if (trusted && msgType === 'button' && buttonPayload) {
-            setImmediate(() => processCodReply(phone, 'button', buttonPayload, effectiveBrand).catch(e => logger.error('[WhatsApp] COD button reply error: ' + e.message)));
-          }
-
-          // Process inbox rules and fixed customer commands after persistence.
-          if (trusted && msgType !== 'reaction') {
-            setImmediate(async () => {
-              try {
-                const auto = await require('../services/whatsappInsightsService.js').handleInboundAutomation(conv, {
-                  type: msgType, body: text, awaitingAddress: !!conv.awaiting_address_for, optOut, newlyOptedOut,
-                }, { settings: inboxSettings });
-                if (!auto.handled && !conv.awaiting_address_for && msg.type === 'text') {
-                  await handleAutoReply(phone, text, effectiveBrand);
-                }
-              } catch (err) {
-                logger.warn('[WhatsApp] inbound automation error: ' + err.message);
-              }
-            });
-          }
+          if (automate) messageWork.startSoon(saved.id);
+          require('../services/notificationService.js').emitNewWhatsApp(phone, lastMsgPreview);
+          logger.info(`WhatsApp inbound [${phone}] (${msgType})`);
          } catch (msgErr) {
           if (msgErr.name === 'SequelizeUniqueConstraintError') {
             const seen = await WhatsappMessage.findOne({ where: { wa_message_id: msg.id }, attributes: ['id'] }).catch(() => null);
@@ -1627,7 +1631,7 @@ exports.receiveWebhook = async (req, res) => {
         // Batch the reads: Meta packs many status updates into one webhook, so
         // load every referenced message in a single IN(...) query instead of a
         // findOne per status (was N serial round-trips per webhook under volume).
-        const statuses = value.statuses || [];
+        const statuses = trusted ? value.statuses || [] : [];
         if (statuses.length) {
           const RANK = { received: 0, sent: 1, delivered: 2, read: 3 };
           let byWaId = new Map();
@@ -1644,7 +1648,14 @@ exports.receiveWebhook = async (req, res) => {
           for (const status of statuses) {
             // Process the rest of the batch even when one receipt needs retrying.
             try {
-              const existing = byWaId.get(status.id);
+              let existing = byWaId.get(status.id);
+              const staffId = /^obzus:staff:(\d+)$/.exec(status.biz_opaque_callback_data || '')?.[1];
+              if (!existing && staffId && status.id) {
+                const pending = await WhatsappMessage.findOne({ where: {
+                  id: staffId, direction: 'outbound', status: 'sending', wa_message_id: null,
+                } });
+                if (pending) existing = { id: pending.id, status: pending.status, needsWaId: true };
+              }
               if (!existing) continue;
               const cur = existing.status;
               const next = status.status;
@@ -1659,14 +1670,19 @@ exports.receiveWebhook = async (req, res) => {
                   const e = status.errors[0];
                   logger.warn(`[WhatsApp] message ${status.id} failed: ${(e.title || e.message || 'error')}${e.code ? ' (code ' + e.code + ')' : ''}`);
                 }
-                const statusUpd = { status: next };
+                const statusUpd = { status: next, ...(existing.needsWaId ? { wa_message_id: status.id } : {}) };
                 if (next === 'failed' && Array.isArray(status.errors) && status.errors.length) {
                   const e = status.errors[0];
                   statusUpd.error_reason = String(e.error_data?.details || e.title || e.message || 'Failed').slice(0, 240) + (e.code ? ` (code ${e.code})` : '');
                 }
-                await WhatsappMessage.update(statusUpd, { where: { id: existing.id } });
-                require('../services/notificationService.js').notifyWhatsAppChanged('status');
-                existing.status = next; // keep the map current if the same id recurs in this batch
+                const statusesBefore = ['sending', 'received', 'sent', 'delivered', 'read']
+                  .filter(value => next === 'failed' || (RANK[value] ?? -1) < RANK[next]);
+                const updated = await WhatsappMessage.update(statusUpd, {
+                  where: { id: existing.id, status: statusesBefore },
+                });
+                if (!Array.isArray(updated) || updated[0]) require('../services/notificationService.js').notifyWhatsAppChanged('status');
+                existing.status = next;
+                byWaId.set(status.id, existing); // keep the map current if the same id recurs in this batch
               }
             } catch (statusErr) {
               retry = true;
@@ -1882,6 +1898,7 @@ exports.getBroadcasts = async (req, res) => {
         orders: r.orders || 0,
         sales: r.sales || 0,
         stop_replies: r.stop_replies || 0,
+        unconfirmed: r.unconfirmed || 0,
         can_cancel: ['scheduled', 'draft', 'paused', 'running'].includes(row.status),
       };
     });
@@ -2066,32 +2083,19 @@ exports.sendProductLink = async (req, res) => {
         const url = await whatsappService.getProductUrl(brand, product.slug);
         const caption = `*${product.name}*${price ? `\n💰 ₹${price}` : ''}\n\n🛒 View & order:\n${url}`;
 
-        let result;
-        if (img) result = await whatsappService.sendImageLink(conv.customer_phone, img, caption, brand);
-        else result = await whatsappService.sendTextMessage(conv.customer_phone, caption, brand, null, { staff: true });
-        const waId = result?.messages?.[0]?.id;
-        if (!waId) throw new Error('WhatsApp did not confirm the send');
+        lastSaved = await queueStaffMessage(conv, {
+          type: img ? 'image' : 'text',
+          body: img ? JSON.stringify({ url: img, mime: 'image/jpeg', caption, text: caption }) : caption,
+          sent_by: req.user?.id || null,
+        }, { brandId: brand });
         sentProductIds.push(pid);
-
-        lastSaved = await WhatsappMessage.create({
-          conversation_id: id,
-          wa_message_id:   waId,
-          direction:       'outbound',
-          type:            img ? 'image' : 'text',
-          body:            img ? JSON.stringify({ url: img, mime: 'image/jpeg', caption, text: caption }) : caption,
-          status:          'sent',
-          sent_at:         new Date(),
-          sent_by:         req.user?.id || null,
-        });
       } catch (err) {
-        if (sentProductIds.includes(pid)) logger.error(`[WhatsApp] product ${pid} was sent but could not be recorded: ${errMsg(err)}`);
-        else failures.push({ productId: pid, message: errMsg(err) });
+        failures.push({ productId: pid, message: errMsg(err) });
       }
     }
     const sent = sentProductIds.length;
-    if (!sent) return res.status(502).json({ success: false, message: failures[0]?.message || 'No products were sent', failures });
-    await conv.update(staffReplyUpdate(conv, sent > 1 ? `🛍️ ${sent} products shared` : '🛍️ Product shared')).catch(() => {});
-    res.json({ success: true, sent, sentProductIds, failures, message: lastSaved });
+    if (!sent) return res.status(502).json({ success: false, message: failures[0]?.message || 'No products could be queued', failures });
+    res.json({ success: true, queued: sent, queuedProductIds: sentProductIds, failures, message: lastSaved });
   } catch (err) {
     logger.error('[WhatsApp] sendProductLink failed:', errMsg(err));
     res.status(500).json({ success: false, message: errMsg(err) });

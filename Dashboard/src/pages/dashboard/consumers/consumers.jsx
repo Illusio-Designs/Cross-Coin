@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
@@ -208,9 +209,9 @@ export default function Consumers() {
         title="Customers"
         subtitle="Everyone who bought or signed up — registered, guest and leads — with what they’re worth. Click a name for the full profile."
         actions={isAdmin ? (
-          <button type="button" className="cust-btn" onClick={download} disabled={downloading || !total}>
+          <BoardAction variant="secondary" wrapLabel={false} type="button" className="cust-btn" onClick={download} disabled={downloading || !total}>
             {IC.download}<span>{downloading ? "Preparing…" : "Download this list"}</span>
-          </button>
+          </BoardAction>
         ) : null}
       />
 
@@ -253,7 +254,7 @@ export default function Consumers() {
           <div className="cust-empty">
             <h3>Couldn’t load customers</h3>
             <p className="mut">{error?.message || "Something went wrong."}</p>
-            <button type="button" className="cust-btn" onClick={() => refetch()}>Try again</button>
+            <BoardAction variant="secondary" wrapLabel={false} type="button" className="cust-btn" onClick={() => refetch()}>Try again</BoardAction>
           </div>
         ) : rows.length === 0 ? (
           <div className="cust-empty">
@@ -292,12 +293,12 @@ export default function Consumers() {
                     </td>
                     <td className="r">
                       <div className="cust-actions">
-                        <button type="button" className="cust-btn cust-btn--sm" disabled={!r.open}
-                          onClick={(e) => { e.stopPropagation(); openProfile(r); }}>Profile</button>
+                        <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="cust-btn cust-btn--sm" disabled={!r.open}
+                          onClick={(e) => { e.stopPropagation(); openProfile(r); }}>Profile</BoardAction>
                         {isAdmin && r.kind === "registered" && r.userId && (
-                          <button type="button" className="cust-btn cust-btn--sm cust-btn--icon cust-btn--danger" title="Delete account"
+                          <BoardAction variant="danger" size="small" wrapLabel={false} type="button" className="cust-btn cust-btn--sm cust-btn--icon cust-btn--danger" title="Delete account"
                             aria-label={`Delete ${r.name || "customer"}'s account`}
-                            onClick={(e) => { e.stopPropagation(); confirmDelete(r); }}>{IC.del}</button>
+                            onClick={(e) => { e.stopPropagation(); confirmDelete(r); }}>{IC.del}</BoardAction>
                         )}
                       </div>
                     </td>
@@ -315,8 +316,8 @@ export default function Consumers() {
           {total > 0 && (
             <span className="cust-pager">
               <span className="num">{num(from)}–{num(to)} of {num(total)}</span>
-              <button type="button" className="cust-btn cust-btn--sm" disabled={page <= 1 || isFetching} onClick={() => setPage((p) => p - 1)}>← Prev</button>
-              <button type="button" className="cust-btn cust-btn--sm" disabled={to >= total || isFetching} onClick={() => setPage((p) => p + 1)}>Next →</button>
+              <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="cust-btn cust-btn--sm" disabled={page <= 1 || isFetching} onClick={() => setPage((p) => p - 1)}>← Prev</BoardAction>
+              <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="cust-btn cust-btn--sm" disabled={to >= total || isFetching} onClick={() => setPage((p) => p + 1)}>Next →</BoardAction>
             </span>
           )}
         </div>

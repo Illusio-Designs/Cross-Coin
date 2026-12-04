@@ -124,3 +124,32 @@ test('GA4 reports a refund in rupees under the original transaction and its bran
   assert.equal(body.events[0].params.currency, 'INR');
   assert.equal('items' in body.events[0].params, false);
 });
+
+test('purchase uses the same catalog item identity as browser GA4 events', async () => {
+  const requests = [];
+  const purchaseItems = load('services/gaPurchaseItems.js', {
+    '../model/productModel.js': { Product: { findAll: async () => [{ id: 333, name: 'Alignment Socks' }] } },
+    '../model/productVariationModel.js': { ProductVariation: { findAll: async () => [{ id: 76, productId: 333, attributes: { color: ['Baby Pink'] } }] } },
+  });
+  const source = fs.readFileSync(path.join(__dirname, '../../shared/frontend/ecommerceTracking.js'), 'utf8');
+  const { ga4Product } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+  const catalogProduct = { id: 333, name: 'Alignment Socks', color: 'Baby Pink', price: 499 };
+  const viewItem = ga4Product(catalogProduct);
+  const cartItem = ga4Product(catalogProduct, 499, 2);
+  const { sendGAEvent } = load('integration/googleAnalytics.js', {
+    ...analyticsRoutes,
+    axios: { post: async (_url, body) => requests.push(body) },
+    '../services/settingsHelper': { getSetting: async (_brand, key) => key === 'GA_MEASUREMENT_ID' ? 'G-TEST' : 'fake-secret' },
+    '../services/gaPurchaseItems.js': purchaseItems,
+  });
+  await sendGAEvent('purchase', {
+    brand_id: 2, order_number: 'MX-TEST-333', total_amount: 998, currency: 'INR',
+    items: [{ product_id: 333, variation_id: 76, name: '', price: '499.00', quantity: 2 }],
+  });
+  const purchase = JSON.parse(JSON.stringify(requests[0].events[0]));
+  assert.equal(purchase.name, 'purchase');
+  assert.equal(purchase.params.transaction_id, 'MX-TEST-333');
+  assert.equal(purchase.params.value, 998);
+  assert.deepEqual(purchase.params.items, [cartItem]);
+  assert.deepEqual({ ...viewItem, quantity: 2 }, cartItem);
+});

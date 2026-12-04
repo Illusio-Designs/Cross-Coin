@@ -6,7 +6,7 @@ const {
     getShippingFeeByType,
     deleteShippingFee
 } = require('../controller/shippingFeeController.js');
-const { isAuthenticated, isOrderManager } = require('../middleware/authMiddleware.js');
+const { isAuthenticated, isOrderManager, isAdmin } = require('../middleware/authMiddleware.js');
 
 const router = express.Router();
 
@@ -24,6 +24,24 @@ router.put('/admin/brand/:brandId', isAuthenticated, isOrderManager, async (req,
         if (result.errors) return res.status(400).json({ success: false, message: 'Some amounts need fixing', errors: result.errors });
         res.json({ success: true, ...(await shippingAdmin.overview()) });
     } catch (err) { res.status(err.status || 500).json({ success: false, message: err.message }); }
+});
+
+const multer = require('multer');
+const priorityWorkbook = require('../services/iThinkPincodePriority.js');
+const receiveWorkbook = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 1 } }).single('workbook');
+router.get('/admin/pincode-priority', isAuthenticated, isOrderManager, async (_req, res) => {
+    try { res.json({ success: true, ...(await priorityWorkbook.getSummary()) }); }
+    catch { res.status(503).json({ success: false, message: 'The courier priority workbook is temporarily unavailable.' }); }
+});
+router.post('/admin/pincode-priority', isAuthenticated, isAdmin, (req, res) => {
+    receiveWorkbook(req, res, async (uploadError) => {
+        if (uploadError) return res.status(400).json({ success: false, message: 'Choose a single .xlsx workbook up to 8 MB.' });
+        try {
+            res.json({ success: true, ...(await priorityWorkbook.importWorkbook(req.file?.buffer, String(req.body?.month || ''))) });
+        } catch (error) {
+            res.status(error.status || 500).json({ success: false, message: error.status ? error.message : 'Could not save the priority workbook.' });
+        }
+    });
 });
 
 // Public routes

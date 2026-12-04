@@ -95,7 +95,11 @@ function ga4Items(params) {
     ? contents.map((c) => ({ item_id: String(c.id), quantity: c.quantity || 1 }))
     : (Array.isArray(params.content_ids) ? params.content_ids : []).map((id) => ({ item_id: String(id), quantity: 1 }));
   // Single-item events carry a name — attach it so GA4 shows a real product.
-  if (rows.length === 1 && params.content_name) rows[0].item_name = params.content_name;
+  if (rows.length === 1) {
+    const item = rows[0];
+    if (params.content_name) item.item_name = params.content_name;
+    if (params.value != null && Number.isFinite(Number(params.value))) item.price = Number(params.value) / item.quantity;
+  }
   return rows;
 }
 
@@ -164,23 +168,23 @@ export function trackPageView(pagePath) {
 }
 
 // Mirror a funnel event to GA4. Safe/no-op if gtag isn't present.
-function ga4Track(event, params) {
+function ga4Track(event, params, gaItems) {
   if (typeof window === 'undefined') return;
   const name = GA4_EVENT[event];
   if (!name) return;
   try {
     googleEvent(name, name === 'search'
       ? { search_term: params.search_string || '' }
-      : { currency: params.currency || 'INR', value: Number(params.value || 0), items: ga4Items(params) });
+      : { currency: params.currency || 'INR', value: Number(params.value || 0), items: gaItems ?? ga4Items(params) });
   } catch (_) { /* never throw */ }
 }
 
-export function fbTrack(event, params = {}) {
+export function fbTrack(event, params = {}, { gaItems } = {}) {
   if (typeof window === 'undefined') return;
 
   // GA4 (Google) — mirror the funnel so Google sees shopping behaviour, not just
   // pageviews. Independent of the Meta pixel below (either may be absent).
-  ga4Track(event, params);
+  ga4Track(event, params, gaItems);
 
   // First-party funnel event → our own DB (fires regardless of Meta/GA presence).
   fpTrack(event, params);

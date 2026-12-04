@@ -1,4 +1,6 @@
+import FileChooser from '../ui/FileChooser';
 // Website → Blog: posts (and their categories) per store.
+import { Button as BoardAction } from '../base/buttons/button';
 import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -205,9 +207,9 @@ function Posts({ brands, brand, brandId, q, registerAction }) {
         <ConfirmBar message={<>Delete post <b>{form.title}</b>? This can’t be undone.</>} confirmLabel="Delete" cancelLabel="Keep" busy={saving} onConfirm={remove} onCancel={() => setConfirmDel(false)} />
       ) : (
         <>
-          <button type="button" className="web-btn web-btn--primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+          <BoardAction variant="primary" wrapLabel={false} type="button" className="web-btn web-btn--primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</BoardAction>
           {form.id && <ViewOnSite url={form.status === 'published' && form.slug ? siteUrl(formBrand, `/journal/${form.slug}`) : null} reason={form.status !== 'published' ? 'Publish the post to see it on the site.' : undefined} />}
-          {form.id && <button type="button" className="web-btn web-btn--danger" onClick={() => setConfirmDel(true)} disabled={saving}>Delete</button>}
+          {form.id && <BoardAction variant="danger" wrapLabel={false} type="button" className="web-btn web-btn--danger" onClick={() => setConfirmDel(true)} disabled={saving}>Delete</BoardAction>}
         </>
       ))}
     >
@@ -239,7 +241,7 @@ function Posts({ brands, brand, brandId, q, registerAction }) {
           <WebField label="Tags" htmlFor="bp-tag">
             <div className="web-inline">
               <input id="bp-tag" className="web-input" value={tagInput} onChange={(e) => setTagInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addTag(); } }} placeholder="Type a tag and press Enter" />
-              <button type="button" className="web-btn" onClick={addTag}>Add</button>
+              <BoardAction variant="secondary" wrapLabel={false} type="button" className="web-btn" onClick={addTag}>Add</BoardAction>
             </div>
             {form.tags.length > 0 && (
               <div className="web-tags">
@@ -252,11 +254,11 @@ function Posts({ brands, brand, brandId, q, registerAction }) {
           <div className="web-2col">
             <WebField label="Card picture" htmlFor="bp-thumb" hint="800 × 450 px (16:9). If empty, cards use the main picture.">
               {(thumbPreview || form.thumbUrl) && <div className="web-preview web-preview--169"><img src={thumbPreview || form.thumbUrl} alt="" /></div>}
-              <input id="bp-thumb" type="file" accept="image/jpeg,image/png,image/webp" className="web-file" onChange={(e) => set('thumb', e.target.files?.[0] || null)} />
+              <FileChooser id="bp-thumb" accept="image/jpeg,image/png,image/webp" onFiles={(files) => set('thumb', files[0])}>{form.thumb?.name || 'Choose image'}</FileChooser>
             </WebField>
             <WebField label="Main picture" htmlFor="bp-hero" hint="Top of the article · 1920 × 1020 px">
               {(heroPreview || form.heroUrl) && <div className="web-preview web-preview--169"><img src={heroPreview || form.heroUrl} alt="" /></div>}
-              <input id="bp-hero" type="file" accept="image/jpeg,image/png,image/webp" className="web-file" onChange={(e) => set('hero', e.target.files?.[0] || null)} />
+              <FileChooser id="bp-hero" accept="image/jpeg,image/png,image/webp" onFiles={(files) => set('hero', files[0])}>{form.hero?.name || 'Choose image'}</FileChooser>
             </WebField>
           </div>
 
@@ -266,16 +268,16 @@ function Posts({ brands, brand, brandId, q, registerAction }) {
               <div className="web-subcard-head">
                 <span>Section {i + 1}</span>
                 <span className="web-move">
-                  <button type="button" className="web-icon-btn" aria-label="Move section up" disabled={i === 0} onClick={() => moveSection(i, -1)}><HugeiconsIcon icon={ArrowUp01Icon} size={15} strokeWidth={2} /></button>
-                  <button type="button" className="web-icon-btn" aria-label="Move section down" disabled={i === form.sections.length - 1} onClick={() => moveSection(i, 1)}><HugeiconsIcon icon={ArrowDown01Icon} size={15} strokeWidth={2} /></button>
-                  <button type="button" className="web-icon-btn" aria-label="Remove section" disabled={form.sections.length === 1} onClick={() => set('sections', form.sections.filter((_, j) => j !== i))}><HugeiconsIcon icon={Delete02Icon} size={15} strokeWidth={2} /></button>
+                  <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-icon-btn" aria-label="Move section up" disabled={i === 0} onClick={() => moveSection(i, -1)}><HugeiconsIcon icon={ArrowUp01Icon} size={15} strokeWidth={2} /></BoardAction>
+                  <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-icon-btn" aria-label="Move section down" disabled={i === form.sections.length - 1} onClick={() => moveSection(i, 1)}><HugeiconsIcon icon={ArrowDown01Icon} size={15} strokeWidth={2} /></BoardAction>
+                  <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-icon-btn" aria-label="Remove section" disabled={form.sections.length === 1} onClick={() => set('sections', form.sections.filter((_, j) => j !== i))}><HugeiconsIcon icon={Delete02Icon} size={15} strokeWidth={2} /></BoardAction>
                 </span>
               </div>
               <input className="web-input" aria-label={`Section ${i + 1} heading`} value={sec.heading || ''} onChange={(e) => setSection(i, 'heading', e.target.value)} placeholder="Section heading" />
               <Editor value={sec.content || ''} onChange={(v) => setSection(i, 'content', v)} placeholder="Write this section…" headingBase={2} />
             </div>
           ))}
-          <button type="button" className="web-btn web-btn--sm" onClick={() => set('sections', [...form.sections, { heading: '', content: '' }])}>+ Add section</button>
+          <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-btn web-btn--sm" onClick={() => set('sections', [...form.sections, { heading: '', content: '' }])}>+ Add section</BoardAction>
 
           <h3 className="web-h3">Products shown in the post</h3>
           {form.featured_products.map((fp, i) => (
@@ -284,10 +286,10 @@ function Posts({ brands, brand, brandId, q, registerAction }) {
                 <Select options={productOpts} value={fp.product_id} onChange={(v) => setFp(i, 'product_id', v)} searchable placeholder={products && products.length ? 'Pick a product' : 'Loading products…'} />
               </div>
               <input className="web-input" aria-label="Short label" value={fp.lifestyle_tag} onChange={(e) => setFp(i, 'lifestyle_tag', e.target.value)} placeholder="Label, e.g. For runners" />
-              <button type="button" className="web-icon-btn" aria-label="Remove product" onClick={() => set('featured_products', form.featured_products.filter((_, j) => j !== i))}><HugeiconsIcon icon={Delete02Icon} size={15} strokeWidth={2} /></button>
+              <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-icon-btn" aria-label="Remove product" onClick={() => set('featured_products', form.featured_products.filter((_, j) => j !== i))}><HugeiconsIcon icon={Delete02Icon} size={15} strokeWidth={2} /></BoardAction>
             </div>
           ))}
-          <button type="button" className="web-btn web-btn--sm" onClick={() => set('featured_products', [...form.featured_products, { product_id: '', lifestyle_tag: '' }])}>+ Add product</button>
+          <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-btn web-btn--sm" onClick={() => set('featured_products', [...form.featured_products, { product_id: '', lifestyle_tag: '' }])}>+ Add product</BoardAction>
 
           <h3 className="web-h3">Google search</h3>
           <WebField label="Title in Google" htmlFor="bp-mt">
@@ -327,7 +329,7 @@ function Posts({ brands, brand, brandId, q, registerAction }) {
       <WebBody panel={panel}>
         <WebGridState
           loading={list.loading} error={list.error} onRetry={() => list.reload()} count={items.length} label="Loading posts…"
-          empty={<EmptyState title={q || filter !== 'all' ? 'No posts match' : 'No posts yet'} description={q || filter !== 'all' ? 'Try another search or filter.' : 'Write a post to answer what shoppers search for.'} action={!q && filter === 'all' ? <button type="button" className="web-btn web-btn--primary" onClick={openNew}>+ New post</button> : null} />}
+          empty={<EmptyState title={q || filter !== 'all' ? 'No posts match' : 'No posts yet'} description={q || filter !== 'all' ? 'Try another search or filter.' : 'Write a post to answer what shoppers search for.'} action={!q && filter === 'all' ? <BoardAction variant="primary" wrapLabel={false} type="button" className="web-btn web-btn--primary" onClick={openNew}>+ New post</BoardAction> : null} />}
         />
         {!list.error && items.length > 0 && (
           <>
@@ -401,8 +403,8 @@ function Categories({ q, registerAction }) {
         <ConfirmBar message={<>Delete category <b>{form.name}</b>? Posts in it stay, without a category.</>} confirmLabel="Delete" cancelLabel="Keep" busy={saving} onConfirm={remove} onCancel={() => setConfirmDel(false)} />
       ) : (
         <>
-          <button type="button" className="web-btn web-btn--primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
-          {form.id && <button type="button" className="web-btn web-btn--danger" onClick={() => setConfirmDel(true)} disabled={saving}>Delete</button>}
+          <BoardAction variant="primary" wrapLabel={false} type="button" className="web-btn web-btn--primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</BoardAction>
+          {form.id && <BoardAction variant="danger" wrapLabel={false} type="button" className="web-btn web-btn--danger" onClick={() => setConfirmDel(true)} disabled={saving}>Delete</BoardAction>}
         </>
       ))}
     >

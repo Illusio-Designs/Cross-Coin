@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
@@ -332,11 +333,11 @@ function StepsEditor({ type, tiers, onChange, error }) {
             <span>off</span>
           </label>
           {tiers.length > 1 && (
-            <button type="button" className="cpn-icon-btn" aria-label={`Remove step ${i + 1}`} onClick={() => onChange(tiers.filter((_, j) => j !== i))}>{ic(Delete02Icon, 15)}</button>
+            <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="cpn-icon-btn" aria-label={`Remove step ${i + 1}`} onClick={() => onChange(tiers.filter((_, j) => j !== i))}>{ic(Delete02Icon, 15)}</BoardAction>
           )}
         </div>
       ))}
-      <button type="button" className="cpn-link" onClick={() => onChange([...tiers, { min: '', discount: '' }])}>+ Add a step</button>
+      <BoardAction variant="ghost" wrapLabel={false} type="button" className="cpn-link" onClick={() => onChange([...tiers, { min: '', discount: '' }])}>+ Add a step</BoardAction>
       <span className="cpn-hint">The biggest step the cart reaches applies.{isQty ? ' Items count only those the coupon works on.' : ''}</span>
       {error && <span className="cpn-err">{error}</span>}
     </fieldset>

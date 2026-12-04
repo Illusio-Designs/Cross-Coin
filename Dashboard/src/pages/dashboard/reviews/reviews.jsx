@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { FilterChips, Modal, Pagination, Skeleton } from '../../../components/ui';
@@ -120,7 +121,7 @@ function Menu({ label, items, className = '' }) {
   const ref = useDismiss(open, close);
   return (
     <div className={`rvw-menu ${className}`} ref={ref}>
-      <button type="button" className="rvw-icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{IC.more}</button>
+      <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="rvw-icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{IC.more}</BoardAction>
       {open && (
         <div className="rvw-menu-list" role="menu">
           {items.filter(Boolean).map((it) => (
@@ -196,8 +197,8 @@ function ReviewCard({ r, checked, busy, onToggle, onAct, onOpenPhoto, onSaveNote
             <textarea id={`rvw-note-${r.id}`} rows={3} value={note} maxLength={2000}
               onChange={(e) => setNote(e.target.value)} placeholder="e.g. Called the customer, sent a replacement." />
             <div className="rvw-row">
-              <button type="button" className="rvw-btn primary" onClick={saveNote} disabled={savingNote}>{savingNote ? 'Saving…' : 'Save note'}</button>
-              <button type="button" className="rvw-btn" onClick={() => setEditing(false)} disabled={savingNote}>Cancel</button>
+              <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-btn primary" onClick={saveNote} disabled={savingNote}>{savingNote ? 'Saving…' : 'Save note'}</BoardAction>
+              <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-btn" onClick={() => setEditing(false)} disabled={savingNote}>Cancel</BoardAction>
             </div>
           </div>
         ) : r.admin_notes ? (
@@ -213,8 +214,8 @@ function ReviewCard({ r, checked, busy, onToggle, onAct, onOpenPhoto, onSaveNote
           <div className="rvw-confirm" role="alertdialog" aria-label="Delete review">
             <span>Delete this review for good? Its photos are deleted too.</span>
             <div className="rvw-row">
-              <button type="button" className="rvw-btn danger" onClick={() => { setConfirmDelete(false); onDelete(r); }}>Delete review</button>
-              <button type="button" className="rvw-btn" onClick={() => setConfirmDelete(false)}>Keep</button>
+              <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-btn danger" onClick={() => { setConfirmDelete(false); onDelete(r); }}>Delete review</BoardAction>
+              <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-btn" onClick={() => setConfirmDelete(false)}>Keep</BoardAction>
             </div>
           </div>
         )}
@@ -223,17 +224,17 @@ function ReviewCard({ r, checked, busy, onToggle, onAct, onOpenPhoto, onSaveNote
       <div className="rvw-actions">
         <span className={`rvw-status st-${r.status}`}>{STATUS_LABEL[r.status] || r.status}</span>
         {r.status !== 'approved' && (
-          <button type="button" className="rvw-btn primary" disabled={busy} onClick={() => onAct([r.id], 'approve')}>{IC.approve} Approve</button>
+          <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-btn primary" disabled={busy} onClick={() => onAct([r.id], 'approve')}>{IC.approve} Approve</BoardAction>
         )}
         {r.status !== 'rejected' && (
-          <button type="button" className="rvw-btn" disabled={busy} onClick={() => onAct([r.id], 'reject')}>Reject</button>
+          <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-btn" disabled={busy} onClick={() => onAct([r.id], 'reject')}>Reject</BoardAction>
         )}
         {r.status !== 'rejected' && (
-          <button type="button" className={`rvw-btn star${r.is_featured ? ' on' : ''}`} disabled={busy} aria-pressed={r.is_featured}
+          <BoardAction variant="secondary" wrapLabel={false} type="button" className={`rvw-btn star${r.is_featured ? ' on' : ''}`} disabled={busy} aria-pressed={r.is_featured}
             title={r.is_featured ? 'Remove from featured' : r.status === 'approved' ? 'Feature this review' : 'Approve and feature this review'}
             onClick={() => onAct([r.id], r.is_featured ? 'unfeature' : 'feature')}>
             {r.is_featured ? '★ Featured' : '☆ Feature'}
-          </button>
+          </BoardAction>
         )}
         <Menu label="More actions for this review" items={[
           { label: r.admin_notes ? 'Edit note' : 'Add note', icon: IC.note, onClick: () => setEditing(true) },
@@ -279,26 +280,26 @@ function PhotoViewer({ review, index, onIndex, onClose, onDeletePhoto }) {
       <div className="rvw-viewer-box">
         <div className="rvw-viewer-head">
           <span>{review.customerName} · {review.productName} · {index + 1} of {imgs.length}</span>
-          <button type="button" ref={closeRef} className="rvw-icon-btn" aria-label="Close" onClick={onClose}>{IC.close}</button>
+          <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" ref={closeRef} className="rvw-icon-btn" aria-label="Close" onClick={onClose}>{IC.close}</BoardAction>
         </div>
         <div className="rvw-viewer-stage">
-          {index > 0 && <button type="button" className="rvw-nav prev" aria-label="Previous" onClick={() => onIndex(index - 1)}>{IC.prev}</button>}
+          {index > 0 && <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-nav prev" aria-label="Previous" onClick={() => onIndex(index - 1)}>{IC.prev}</BoardAction>}
           {img.fileType === 'video'
             ? <video src={mediaUrl(img.full)} controls playsInline />
             : <img src={mediaUrl(img.full)} alt={`Review photo ${index + 1}`} />}
-          {index < imgs.length - 1 && <button type="button" className="rvw-nav next" aria-label="Next" onClick={() => onIndex(index + 1)}>{IC.next}</button>}
+          {index < imgs.length - 1 && <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-nav next" aria-label="Next" onClick={() => onIndex(index + 1)}>{IC.next}</BoardAction>}
         </div>
         <div className="rvw-viewer-foot">
           {confirming ? (
             <>
               <span>Delete this {img.fileType === 'video' ? 'video' : 'photo'}? It is removed from the review and the store.</span>
               <div className="rvw-row">
-                <button type="button" className="rvw-btn danger" onClick={remove} disabled={deleting}>{deleting ? 'Deleting…' : 'Delete'}</button>
-                <button type="button" className="rvw-btn" onClick={() => setConfirming(false)} disabled={deleting}>Keep</button>
+                <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-btn danger" onClick={remove} disabled={deleting}>{deleting ? 'Deleting…' : 'Delete'}</BoardAction>
+                <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-btn" onClick={() => setConfirming(false)} disabled={deleting}>Keep</BoardAction>
               </div>
             </>
           ) : (
-            <button type="button" className="rvw-btn danger-ghost" onClick={() => setConfirming(true)}>{IC.trash} Delete {img.fileType === 'video' ? 'video' : 'photo'}</button>
+            <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-btn danger-ghost" onClick={() => setConfirming(true)}>{IC.trash} Delete {img.fileType === 'video' ? 'video' : 'photo'}</BoardAction>
           )}
         </div>
       </div>
@@ -347,8 +348,8 @@ function ImportModal({ open, onClose, brands, defaultBrand, onImported }) {
               <code>status</code>, <code>date</code>, <code>verified</code>, <code>featured</code>.
             </p>
             <div className="rvw-row">
-              <button type="button" className="rvw-btn" onClick={downloadExcelSample}>{IC.download} Sample (Excel)</button>
-              <button type="button" className="rvw-btn" onClick={downloadCsvSample}>{IC.download} Sample (.csv)</button>
+              <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-btn" onClick={downloadExcelSample}>{IC.download} Sample (Excel)</BoardAction>
+              <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-btn" onClick={downloadCsvSample}>{IC.download} Sample (.csv)</BoardAction>
             </div>
             <div className="rvw-field">
               <span className="rvw-label">Brand</span>
@@ -391,13 +392,13 @@ function ImportModal({ open, onClose, brands, defaultBrand, onImported }) {
       <div className="modal-footer">
         {!result ? (
           <>
-            <button type="button" className="rvw-btn" onClick={onClose} disabled={busy}>Cancel</button>
-            <button type="button" className="rvw-btn primary" onClick={run} disabled={busy || !file || !brand}>{busy ? 'Importing…' : 'Import reviews'}</button>
+            <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-btn" onClick={onClose} disabled={busy}>Cancel</BoardAction>
+            <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-btn primary" onClick={run} disabled={busy || !file || !brand}>{busy ? 'Importing…' : 'Import reviews'}</BoardAction>
           </>
         ) : (
           <>
-            <button type="button" className="rvw-btn" onClick={() => { setResult(null); setFile(null); }}>Import another</button>
-            <button type="button" className="rvw-btn primary" onClick={onClose}>Done</button>
+            <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-btn" onClick={() => { setResult(null); setFile(null); }}>Import another</BoardAction>
+            <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-btn primary" onClick={onClose}>Done</BoardAction>
           </>
         )}
       </div>
@@ -586,7 +587,7 @@ export default function Reviews() {
       {notice && (
         <div className={`rvw-notice ${notice.tone}`} role={notice.tone === 'bad' ? 'alert' : 'status'}>
           <span>{notice.text}</span>
-          <button type="button" className="rvw-icon-btn" aria-label="Dismiss" onClick={() => setNotice(null)}>{IC.close}</button>
+          <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="rvw-icon-btn" aria-label="Dismiss" onClick={() => setNotice(null)}>{IC.close}</BoardAction>
         </div>
       )}
 
@@ -599,11 +600,11 @@ export default function Reviews() {
               <span className="rvw-selcount">{selIds.length} selected</span>
               <div className="rvw-row">
                 {bulkActions.map(([a, label]) => (
-                  <button key={a} type="button" disabled={bulkBusy}
+                  <BoardAction variant="secondary" wrapLabel={false} key={a} type="button" disabled={bulkBusy}
                     className={`rvw-btn${a === 'approve' ? ' go' : a === 'reject' ? ' bad' : ''}`}
-                    onClick={() => act(selIds, a)}>{label}</button>
+                    onClick={() => act(selIds, a)}>{label}</BoardAction>
                 ))}
-                <button type="button" className="rvw-btn ghost" onClick={() => setSelected(new Set())} disabled={bulkBusy}>Clear</button>
+                <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-btn ghost" onClick={() => setSelected(new Set())} disabled={bulkBusy}>Clear</BoardAction>
               </div>
             </>
           ) : (
@@ -631,7 +632,7 @@ export default function Reviews() {
       ) : error && !data ? (
         <div className="rvw-state bad">
           <p>Couldn’t load reviews: {error.message || 'try again'}</p>
-          <button type="button" className="rvw-btn" onClick={() => refetch()}>Try again</button>
+          <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-btn" onClick={() => refetch()}>Try again</BoardAction>
         </div>
       ) : reviews.length === 0 ? (
         <div className="rvw-state">

@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../base/buttons/button';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { RefreshIcon, Cancel01Icon } from '@hugeicons/core-free-icons';
@@ -123,9 +124,9 @@ function State({ kind, title, text, onRetry }) {
       <b>{title}</b>
       {text && <span>{text}</span>}
       {onRetry && (
-        <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={onRetry}>
+        <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={onRetry}>
           <HugeiconsIcon icon={RefreshIcon} size={14} strokeWidth={2} /> Try again
-        </button>
+        </BoardAction>
       )}
     </div>
   );
@@ -320,9 +321,9 @@ export default function SettingsPage({ brandId = '', brands = [], isAdmin = fals
           <h1 className="wpb-title">WhatsApp settings</h1>
           <p className="wpb-sub">Is the number healthy, are messages coming in, and a quick way to test. Admins only.</p>
         </div>
-        <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={loadHealth} disabled={healthLoading}>
+        <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={loadHealth} disabled={healthLoading}>
           <HugeiconsIcon icon={RefreshIcon} size={14} strokeWidth={2} /> {healthLoading ? 'Checking…' : 'Check again'}
-        </button>
+        </BoardAction>
       </header>
 
       {healthErr ? (
@@ -379,9 +380,9 @@ export default function SettingsPage({ brandId = '', brands = [], isAdmin = fals
               </div>
             </div>
             <div className="wpb-actions">
-              <button type="submit" className="wpb-btn wpb-btn--go" disabled={testing || testPhone.length !== 10 || !testTpl}>
+              <BoardAction variant="secondary" wrapLabel={false} type="submit" className="wpb-btn wpb-btn--go" disabled={testing || testPhone.length !== 10 || !testTpl}>
                 {testing ? 'Sending…' : 'Send test'}
-              </button>
+              </BoardAction>
               <span className={`wpb-hint${testResult ? (testResult.ok ? ' t-success' : ' t-danger') : ''}`} role="status">
                 {testResult ? testResult.text : 'Uses a real approved template — the normal WhatsApp fee applies.'}
               </span>
@@ -420,8 +421,8 @@ export default function SettingsPage({ brandId = '', brands = [], isAdmin = fals
                   </label>
                   {awayDirty && (
                     <div className="wpb-actions">
-                      <button type="submit" className="wpb-btn wpb-btn--sm" disabled={savingKey === 'away-text'}>{savingKey === 'away-text' ? 'Saving…' : 'Save away message'}</button>
-                      <button type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => setAwayDraft({ start: saved.away.start, end: saved.away.end, text: saved.away.text })}>Undo</button>
+                      <BoardAction variant="secondary" size="small" wrapLabel={false} type="submit" className="wpb-btn wpb-btn--sm" disabled={savingKey === 'away-text'}>{savingKey === 'away-text' ? 'Saving…' : 'Save away message'}</BoardAction>
+                      <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => setAwayDraft({ start: saved.away.start, end: saved.away.end, text: saved.away.text })}>Undo</BoardAction>
                     </div>
                   )}
                 </form>
@@ -507,7 +508,7 @@ export default function SettingsPage({ brandId = '', brands = [], isAdmin = fals
                 </div>
                 <form className="wpb-form-row wpb-form-row--tight" onSubmit={addWord}>
                   <input className="wpb-input wpb-grow" value={wordInput} onChange={(e) => setWordInput(e.target.value)} placeholder="Add a word, e.g. BAND KARO" aria-label="New opt-out word" maxLength={40} />
-                  <button type="submit" className="wpb-btn wpb-btn--ghost" disabled={!wordInput.trim() || !!savingKey}>{savingKey === 'words' ? 'Saving…' : 'Add'}</button>
+                  <BoardAction variant="secondary" wrapLabel={false} type="submit" className="wpb-btn wpb-btn--ghost" disabled={!wordInput.trim() || !!savingKey}>{savingKey === 'words' ? 'Saving…' : 'Add'}</BoardAction>
                 </form>
               </>
             )}

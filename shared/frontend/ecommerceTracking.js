@@ -1,4 +1,16 @@
 // Shared GA4 item shape across the storefront catalog and cart.
+export function ga4Product(product, price = product.price, quantity = 1, color = product.color) {
+  const id = String(product.productId ?? product.product_id ?? product.id ?? '').trim();
+  const variant = typeof color === 'string' ? color.trim() : '';
+  return {
+    item_id: id,
+    item_name: String(product.name ?? product.title ?? '').trim() || `Product ${id}`,
+    price: Number(price) || 0,
+    quantity: Number(quantity) || 1,
+    ...(variant ? { item_variant: variant } : {}),
+  };
+}
+
 export function catalogItemAttributes(product, price = product?.price) {
   return {
     'data-ga-product': product?.productId ?? product?.id,

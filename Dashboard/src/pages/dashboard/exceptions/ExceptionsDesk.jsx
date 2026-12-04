@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import RefundAmountInput, { formatRefundAmount, validRefundAmount } from '../../../components/orders/RefundAmountInput';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
@@ -65,7 +66,7 @@ function CopyButton({ text, label = 'Copy' }) {
   const copy = async () => {
     try { await navigator.clipboard.writeText(String(text)); setDone(true); setTimeout(() => setDone(false), 1500); } catch { /* select manually */ }
   };
-  return <button type="button" className="exc-mini" onClick={copy}>{ic(Copy01Icon, 13)} {done ? 'Copied' : label}</button>;
+  return <BoardAction variant="secondary" wrapLabel={false} type="button" className="exc-mini" onClick={copy}>{ic(Copy01Icon, 13)} {done ? 'Copied' : label}</BoardAction>;
 }
 
 export default function ExceptionsDesk({ initialType = 'all', initialSearch = '', brandId = '', brandFilter, onOpenOrder }) {
@@ -158,7 +159,7 @@ export default function ExceptionsDesk({ initialType = 'all', initialSearch = ''
           ) : list.error && !list.data ? (
             <div className="exc-state">
               <EmptyState title="Couldn’t load the queue" message={errText(list.error)}
-                action={<button type="button" className="exc-btn" onClick={() => list.refetch()}>Try again</button>} />
+                action={<BoardAction variant="secondary" wrapLabel={false} type="button" className="exc-btn" onClick={() => list.refetch()}>Try again</BoardAction>} />
             </div>
           ) : items.length === 0 ? (
             <div className="exc-state">
@@ -190,9 +191,9 @@ export default function ExceptionsDesk({ initialType = 'all', initialSearch = ''
               </ul>
               {totalPages > 1 && (
                 <div className="exc-pager">
-                  <button type="button" className="exc-mini" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>{ic(ArrowLeft01Icon, 13)} Newer</button>
+                  <BoardAction variant="secondary" wrapLabel={false} type="button" className="exc-mini" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>{ic(ArrowLeft01Icon, 13)} Newer</BoardAction>
                   <span>Page {page} of {totalPages}</span>
-                  <button type="button" className="exc-mini" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Older {ic(ArrowRight01Icon, 13)}</button>
+                  <BoardAction variant="secondary" wrapLabel={false} type="button" className="exc-mini" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Older {ic(ArrowRight01Icon, 13)}</BoardAction>
                 </div>
               )}
             </>
@@ -209,7 +210,7 @@ export default function ExceptionsDesk({ initialType = 'all', initialSearch = ''
           ) : detail.error ? (
             <div className="exc-card exc-state">
               <EmptyState title="Couldn’t open this item" message={errText(detail.error)}
-                action={<button type="button" className="exc-btn" onClick={() => detail.refetch()}>Try again</button>} />
+                action={<BoardAction variant="secondary" wrapLabel={false} type="button" className="exc-btn" onClick={() => detail.refetch()}>Try again</BoardAction>} />
             </div>
           ) : detail.data ? (
             <ItemPanel key={detail.data.id} item={detail.data} onChanged={refresh} onOpenOrder={openOrder} />
@@ -308,16 +309,16 @@ function ItemPanel({ item, onChanged, onOpenOrder }) {
             <p className="exc-now">Now: <b>{item.step}</b> · open since {when(item.openedAt)}</p>
           </div>
           <div className="exc-links">
-            <button type="button" className="exc-btn" onClick={() => onOpenOrder(item.order.orderNumber)}>{ic(Package01Icon)} Open order</button>
-            {item.conversationId ? <button type="button" className="exc-btn exc-btn--wa" onClick={openChat}>{ic(WhatsappIcon)} WhatsApp chat</button> : null}
-            {c.profile ? <button type="button" className="exc-btn" onClick={openCustomer}>{ic(UserIcon)} Customer</button> : null}
+            <BoardAction variant="secondary" wrapLabel={false} type="button" className="exc-btn" onClick={() => onOpenOrder(item.order.orderNumber)}>{ic(Package01Icon)} Open order</BoardAction>
+            {item.conversationId ? <BoardAction variant="secondary" wrapLabel={false} type="button" className="exc-btn exc-btn--wa" onClick={openChat}>{ic(WhatsappIcon)} WhatsApp chat</BoardAction> : null}
+            {c.profile ? <BoardAction variant="secondary" wrapLabel={false} type="button" className="exc-btn" onClick={openCustomer}>{ic(UserIcon)} Customer</BoardAction> : null}
           </div>
         </div>
 
         {item.timeline.length > 0 && (
           <ol className="exc-tl">
             {timeline.length < item.timeline.length && (
-              <li className="exc-tl-more"><button type="button" className="exc-mini" onClick={() => setShowAll(true)}>Show all {item.timeline.length} steps</button></li>
+              <li className="exc-tl-more"><BoardAction variant="secondary" wrapLabel={false} type="button" className="exc-mini" onClick={() => setShowAll(true)}>Show all {item.timeline.length} steps</BoardAction></li>
             )}
             {timeline.map((t, i) => (
               <li key={i}>
@@ -424,9 +425,9 @@ function ItemPanel({ item, onChanged, onOpenOrder }) {
         {buttons.length > 0 && (
           <div className="exc-btns">
             {buttons.map((a, i) => (
-              <button key={a} type="button" disabled={busy}
+              <BoardAction variant="secondary" wrapLabel={false} key={a} type="button" disabled={busy}
                 className={`exc-btn${i === 0 && !item.actions.includes('refund') ? ' exc-btn--pri' : ''}${open === a ? ' is-open' : ''}${a === 'rto' || a === 'reject' ? ' exc-btn--warn' : ''}`}
-                aria-expanded={open === a} onClick={() => choose(a)}>{label(a)}</button>
+                aria-expanded={open === a} onClick={() => choose(a)}>{label(a)}</BoardAction>
             ))}
           </div>
         )}
@@ -454,15 +455,15 @@ function ItemPanel({ item, onChanged, onOpenOrder }) {
                   const payload = (reattempt) => ({ address: addr, useSaved, reattempt, date });
                   return (
                     <div className="exc-btns">
-                      <button type="button" className="exc-btn exc-btn--pri" disabled={busy || !ok}
+                      <BoardAction variant="secondary" wrapLabel={false} type="button" className="exc-btn exc-btn--pri" disabled={busy || !ok}
                         onClick={() => run(() => ndrService.saveAddress(item.refId, payload(true)), 'Sent to the courier.')}>
                         {busy ? 'Working…' : 'Send new address & reattempt'}
-                      </button>
+                      </BoardAction>
                       {!useSaved && (
-                        <button type="button" className="exc-btn" disabled={busy || !ok}
-                          onClick={() => run(() => ndrService.saveAddress(item.refId, payload(false)), 'Address saved.')}>Save address only</button>
+                        <BoardAction variant="secondary" wrapLabel={false} type="button" className="exc-btn" disabled={busy || !ok}
+                          onClick={() => run(() => ndrService.saveAddress(item.refId, payload(false)), 'Address saved.')}>Save address only</BoardAction>
                       )}
-                      <button type="button" className="exc-btn exc-btn--ghost" disabled={busy} onClick={() => setOpen(null)}>Cancel</button>
+                      <BoardAction variant="secondary" wrapLabel={false} type="button" className="exc-btn exc-btn--ghost" disabled={busy} onClick={() => setOpen(null)}>Cancel</BoardAction>
                     </div>
                   );
                 })()}
@@ -557,10 +558,10 @@ function ItemPanel({ item, onChanged, onOpenOrder }) {
 function ConfirmRow({ busy, label, onConfirm, onCancel, danger = false, disabled = false }) {
   return (
     <div className="exc-btns">
-      <button type="button" className={`exc-btn ${danger ? 'exc-btn--danger' : 'exc-btn--pri'}`} disabled={busy || disabled} onClick={onConfirm}>
+      <BoardAction variant="secondary" wrapLabel={false} type="button" className={`exc-btn ${danger ? 'exc-btn--danger' : 'exc-btn--pri'}`} disabled={busy || disabled} onClick={onConfirm}>
         {busy ? 'Working…' : label}
-      </button>
-      <button type="button" className="exc-btn exc-btn--ghost" disabled={busy} onClick={onCancel}>Cancel</button>
+      </BoardAction>
+      <BoardAction variant="secondary" wrapLabel={false} type="button" className="exc-btn exc-btn--ghost" disabled={busy} onClick={onCancel}>Cancel</BoardAction>
     </div>
   );
 }
@@ -613,7 +614,7 @@ function RefundBox({ item, amount, setAmount, amountOk, busy, setBusy, setMsg, o
           <button key={l} type="button" className={`exc-chip${Number(v.toFixed(2)) === amt ? ' on' : ''}`}
             onClick={() => setAmount(Math.max(0, v).toFixed(2))}>{l}</button>
         ))}
-        <button type="button" className="exc-mini" onClick={() => setChargesOpen(!chargesOpen)}>{chargesOpen ? 'Close charges' : 'Edit charges'}</button>
+        <BoardAction variant="secondary" wrapLabel={false} type="button" className="exc-mini" onClick={() => setChargesOpen(!chargesOpen)}>{chargesOpen ? 'Close charges' : 'Edit charges'}</BoardAction>
       </div>
       <p className="exc-hint">
         {!amountOk ? `Enter an amount from ₹0.01 to ${formatRefundAmount(eligible)}.`
@@ -635,11 +636,11 @@ function RefundBox({ item, amount, setAmount, amountOk, busy, setBusy, setMsg, o
       )}
 
       <div className="exc-btns">
-        <button type="button" className={`exc-btn exc-btn--pri${open === 'refund' ? ' is-open' : ''}`}
+        <BoardAction variant="secondary" wrapLabel={false} type="button" className={`exc-btn exc-btn--pri${open === 'refund' ? ' is-open' : ''}`}
           disabled={busy || !amountOk || needsProof} title={needsProof ? 'Upload the UPI payment screenshot first' : undefined}
           onClick={() => setOpen(open === 'refund' ? null : 'refund')}>
           {gateway ? `Refund ${formatRefundAmount(amt)} to original payment` : `Confirm UPI refund of ${formatRefundAmount(amt)}`}
-        </button>
+        </BoardAction>
       </div>
       {open === 'refund' && (
         <div className="exc-confirm">
@@ -678,7 +679,7 @@ function ChargesEditor({ brandId, charges, onSaved }) {
       </div>
       {err && <div className="exc-msg err">{err}</div>}
       <div className="exc-btns">
-        <button type="button" className="exc-btn exc-btn--pri" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save charges'}</button>
+        <BoardAction variant="secondary" wrapLabel={false} type="button" className="exc-btn exc-btn--pri" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save charges'}</BoardAction>
       </div>
     </div>
   );

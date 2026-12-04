@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
@@ -245,7 +246,7 @@ function GiveTake({ brandId, formRef, onDone }) {
                 )}
               </span>
             </span>
-            <button type="button" className="pl-link" onClick={reset}>Change</button>
+            <BoardAction variant="ghost" wrapLabel={false} type="button" className="pl-link" onClick={reset}>Change</BoardAction>
           </div>
         )}
         <div className="pl-row2">
@@ -378,7 +379,7 @@ export default function Loyalty() {
                         <td className="pl-why">{r.what}{r.reason ? <> — “{r.reason}”</> : null}</td>
                         <td>
                           {r.orderNumber
-                            ? <button type="button" className="pl-link pl-mono" onClick={() => openOrder(r.orderNumber)} title="Open this order">{r.orderNumber}</button>
+                            ? <BoardAction variant="ghost" wrapLabel={false} type="button" className="pl-link pl-mono" onClick={() => openOrder(r.orderNumber)} title="Open this order">{r.orderNumber}</BoardAction>
                             : <span className="pl-faint">—</span>}
                         </td>
                         <td className={`r pl-pts-cell ${r.points >= 0 ? 'is-in' : 'is-out'}`}><b>{r.points >= 0 ? `+${num(r.points)}` : `−${num(-r.points)}`}</b></td>

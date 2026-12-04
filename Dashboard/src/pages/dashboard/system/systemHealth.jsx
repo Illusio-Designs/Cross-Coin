@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -189,14 +190,14 @@ function JobRow({ job, open, onToggle, onRan }) {
                 {job.messages_customers ? 'This sends WhatsApp messages to customers, like a normal run. Run now?' : 'Run it now?'}
               </span>
               <span className="sh-confirm-btns">
-                <button type="button" className="sh-btn sh-btn--primary" onClick={run}>Yes, run</button>
-                <button type="button" className="sh-btn" onClick={() => setPhase('idle')}>Cancel</button>
+                <BoardAction variant="primary" wrapLabel={false} type="button" className="sh-btn sh-btn--primary" onClick={run}>Yes, run</BoardAction>
+                <BoardAction variant="secondary" wrapLabel={false} type="button" className="sh-btn" onClick={() => setPhase('idle')}>Cancel</BoardAction>
               </span>
             </div>
           ) : (
-            <button type="button" className="sh-btn" disabled={busy} onClick={() => { setMsg(null); setPhase('confirm'); }}>
+            <BoardAction variant="secondary" wrapLabel={false} type="button" className="sh-btn" disabled={busy} onClick={() => { setMsg(null); setPhase('confirm'); }}>
               {busy ? <><span className="sh-spin" aria-hidden="true" />Running…</> : <><HugeiconsIcon icon={PlayIcon} size={13} strokeWidth={2} aria-hidden="true" />Run now</>}
-            </button>
+            </BoardAction>
           )}
           {msg && <div className={`sh-msg sh-msg--${msg.tone}`} role="status">{msg.text}</div>}
         </td>
@@ -289,7 +290,7 @@ export default function SystemHealth() {
       ) : error && !data ? (
         <div className="rep-panel rep-state sh-error">
           Couldn't load system health: {error.response?.data?.message || error.message || 'try again'}
-          <div><button type="button" className="sh-btn" onClick={() => refetch()}>Try again</button></div>
+          <div><BoardAction variant="secondary" wrapLabel={false} type="button" className="sh-btn" onClick={() => refetch()}>Try again</BoardAction></div>
         </div>
       ) : (
         <>

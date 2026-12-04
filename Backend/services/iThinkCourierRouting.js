@@ -1,5 +1,6 @@
 const { extractIThinkCouriers } = require('../utils/serviceability.js');
 const settings = require('./settingsHelper.js');
+const { getCourierPriority } = require('./iThinkPincodePriority.js');
 
 const tokens = (raw) => String(raw || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
 const yes = (value) => ['yes', 'y', '1', 'true'].includes(String(value).trim().toLowerCase());
@@ -36,15 +37,18 @@ function calculateIThinkShipmentDimensions(items) {
 
 async function getIThinkRoute(order) {
   const brand = order.brand_id || 1;
-  const [from, preferred, excluded] = await Promise.all([
+  const to = String(order.ShippingAddress?.pincode || '').trim();
+  const [from, preferred, excluded, pincodeCourier] = await Promise.all([
     settings.getSetting(brand, 'ITHINK_WAREHOUSE_PINCODE', '363641'),
     settings.getSetting(brand, 'COURIER_PRIORITY', 'delhivery, amazon, xpressbees'),
     settings.getSetting(brand, 'COURIER_EXCLUDE', ''),
+    getCourierPriority(to),
   ]);
   const dims = calculateIThinkShipmentDimensions(order.OrderItems);
   return {
     from: String(from || '').trim(),
-    to: String(order.ShippingAddress?.pincode || '').trim(),
+    to,
+    pincodeCourier,
     paymentMode: isIThinkCod(order) ? 'COD' : 'Prepaid',
     weight: dims.shipment_Weight,
     length: dims.shipment_Length,
@@ -58,6 +62,7 @@ async function getIThinkRoute(order) {
 
 const describeIThinkRoute = (route) => `pickup ${route.from} → delivery ${route.to} (${route.paymentMode})`;
 const isCourierExcluded = (route, courier) => route.excluded.some((name) => String(courier).toLowerCase().includes(name));
+const isPincodeCourier = (route, courier) => !!route.pincodeCourier && courier.logistics.toLowerCase() === route.pincodeCourier;
 const courierKey = (courier) => `${courier.logistics}/${courier.s_type}`;
 
 function eligibleCouriers(rows, route, useMatrix) {
@@ -131,6 +136,8 @@ function orderIThinkOptions(options, route) {
   // quoted charge wins; the admin's order breaks ties or missing-rate cases.
   // Other couriers are safety fallbacks when all three cannot take the route.
   return [...options].sort((a, b) => {
+    const pincodeRank = Number(isPincodeCourier(route, b)) - Number(isPincodeCourier(route, a));
+    if (pincodeRank) return pincodeRank;
     const ai = preferredIndex(a); const bi = preferredIndex(b);
     if ((ai >= 0) !== (bi >= 0)) return ai >= 0 ? -1 : 1;
     return quote(a) - quote(b) || (ai < 0 ? Infinity : ai) - (bi < 0 ? Infinity : bi)
@@ -140,4 +147,4 @@ function orderIThinkOptions(options, route) {
   });
 }
 
-module.exports = { getIThinkRoute, describeIThinkRoute, isCourierExcluded, courierKey, discoverIThinkCouriers, orderIThinkOptions, isQuotedIThinkService, isCourierRouteRejection, isUnconfirmedIThinkBooking, ITHINK_RECOVERY_ORDER_STATES, canRecoverIThinkBooking, isActiveIThinkRecovery, reviewedCourierKey, makeRecoveryStatus, isIThinkCod, calculateIThinkShipmentDimensions };
+module.exports = { isPincodeCourier, getIThinkRoute, describeIThinkRoute, isCourierExcluded, courierKey, discoverIThinkCouriers, orderIThinkOptions, isQuotedIThinkService, isCourierRouteRejection, isUnconfirmedIThinkBooking, ITHINK_RECOVERY_ORDER_STATES, canRecoverIThinkBooking, isActiveIThinkRecovery, reviewedCourierKey, makeRecoveryStatus, isIThinkCod, calculateIThinkShipmentDimensions };

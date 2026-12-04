@@ -538,8 +538,8 @@
 .wib-quote span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Media inside bubbles */
-.wib-cod { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
-.wib-cod-order { font-weight: 500; opacity: .7; }
+.wib-cod { display: grid; gap: 3px; font-weight: 600; overflow-wrap: anywhere; }
+.wib-cod-order { font-size: .75rem; font-weight: 500; color: var(--ds-color-text-muted); }
 .wib-reaction { font-size: 30px; line-height: 1.2; }
 .wib-media-note { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-style: italic; color: var(--ds-color-text-muted); }
 .wib-media-ph {

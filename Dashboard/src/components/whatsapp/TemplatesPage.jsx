@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../base/buttons/button';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { RefreshIcon, Add01Icon, Search01Icon, Alert02Icon, Delete02Icon, Copy01Icon } from '@hugeicons/core-free-icons';
@@ -246,7 +247,7 @@ function NewTemplateForm({ initial, brandId, onCancel, onCreated }) {
         <div className="wpa-field">
           <div className="wpa-toolbar">
             <label htmlFor="wpa-nt-body">Message</label>
-            <button type="button" className="wpa-btn wpa-btn--sm" onClick={addBlank}>+ Add a blank</button>
+            <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm" onClick={addBlank}>+ Add a blank</BoardAction>
           </div>
           <textarea id="wpa-nt-body" ref={bodyRef} className="wpa-textarea" rows={6} value={f.body} maxLength={1100}
             placeholder={'Hi {{1}}, our sale is live — up to 30% off till Sunday.'}
@@ -301,17 +302,17 @@ function NewTemplateForm({ initial, brandId, onCancel, onCreated }) {
                     inputMode={b.type === 'URL' ? 'url' : 'tel'}
                     value={b.value} onChange={(e) => setBtn(i, 'value', e.target.value)} />
                 )}
-                <button type="button" className="wpa-btn wpa-btn--sm wpa-btn--ghost" aria-label={`Remove button ${i + 1}`}
-                  onClick={() => setF((p) => ({ ...p, buttons: p.buttons.filter((_, j) => j !== i) }))}>Remove</button>
+                <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm wpa-btn--ghost" aria-label={`Remove button ${i + 1}`}
+                  onClick={() => setF((p) => ({ ...p, buttons: p.buttons.filter((_, j) => j !== i) }))}>Remove</BoardAction>
               </div>
               {show(`btn${i}`) && <span className="wpa-error-text">{errs[`btn${i}`]}</span>}
             </div>
           ))}
           {f.buttons.length < 3 && (
             <div>
-              <button type="button" className="wpa-btn wpa-btn--sm" onClick={() => setF((p) => ({ ...p, buttons: [...p.buttons, { ...EMPTY_BUTTON }] }))}>
+              <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm" onClick={() => setF((p) => ({ ...p, buttons: [...p.buttons, { ...EMPTY_BUTTON }] }))}>
                 + Add a button
-              </button>
+              </BoardAction>
             </div>
           )}
         </fieldset>
@@ -319,8 +320,8 @@ function NewTemplateForm({ initial, brandId, onCancel, onCreated }) {
         {serverError && <div className="wpa-banner wpa-banner--danger" role="alert"><span className="wpa-banner-text">WhatsApp said: {serverError}</span></div>}
 
         <div className="wpa-btn-row">
-          <button type="submit" className="wpa-btn wpa-btn--primary" disabled={saving}>{saving ? 'Sending…' : 'Send to WhatsApp for approval'}</button>
-          <button type="button" className="wpa-btn" onClick={onCancel} disabled={saving}>Cancel</button>
+          <BoardAction variant="primary" wrapLabel={false} type="submit" className="wpa-btn wpa-btn--primary" disabled={saving}>{saving ? 'Sending…' : 'Send to WhatsApp for approval'}</BoardAction>
+          <BoardAction variant="secondary" wrapLabel={false} type="button" className="wpa-btn" onClick={onCancel} disabled={saving}>Cancel</BoardAction>
         </div>
       </form>
 
@@ -497,7 +498,7 @@ export default function TemplatesPage({ brandId = '', brands = [], isAdmin = fal
             <h1 className="wpa-title">Templates</h1>
             <p className="wpa-sub">Write the message, then send it to WhatsApp for approval.</p>
           </div>
-          <button type="button" className="wpa-back" onClick={() => { setMode('view'); setDraft(null); }}>← All templates</button>
+          <BoardAction variant="secondary" wrapLabel={false} type="button" className="wpa-back" onClick={() => { setMode('view'); setDraft(null); }}>← All templates</BoardAction>
         </header>
         <NewTemplateForm
           initial={draft}
@@ -531,14 +532,14 @@ export default function TemplatesPage({ brandId = '', brands = [], isAdmin = fal
           <p className="wpa-sub">Pre-approved messages. WhatsApp only lets you start a chat, or write after 24 hours of silence, with one of these.</p>
         </div>
         <div className="wpa-head-actions">
-          <button type="button" className="wpa-btn" onClick={checkStatus} disabled={checking || loading}>
+          <BoardAction variant="secondary" wrapLabel={false} type="button" className="wpa-btn" onClick={checkStatus} disabled={checking || loading}>
             <HugeiconsIcon icon={RefreshIcon} size={15} strokeWidth={2} />
             {checking ? 'Checking…' : 'Check status with WhatsApp'}
-          </button>
-          <button type="button" className="wpa-btn wpa-btn--primary" onClick={() => { setDraft(null); setMode('new'); }}>
+          </BoardAction>
+          <BoardAction variant="primary" wrapLabel={false} type="button" className="wpa-btn wpa-btn--primary" onClick={() => { setDraft(null); setMode('new'); }}>
             <HugeiconsIcon icon={Add01Icon} size={15} strokeWidth={2} />
             New template
-          </button>
+          </BoardAction>
         </div>
       </header>
 
@@ -553,15 +554,15 @@ export default function TemplatesPage({ brandId = '', brands = [], isAdmin = fal
           </span>
           {isAdmin && (confirmMissing ? (
             <span className="wpa-confirm-actions">
-              <button type="button" className="wpa-btn wpa-btn--sm" onClick={() => setConfirmMissing(false)} disabled={submittingMissing}>Not now</button>
-              <button type="button" className="wpa-btn wpa-btn--sm wpa-btn--primary" onClick={submitMissing} disabled={submittingMissing}>
+              <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm" onClick={() => setConfirmMissing(false)} disabled={submittingMissing}>Not now</BoardAction>
+              <BoardAction variant="primary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm wpa-btn--primary" onClick={submitMissing} disabled={submittingMissing}>
                 {submittingMissing ? 'Submitting…' : `Yes, submit ${missing.length}`}
-              </button>
+              </BoardAction>
             </span>
           ) : (
-            <button type="button" className="wpa-btn wpa-btn--primary" onClick={() => setConfirmMissing(true)}>
+            <BoardAction variant="primary" wrapLabel={false} type="button" className="wpa-btn wpa-btn--primary" onClick={() => setConfirmMissing(true)}>
               Submit the {missing.length} missing
-            </button>
+            </BoardAction>
           ))}
         </section>
       )}
@@ -582,7 +583,7 @@ export default function TemplatesPage({ brandId = '', brands = [], isAdmin = fal
             {error ? (
               <div className="wpa-state wpa-state--error" role="alert">
                 <span>Couldn't load templates. {error}</span>
-                <button type="button" className="wpa-btn wpa-btn--sm" onClick={() => load()}>Try again</button>
+                <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm" onClick={() => load()}>Try again</BoardAction>
               </div>
             ) : first ? (
               <SkeletonList rows={7} label="Loading templates…" />
@@ -639,28 +640,28 @@ export default function TemplatesPage({ brandId = '', brands = [], isAdmin = fal
                 <div className="wpa-confirm" role="alertdialog" aria-label="Confirm delete">
                   <span>Delete <b>{sel.title}</b> from WhatsApp? WhatsApp blocks this exact name for about 4 weeks afterwards.</span>
                   <div className="wpa-confirm-actions">
-                    <button type="button" className="wpa-btn wpa-btn--sm" onClick={() => setConfirmDelete(false)} disabled={busy}>Keep it</button>
-                    <button type="button" className="wpa-btn wpa-btn--sm wpa-btn--danger-solid" onClick={() => deleteOne(sel)} disabled={busy}>
+                    <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm" onClick={() => setConfirmDelete(false)} disabled={busy}>Keep it</BoardAction>
+                    <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm wpa-btn--danger-solid" onClick={() => deleteOne(sel)} disabled={busy}>
                       {busy ? 'Deleting…' : 'Yes, delete'}
-                    </button>
+                    </BoardAction>
                   </div>
                 </div>
               ) : (
                 <div className="wpa-btn-row">
                   {sel.status === 'missing' && (isAdmin ? (
-                    <button type="button" className="wpa-btn wpa-btn--sm wpa-btn--primary" onClick={() => submitOne(sel)} disabled={busy}>
+                    <BoardAction variant="primary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm wpa-btn--primary" onClick={() => submitOne(sel)} disabled={busy}>
                       {busy ? 'Submitting…' : 'Submit for approval'}
-                    </button>
+                    </BoardAction>
                   ) : <span className="wpa-hint">An admin can submit this for approval.</span>)}
                   {(sel.status === 'approved' || sel.status === 'rejected') && (
-                    <button type="button" className="wpa-btn wpa-btn--sm" onClick={() => makeCopy(sel)}>
+                    <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm" onClick={() => makeCopy(sel)}>
                       <HugeiconsIcon icon={Copy01Icon} size={14} strokeWidth={2} /> Make a copy
-                    </button>
+                    </BoardAction>
                   )}
                   {sel.status === 'rejected' && (
-                    <button type="button" className="wpa-btn wpa-btn--sm wpa-btn--danger" onClick={() => setConfirmDelete(true)}>
+                    <BoardAction variant="danger" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm wpa-btn--danger" onClick={() => setConfirmDelete(true)}>
                       <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={2} /> Delete
-                    </button>
+                    </BoardAction>
                   )}
                 </div>
               )}

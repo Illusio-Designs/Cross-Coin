@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import { browserCostRates } from "../../../lib/reportCostRates";
 import { useEffect, useRef, useState } from "react";
@@ -442,7 +443,7 @@ function Mismatches({ isAdmin }) {
   const foot = (
     <span className="pl-faint pl-small">
       {d.couldNotCheck ? <>Couldn’t check {plural(d.couldNotCheck, "payment")} with Razorpay{d.errorHint ? ` (${d.errorHint})` : ""}. </> : null}
-      Checked {checked} · <button type="button" className="pl-link" onClick={recheck}>Check again</button>
+      Checked {checked} · <BoardAction variant="ghost" wrapLabel={false} type="button" className="pl-link" onClick={recheck}>Check again</BoardAction>
     </span>
   );
   if (!items.length) {

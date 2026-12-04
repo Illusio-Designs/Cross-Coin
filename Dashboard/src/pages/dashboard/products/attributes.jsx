@@ -11,6 +11,7 @@
  * Backend: /api/admin/attributes (services/attributeAdminService.js).
  * Styles: styles/dashboard/attributes.css (.attr-*) on top of website.css (.web-*).
  */
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Search01Icon, Cancel01Icon, DragDropVerticalIcon, ArrowUp01Icon, ArrowDown01Icon } from '@hugeicons/core-free-icons';
@@ -88,7 +89,7 @@ export default function Attributes() {
         </div>
         <div className="attr-head-actions">
           {brands.length > 0 && <div className="web-dd" aria-label="Store"><Dropdown value={brandId} onChange={pickBrand} options={brands.map((b) => ({ value: String(b.id), label: brandLabel(b) }))} /></div>}
-          <button type="button" className="web-btn web-btn--primary" onClick={() => setSelId('new')}>+ New attribute</button>
+          <BoardAction variant="primary" wrapLabel={false} type="button" className="web-btn web-btn--primary" onClick={() => setSelId('new')}>+ New attribute</BoardAction>
         </div>
       </header>
 
@@ -149,8 +150,8 @@ export default function Attributes() {
                           <span className="attr-row-count"><b>{n(a.products)}</b><span>products</span></span>
                           {canDrag && (
                             <span className="attr-move">
-                              <button type="button" className="web-icon-btn" aria-label={`Move ${a.name} up`} disabled={i === 0} onClick={() => reorderAttrs(i, i - 1)}><HugeiconsIcon icon={ArrowUp01Icon} size={14} strokeWidth={2} /></button>
-                              <button type="button" className="web-icon-btn" aria-label={`Move ${a.name} down`} disabled={i === attrs.length - 1} onClick={() => reorderAttrs(i, i + 1)}><HugeiconsIcon icon={ArrowDown01Icon} size={14} strokeWidth={2} /></button>
+                              <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-icon-btn" aria-label={`Move ${a.name} up`} disabled={i === 0} onClick={() => reorderAttrs(i, i - 1)}><HugeiconsIcon icon={ArrowUp01Icon} size={14} strokeWidth={2} /></BoardAction>
+                              <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-icon-btn" aria-label={`Move ${a.name} down`} disabled={i === attrs.length - 1} onClick={() => reorderAttrs(i, i + 1)}><HugeiconsIcon icon={ArrowDown01Icon} size={14} strokeWidth={2} /></BoardAction>
                             </span>
                           )}
                         </li>
@@ -281,10 +282,10 @@ function Editor({ attr, isNew, storeName, onClose, onSaved, onDeleted, setAttr }
         />
       ) : (
         <>
-          <button type="button" className="web-btn web-btn--primary" onClick={save} disabled={busy || !dirty}>{busy ? 'Saving…' : isNew ? 'Add attribute' : dirty ? 'Save' : 'Saved'}</button>
+          <BoardAction variant="primary" wrapLabel={false} type="button" className="web-btn web-btn--primary" onClick={save} disabled={busy || !dirty}>{busy ? 'Saving…' : isNew ? 'Add attribute' : dirty ? 'Save' : 'Saved'}</BoardAction>
           {!isNew && attr && (attr.products
-            ? <button type="button" className="web-btn" disabled title="Change those products first">Can’t delete while products use it</button>
-            : <button type="button" className="web-btn web-btn--danger" onClick={() => setConfirm({ kind: 'attr' })} disabled={busy}>Delete</button>)}
+            ? <BoardAction variant="secondary" wrapLabel={false} type="button" className="web-btn" disabled title="Change those products first">Can’t delete while products use it</BoardAction>
+            : <BoardAction variant="danger" wrapLabel={false} type="button" className="web-btn web-btn--danger" onClick={() => setConfirm({ kind: 'attr' })} disabled={busy}>Delete</BoardAction>)}
         </>
       ))}
     >
@@ -336,14 +337,14 @@ function Editor({ attr, isNew, storeName, onClose, onSaved, onDeleted, setAttr }
                           )}
                           <span className="attr-vused">{v.products ? plural(v.products, 'product') : 'not used'}</span>
                           {v.hidden
-                            ? <button type="button" className="web-btn web-btn--sm" onClick={() => setHidden(v, false)} disabled={busy}>Show</button>
+                            ? <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-btn web-btn--sm" onClick={() => setHidden(v, false)} disabled={busy}>Show</BoardAction>
                             : v.products
-                              ? <button type="button" className="web-btn web-btn--sm" onClick={() => setHidden(v, true)} disabled={busy}>Hide</button>
-                              : <button type="button" className="web-btn web-btn--sm web-btn--danger" onClick={() => setConfirm({ kind: 'value', v })} disabled={busy}>Delete</button>}
+                              ? <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-btn web-btn--sm" onClick={() => setHidden(v, true)} disabled={busy}>Hide</BoardAction>
+                              : <BoardAction variant="danger" size="small" wrapLabel={false} type="button" className="web-btn web-btn--sm web-btn--danger" onClick={() => setConfirm({ kind: 'value', v })} disabled={busy}>Delete</BoardAction>}
                           {values.length > 1 && (
                             <span className="attr-move">
-                              <button type="button" className="web-icon-btn" aria-label={`Move ${v.value} up`} disabled={i === 0} onClick={() => reorderValues(i, i - 1)}><HugeiconsIcon icon={ArrowUp01Icon} size={14} strokeWidth={2} /></button>
-                              <button type="button" className="web-icon-btn" aria-label={`Move ${v.value} down`} disabled={i === values.length - 1} onClick={() => reorderValues(i, i + 1)}><HugeiconsIcon icon={ArrowDown01Icon} size={14} strokeWidth={2} /></button>
+                              <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-icon-btn" aria-label={`Move ${v.value} up`} disabled={i === 0} onClick={() => reorderValues(i, i - 1)}><HugeiconsIcon icon={ArrowUp01Icon} size={14} strokeWidth={2} /></BoardAction>
+                              <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-icon-btn" aria-label={`Move ${v.value} down`} disabled={i === values.length - 1} onClick={() => reorderValues(i, i + 1)}><HugeiconsIcon icon={ArrowDown01Icon} size={14} strokeWidth={2} /></BoardAction>
                             </span>
                           )}
                         </li>
@@ -359,7 +360,7 @@ function Editor({ attr, isNew, storeName, onClose, onSaved, onDeleted, setAttr }
                   aria-label="Add choices"
                   onKeyDown={(e) => { if (e.key === 'Enter' && !isNew) { e.preventDefault(); addChoices(); } }}
                 />
-                {!isNew && <button type="button" className="web-btn" onClick={addChoices} disabled={busy || !newValues.trim()}>Add</button>}
+                {!isNew && <BoardAction variant="secondary" wrapLabel={false} type="button" className="web-btn" onClick={addChoices} disabled={busy || !newValues.trim()}>Add</BoardAction>}
               </div>
               {values.some((v) => v.products && !v.hidden) && (
                 <p className="attr-note">A choice that’s on products can be hidden, not deleted, until those products use another one. Hidden choices stay on existing products but can’t be picked for new ones.</p>

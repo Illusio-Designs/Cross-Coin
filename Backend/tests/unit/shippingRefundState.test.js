@@ -324,3 +324,13 @@ test('scheduled tracking waits for iThink before acquiring a database transactio
   expect(sequelize.transaction).toHaveBeenCalledTimes(1);
   expect(transaction.commit).toHaveBeenCalledTimes(1);
 });
+
+test('iThink tracking only accepts the requested AWB, regardless of its response shape', () => {
+  const { findTrackingEntry } = require('../../utils/iThinkTracking.js');
+  const entry = { awb_number: '0012345', current_status: 'Delivered' };
+  expect(findTrackingEntry({ 12345: entry }, '0012345')).toBe(entry);
+  expect(findTrackingEntry([entry], '12345')).toBe(entry);
+  expect(findTrackingEntry(entry, '12345')).toBe(entry);
+  expect(findTrackingEntry({ 67890: entry }, '67890')).toBeNull();
+  expect(findTrackingEntry([{ current_status: 'Delivered' }], '12345')).toBeNull();
+});

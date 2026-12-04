@@ -8,7 +8,7 @@ import {
   removeFromCart as apiRemoveFromCart,
   clearCart as apiClearCart,
 } from '@/lib/api/cart';
-import { trackCartRemoval } from '@/utils/ecommerceTracking';
+import { ga4Product, trackCartRemoval } from '@/utils/ecommerceTracking';
 import { fbTrack, googleEvent } from '@/utils/pixel';
 
 const CartContext = createContext(null);
@@ -207,7 +207,7 @@ export function CartProvider({ children }) {
       value: unitPrice * qty,
       currency: 'INR',
       contents: [{ id: String(product.id), quantity: qty }],
-    });
+    }, { gaItems: [ga4Product(product, unitPrice, qty)] });
 
     // 1) Optimistic local insert — the item shows in the drawer INSTANTLY.
     const key = `${product.id}-${variationId ?? size}`;

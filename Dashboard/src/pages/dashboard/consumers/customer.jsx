@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
@@ -133,7 +134,7 @@ export default function CustomerProfile() {
   };
 
   const back = (
-    <button type="button" className="cp-back" onClick={() => goToView('consumers')}>{IC.back}<span>Consumers</span></button>
+    <BoardAction variant="secondary" wrapLabel={false} type="button" className="cp-back" onClick={() => goToView('consumers')}>{IC.back}<span>Consumers</span></BoardAction>
   );
 
   let body;
@@ -145,7 +146,7 @@ export default function CustomerProfile() {
         <span className="cp-empty-ic">{IC.users}</span>
         <h3>Pick a customer from Consumers or search</h3>
         <p className="mut">Open any customer from the Consumers list, an order, or the search bar to see their orders, returns, chats and addresses here.</p>
-        <button type="button" className="cp-btn cp-btn--primary" onClick={() => goToView('consumers')}>Go to Consumers</button>
+        <BoardAction variant="primary" wrapLabel={false} type="button" className="cp-btn cp-btn--primary" onClick={() => goToView('consumers')}>Go to Consumers</BoardAction>
       </div>
     );
   } else if (isLoading) {
@@ -155,7 +156,7 @@ export default function CustomerProfile() {
       <div className="rep-panel cp-empty">
         <h3>Couldn't load this customer</h3>
         <p className="mut">{error?.message || data?.message || 'Something went wrong.'}</p>
-        <button type="button" className="cp-btn" onClick={() => refetch()}>Try again</button>
+        <BoardAction variant="secondary" wrapLabel={false} type="button" className="cp-btn" onClick={() => refetch()}>Try again</BoardAction>
       </div>
     );
   } else {
@@ -210,7 +211,7 @@ function Profile({ data, tab, setTab, openOrder, openChat, refreshing }) {
             <a className="cp-btn cp-btn--primary" href={`tel:+91${p10}`}>{IC.call}<span>Call</span></a>
           )}
           {chat?.conversationId && (
-            <button type="button" className="cp-btn" onClick={() => openChat(chat.conversationId)}>{IC.wa}<span>Open WhatsApp chat</span></button>
+            <BoardAction variant="secondary" wrapLabel={false} type="button" className="cp-btn" onClick={() => openChat(chat.conversationId)}>{IC.wa}<span>Open WhatsApp chat</span></BoardAction>
           )}
         </div>
       </div>
@@ -441,7 +442,7 @@ function ChatTab({ chat, openChat }) {
     <div className="cp-chat">
       <div className="cp-chat-top">
         <span className="mut">Last {chat.messages.length} message{chat.messages.length === 1 ? '' : 's'}{chat.unread ? ` · ${chat.unread} unread` : ''}</span>
-        <button type="button" className="cp-btn" onClick={() => openChat(chat.conversationId)}>{IC.wa}<span>Open full chat</span></button>
+        <BoardAction variant="secondary" wrapLabel={false} type="button" className="cp-btn" onClick={() => openChat(chat.conversationId)}>{IC.wa}<span>Open full chat</span></BoardAction>
       </div>
       {chat.messages.length === 0 ? <p className="mut cp-small">No messages yet.</p> : (
         <div className="cp-msgs">

@@ -1,4 +1,6 @@
+import Switch from '../ui/Switch';
 // Building blocks shared by the Website tabs (see WebsiteShell.jsx).
+import { Button as BoardAction } from '../base/buttons/button';
 import { useEffect, useRef } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Cancel01Icon, ArrowLeft01Icon, ArrowRight01Icon } from '@hugeicons/core-free-icons';
@@ -105,8 +107,8 @@ export function WebPager({ page, limit, total, onPage }) {
     <div className="web-pager">
       <span>{from.toLocaleString('en-IN')}–{to.toLocaleString('en-IN')} of {total.toLocaleString('en-IN')}</span>
       <span className="web-pager-btns">
-        <button type="button" className="web-btn web-btn--sm" disabled={page <= 1} onClick={() => onPage(page - 1)}><HugeiconsIcon icon={ArrowLeft01Icon} size={14} strokeWidth={2} /> Prev</button>
-        <button type="button" className="web-btn web-btn--sm" disabled={to >= total} onClick={() => onPage(page + 1)}>Next <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={2} /></button>
+        <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-btn web-btn--sm" disabled={page <= 1} onClick={() => onPage(page - 1)}><HugeiconsIcon icon={ArrowLeft01Icon} size={14} strokeWidth={2} /> Prev</BoardAction>
+        <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-btn web-btn--sm" disabled={to >= total} onClick={() => onPage(page + 1)}>Next <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={2} /></BoardAction>
       </span>
     </div>
   );
@@ -130,7 +132,7 @@ export function WebPanel({ open, title, pill, onClose, children, actions, wide =
           <div className="web-panel-head">
             <b className="web-panel-title">{title}</b>
             {pill && <StatusPill tone={pill.tone} size="sm">{pill.label}</StatusPill>}
-            {onClose && <button type="button" className="web-icon-btn" aria-label="Close editor" onClick={onClose}><HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={2} /></button>}
+            {onClose && <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-icon-btn" aria-label="Close editor" onClick={onClose}><HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={2} /></BoardAction>}
           </div>
           <div className="web-panel-body">{children}</div>
           {actions && <div className="web-panel-actions">{actions}</div>}
@@ -154,7 +156,7 @@ export function WebField({ label, hint, error, children, htmlFor }) {
 
 // "View on site ↗" — disabled with a reason when there is no web address yet.
 export function ViewOnSite({ url, label = 'View on site ↗', reason = 'Add this store’s web address in Brands to open it.' }) {
-  if (!url) return <button type="button" className="web-btn" disabled title={reason}>{label}</button>;
+  if (!url) return <BoardAction variant="secondary" wrapLabel={false} type="button" className="web-btn" disabled title={reason}>{label}</BoardAction>;
   return <a className="web-btn" href={url} target="_blank" rel="noopener noreferrer">{label}</a>;
 }
 
@@ -178,11 +180,6 @@ export function StoreChecks({ brands, value, onChange, disabled }) {
 
 export function Toggle({ checked, onChange, label, disabled }) {
   return (
-    <label className="web-toggle">
-      <span>{label}</span>
-      <button type="button" role="switch" aria-checked={checked} disabled={disabled} className={`web-switch${checked ? ' is-on' : ''}`} onClick={() => onChange(!checked)}>
-        <span />
-      </button>
-    </label>
+    <Switch checked={checked} onChange={onChange} label={label} disabled={disabled} role="switch" className="web-toggle" />
   );
 }

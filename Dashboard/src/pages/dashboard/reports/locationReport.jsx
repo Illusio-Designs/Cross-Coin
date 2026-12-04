@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
@@ -224,10 +225,10 @@ export default function LocationReport() {
             />
             <DateRangePicker label="" inline startDate={from} endDate={to}
               onStartChange={setFrom} onEndChange={setTo} maxDate={istDate()} />
-            <button type="button" className="order-sync-main-btn" onClick={doExport} disabled={!rows.length}
+            <BoardAction variant="secondary" wrapLabel={false} type="button" className="order-sync-main-btn" onClick={doExport} disabled={!rows.length}
               title="Download the table below as a spreadsheet (CSV)">
               <DlIcon /> Export CSV
-            </button>
+            </BoardAction>
           </div>
         }
       />

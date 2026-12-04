@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../base/buttons/button';
 import { NativeTable } from '../base/table/table';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -108,7 +109,7 @@ export default function SeoBulkPanel({ brands = [], initialBrandId = '', onClose
   return (
     <div className="dashboard-page pst">
       <ConfirmModal title="Unsaved changes" confirmLabel="Leave them" tone="danger" message={confirm?.message || null} onConfirm={confirm?.onConfirm} onCancel={() => setConfirm(null)} />
-      <button type="button" className="pst-back" onClick={() => guard(onClose)}><HugeiconsIcon icon={ArrowLeft01Icon} size={16} strokeWidth={2} /> All products</button>
+      <BoardAction variant="secondary" wrapLabel={false} type="button" className="pst-back" onClick={() => guard(onClose)}><HugeiconsIcon icon={ArrowLeft01Icon} size={16} strokeWidth={2} /> All products</BoardAction>
       <header className="pst-head">
         <div>
           <h1 className="pst-title">Fix SEO in bulk</h1>
@@ -140,7 +141,7 @@ export default function SeoBulkPanel({ brands = [], initialBrandId = '', onClose
 
       <section className="pst-panel">
         {error ? (
-          <div className="pst-state"><p>{error}</p><button type="button" className="pst-btn" onClick={() => setReloadKey((k) => k + 1)}>Try again</button></div>
+          <div className="pst-state"><p>{error}</p><BoardAction variant="secondary" wrapLabel={false} type="button" className="pst-btn" onClick={() => setReloadKey((k) => k + 1)}>Try again</BoardAction></div>
         ) : loading && !data ? (
           <div className="pst-scroll" role="status" aria-busy="true">
             <span className="ds-sr-only">Loading products…</span>
@@ -192,8 +193,8 @@ export default function SeoBulkPanel({ brands = [], initialBrandId = '', onClose
           <span>{total ? `Page ${page} of ${pages} · ${total.toLocaleString('en-IN')} products` : ''}</span>
           {pages > 1 && (
             <span className="pst-pager">
-              <button type="button" className="pst-icon-btn" disabled={page <= 1 || loading} onClick={() => guard(() => setPage((x) => x - 1))} aria-label="Previous page"><HugeiconsIcon icon={ArrowLeft01Icon} size={16} strokeWidth={2} /></button>
-              <button type="button" className="pst-icon-btn" disabled={page >= pages || loading} onClick={() => guard(() => setPage((x) => x + 1))} aria-label="Next page"><HugeiconsIcon icon={ArrowRight01Icon} size={16} strokeWidth={2} /></button>
+              <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-icon-btn" disabled={page <= 1 || loading} onClick={() => guard(() => setPage((x) => x - 1))} aria-label="Previous page"><HugeiconsIcon icon={ArrowLeft01Icon} size={16} strokeWidth={2} /></BoardAction>
+              <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-icon-btn" disabled={page >= pages || loading} onClick={() => guard(() => setPage((x) => x + 1))} aria-label="Next page"><HugeiconsIcon icon={ArrowRight01Icon} size={16} strokeWidth={2} /></BoardAction>
             </span>
           )}
         </div>
@@ -202,10 +203,10 @@ export default function SeoBulkPanel({ brands = [], initialBrandId = '', onClose
       <div className="pst-savebar">
         {saveError && <span className="pst-err" role="alert">{saveError}</span>}
         <span className="pst-savebar-sp" />
-        {changed.length > 0 && <button type="button" className="pst-btn" onClick={() => { setEdits({}); setSaveError(''); }} disabled={saving}>Undo changes</button>}
-        <button type="button" className="pst-btn pst-btn--primary" onClick={saveAll} disabled={!changed.length || saving}>
+        {changed.length > 0 && <BoardAction variant="secondary" wrapLabel={false} type="button" className="pst-btn" onClick={() => { setEdits({}); setSaveError(''); }} disabled={saving}>Undo changes</BoardAction>}
+        <BoardAction variant="primary" wrapLabel={false} type="button" className="pst-btn pst-btn--primary" onClick={saveAll} disabled={!changed.length || saving}>
           {saving ? 'Saving…' : `Save all${changed.length ? ` (${changed.length})` : ''}`}
-        </button>
+        </BoardAction>
       </div>
     </div>
   );

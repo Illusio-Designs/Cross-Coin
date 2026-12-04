@@ -1,4 +1,8 @@
+import { Button as BoardAction } from '../base/buttons/button';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Time } from '@internationalized/date';
+import { TimeField } from '../base/time-field/time-field';
+import { Button, DateRangePicker, FilterChips } from '../ui';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { ArrowLeft01Icon, Search01Icon } from '@hugeicons/core-free-icons';
 import { adminApi } from '../../services';
@@ -17,7 +21,7 @@ import { showError, showSuccess } from '../../utils/toastNotification';
 
 const API = '/api/whatsapp';
 const AUDIENCES = [
-  { type: 'all', title: 'Everyone who can get messages', desc: 'All customers who messaged or ordered and didn’t reply STOP' },
+  { type: 'all', title: 'Everyone who can get messages', desc: 'Customers who opted in to offers from the selected store' },
   { type: 'buyers_90', title: 'Bought in the last 90 days', desc: 'At least one order placed in the last 90 days' },
   { type: 'delivered_happy', title: 'Happy customers', desc: 'Have a delivered order and no return or RTO' },
   { type: 'cart_7d', title: 'Left a cart this week', desc: 'Added items but didn’t order in the last 7 days' },
@@ -88,7 +92,7 @@ const IST_PARTS = (d) => {
   const hour = g('hour') === '24' ? '00' : g('hour');
   return { y: g('year'), m: g('month'), d: g('day'), h: hour, min: g('minute') };
 };
-const istInputValue = (d) => { const p = IST_PARTS(d); return `${p.y}-${p.m}-${p.d}T${p.h}:${p.min}`; };
+const istDay = (d) => { const p = IST_PARTS(d); return `${p.y}-${p.m}-${p.d}`; };
 const fromIstInput = (v) => { if (!v) return null; const d = new Date(`${v}:00+05:30`); return Number.isNaN(d.getTime()) ? null : d; };
 const inWindow = (d) => { const p = IST_PARTS(d); const mins = Number(p.h) * 60 + Number(p.min); return mins >= 600 && mins < 1200; };
 const fmtIst = (d) => d.toLocaleString('en-IN', {
@@ -96,8 +100,7 @@ const fmtIst = (d) => d.toLocaleString('en-IN', {
 });
 const defaultSchedule = () => {
   // Tomorrow 11:00 IST.
-  const p = IST_PARTS(new Date(Date.now() + 24 * 60 * 60 * 1000));
-  return `${p.y}-${p.m}-${p.d}T11:00`;
+  return { day: istDay(new Date(Date.now() + 24 * 60 * 60 * 1000)), time: new Time(11) };
 };
 
 export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = false, goTo }) {
@@ -113,7 +116,8 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
   const [name, setName] = useState('');
   const [nameTouched, setNameTouched] = useState(false);
   const [mode, setMode] = useState('now');
-  const [schedAt, setSchedAt] = useState(defaultSchedule);
+  const [schedule, setSchedule] = useState(defaultSchedule);
+  const schedAt = schedule.day && schedule.time ? `${schedule.day}T${schedule.time.toString().slice(0, 5)}` : '';
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -134,7 +138,7 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
         if (id !== countReq.current) return;
         const body = res.data || {};
         if (body.success === false) throw new Error(body.message || 'Could not count');
-        setCounts((prev) => ({ ...prev, [a.type]: { brand, loading: false, count: toNum(body.count) ?? 0, opted_out: toNum(body.opted_out) ?? 0 } }));
+        setCounts((prev) => ({ ...prev, [a.type]: { brand, loading: false, count: toNum(body.count) ?? 0, opted_out: toNum(body.opted_out) ?? 0, missing_opt_in: toNum(body.missing_opt_in) } }));
       } catch (e) {
         if (id !== countReq.current) return;
         setCounts((prev) => ({ ...prev, [a.type]: { brand, loading: false, error: errMsg(e, 'Could not count') } }));
@@ -241,7 +245,7 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
     }
   };
 
-  const minInput = istInputValue(new Date());
+  const earliestDay = istDay(new Date());
 
   return (
     <div className="wpa-page">
@@ -251,9 +255,9 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
           <p className="wpa-sub">Pick who gets it, the approved template, and when. Customers who replied STOP are always left out.</p>
         </div>
         {typeof goTo === 'function' && (
-          <button type="button" className="wpa-back" onClick={() => goTo('broadcasts')}>
+          <BoardAction variant="secondary" wrapLabel={false} type="button" className="wpa-back" onClick={() => goTo('broadcasts')}>
             <HugeiconsIcon icon={ArrowLeft01Icon} size={15} strokeWidth={2} /> Broadcasts
-          </button>
+          </BoardAction>
         )}
       </header>
 
@@ -294,7 +298,7 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
             {Object.values(counts).some((c) => c && c.error) && (
               <div className="wpa-btn-row">
                 <span className="wpa-note wpa-note--bad">Some counts couldn't load.</span>
-                <button type="button" className="wpa-btn wpa-btn--sm" onClick={loadCounts}>Try again</button>
+                <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm" onClick={loadCounts}>Try again</BoardAction>
               </div>
             )}
           </section>
@@ -318,13 +322,13 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
             ) : tplError ? (
               <div className="wpa-btn-row" role="alert">
                 <span className="wpa-note wpa-note--bad">Couldn't load templates. {tplError}</span>
-                <button type="button" className="wpa-btn wpa-btn--sm" onClick={loadTemplates}>Try again</button>
+                <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm" onClick={loadTemplates}>Try again</BoardAction>
               </div>
             ) : (templates || []).length === 0 ? (
               <div className="wpa-btn-row">
                 <span className="wpa-note">No approved templates yet. Create one and wait for WhatsApp to approve it.</span>
                 {typeof goTo === 'function' && (
-                  <button type="button" className="wpa-btn wpa-btn--sm" onClick={() => goTo('templates')}>Go to templates</button>
+                  <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm" onClick={() => goTo('templates')}>Go to templates</BoardAction>
                 )}
               </div>
             ) : (
@@ -363,22 +367,27 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
           {/* 3 · When */}
           <section className="wpa-card wpa-card--pad" aria-labelledby="wpa-nb-when">
             <h2 className="wpa-h2" id="wpa-nb-when">3 · When</h2>
-            <div className="wpa-btn-row" role="group" aria-label="When to send">
-              <button type="button" className="wpa-chip" aria-pressed={mode === 'now' ? 'true' : 'false'}
-                onClick={() => setMode('now')}>Send now</button>
-              <button type="button" className="wpa-chip" aria-pressed={mode === 'schedule' ? 'true' : 'false'}
-                onClick={() => setMode('schedule')}>Schedule</button>
+            <div className="wpa-btn-row">
+              <FilterChips ariaLabel="When to send" value={mode} onChange={setMode}
+                items={[{ value: 'now', label: 'Send now' }, { value: 'schedule', label: 'Schedule' }]} />
               <span className="wpa-note">Messages go out between 10 am and 8 pm (India time) only.</span>
             </div>
             {mode === 'schedule' && (
-              <div className="wpa-field" style={{ maxWidth: 320 }}>
-                <label htmlFor="wpa-nb-at">Date and time (India time)</label>
-                <input id="wpa-nb-at" type="datetime-local" className="wpa-input" value={schedAt} min={minInput} step={300}
-                  aria-invalid={schedProblem ? 'true' : 'false'}
-                  onChange={(e) => setSchedAt(e.target.value)} />
-                {schedProblem
-                  ? <span className="wpa-error-text">{schedProblem}</span>
-                  : schedDate && <span className="wpa-hint">Starts {fmtIst(schedDate)}.</span>}
+              <div className="wpa-field wpa-board-schedule" data-boardui-component="">
+                <div className="wpa-board-schedule-fields">
+                  <div className="wpa-field">
+                    <label htmlFor="wpa-nb-day">Date (India time)</label>
+                    <DateRangePicker id="wpa-nb-day" label="" field single startDate={schedule.day} minDate={earliestDay}
+                      onStartChange={(day) => setSchedule((current) => ({ ...current, day }))} />
+                  </div>
+                  <TimeField label="Time (India time)" granularity="minute" hourCycle={24}
+                    value={schedule.time} minValue={new Time(10)} maxValue={new Time(19, 59)}
+                    aria-describedby="wpa-nb-schedule-hint" isInvalid={Boolean(schedule.time && schedProblem)}
+                    onChange={(time) => setSchedule((current) => ({ ...current, time }))} />
+                </div>
+                <span id="wpa-nb-schedule-hint" className={schedProblem ? 'wpa-error-text' : 'wpa-hint'} aria-live="polite">
+                  {schedProblem || (schedDate && `Starts ${fmtIst(schedDate)}.`)}
+                </span>
               </div>
             )}
             {nowOutside && (
@@ -414,6 +423,7 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
               <div className="wpa-kv"><span>Audience</span><b>{audienceTitle}</b></div>
               <div className="wpa-kv"><span>Recipients</span><b>{picked.loading && recipients == null ? <span className="wpa-skel wpa-skel--inline" style={{ width: 44 }} aria-label="Counting" /> : num(recipients)}</b></div>
               <div className="wpa-kv"><span>Left out (replied STOP)</span><b>{picked.loading && picked.opted_out == null ? <span className="wpa-skel wpa-skel--inline" style={{ width: 32 }} aria-label="Counting" /> : num(picked.opted_out)}</b></div>
+              <div className="wpa-kv"><span>No recorded opt-in</span><b>{num(picked.missing_opt_in)}</b></div>
               <div className="wpa-kv"><span>When</span><b>{mode === 'now' ? 'Now' : (schedDate && !schedProblem ? fmtIst(schedDate) : '—')}</b></div>
               <div className="wpa-kv"><span>WhatsApp fee</span><b>charged per message</b></div>
             </div>
@@ -426,17 +436,17 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
                   {' You can cancel remaining sends from Broadcasts.'}
                 </span>
                 <div className="wpa-confirm-actions">
-                  <button type="button" className="wpa-btn wpa-btn--sm" onClick={() => setConfirming(false)} disabled={sending}>Go back</button>
-                  <button type="button" className="wpa-btn wpa-btn--sm wpa-btn--primary" onClick={submit} disabled={sending}>
-                    {sending ? 'Working…' : mode === 'now' ? 'Yes, send it' : 'Yes, schedule it'}
-                  </button>
+                  <Button type="button" variant="secondary" size="sm" onClick={() => setConfirming(false)} disabled={sending}>Go back</Button>
+                  <Button type="button" size="sm" onClick={submit} loading={sending} loadingText="Working…">
+                    {mode === 'now' ? 'Yes, send it' : 'Yes, schedule it'}
+                  </Button>
                 </div>
               </div>
             ) : (
-              <button type="button" className="wpa-btn wpa-btn--primary wpa-btn--lg" disabled={!!blocker}
+              <Button type="button" fullWidth disabled={!!blocker}
                 onClick={() => setConfirming(true)}>
                 {mode === 'now' ? 'Send' : 'Schedule'} to {picked.loading || recipients == null ? '…' : num(recipients)} customer{recipients === 1 ? '' : 's'}
-              </button>
+              </Button>
             )}
             {blocker && !confirming && <span className="wpa-hint">{blocker}</span>}
             {submitError && <span className="wpa-error-text" role="alert">{submitError}</span>}

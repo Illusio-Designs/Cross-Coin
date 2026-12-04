@@ -73,10 +73,10 @@ function parseTab(v) {
     return { tab: LEGACY_TAB[v] || v, desk: null };
 }
 
-const orderWaybill = (row) => String(row.Shipment?.waybill || '').trim() || String(row.shipping_waybill || '').trim();
+const orderWaybill = (row) => String(row.Shipment?.waybill || '').trim() || String(row.shipping_waybill || row.Shipment?.tracking_number || row.tracking_number || '').trim();
 
 const needsIThinkBookingReview = (error) => /partially saved|^iThink (?:did not confirm an AWB|issued AWB|booking retry )|^iThink returned no other eligible courier service/i.test(error || '');
-const isPincodeServiceabilityIssue = (error) => /pincode serviceability error|(?:not|non)[\s-]*serviceable|unserviceable|no eligible ithink courier|no other eligible courier service/i.test(error || '');
+const isPincodeServiceabilityIssue = (error) => /pincode serviceability error|(?:not|non)[\s-]*serviceable|unserviceable|no eligible ithink courier|no eligible courier|no other eligible courier service/i.test(error || '');
 const hasPincodeServiceabilityIssue = (order) => isPincodeServiceabilityIssue(order.shipping_sync_error || order.Shipment?.sync_error);
 
 function pincodeServiceabilityNotice(order) {
@@ -84,7 +84,7 @@ function pincodeServiceabilityNotice(order) {
     const pin = String(order.ShippingAddress?.pincode || '').trim();
     const pinText = /^\d{6}$/.test(pin) ? `Delivery pincode ${pin}` : 'Delivery pincode';
     const review = needsIThinkBookingReview(error);
-    return `iThink reported ${pinText.toLowerCase()} as not serviceable for this booking.${review ? ' Check iThink for an AWB before retrying.' : ' Check the address or choose another courier.'}`;
+    return `iThink reported ${pinText.toLowerCase()} as not serviceable. Open iThink to check serviceability for this route.${review ? ' Check for an existing AWB before custom booking.' : ' Use Custom booking to choose an available courier.'}`;
 }
 
 function describePincodeServiceability(error) {
@@ -314,6 +314,8 @@ const Orders = ({ initialTab } = {}) => {
     const [orderDetailLoading, setOrderDetailLoading] = useState(false);
     const [orderDetailError, setOrderDetailError] = useState(false);
     const [orderDetailRetry, setOrderDetailRetry] = useState(0);
+    const [trackingBusy, setTrackingBusy] = useState(false);
+    const [customBooking, setCustomBooking] = useState(null);
     const selectedOrderId = selectedOrder?.id;
 
     useEffect(() => {
@@ -658,6 +660,55 @@ const Orders = ({ initialTab } = {}) => {
                 updated.delete(orderId);
                 return updated;
             });
+        }
+    };
+
+    const refreshAwb = async (order) => {
+        if (trackingBusy) return;
+        setTrackingBusy(true);
+        try {
+            const result = await orderService.refreshOrderTracking(order.id);
+            setSelectedOrder((previous) => previous?.id === order.id
+                ? { ...previous, status: result.status, shipping_last_synced_at: result.checkedAt }
+                : previous);
+            showSuccess('orderSynced', result.statusChanged ? 'Courier status updated.' : 'Courier checked. Status unchanged.');
+            fetchOrders(currentPage, { silent: true });
+        } catch (error) {
+            showError('syncFailed', error.response?.data?.message || 'Could not refresh this AWB.');
+        } finally {
+            setTrackingBusy(false);
+        }
+    };
+
+    const loadCustomBooking = async (order) => {
+        setCustomBooking({ orderId: order.id, loading: true, couriers: [] });
+        try {
+            const response = await orderService.getAvailableCouriers(order.id);
+            const couriers = response.couriers || [];
+            setCustomBooking({ orderId: order.id, couriers, selected: '', confirmed: false });
+        } catch (error) {
+            setCustomBooking({ orderId: order.id, couriers: [], error: error.message || 'Could not load couriers.' });
+        }
+    };
+
+    const submitCustomBooking = async (order, booking) => {
+        const choice = booking.couriers[Number(booking.selected)];
+        if (booking.selected === '' || !choice?.logistics || booking.busy) return;
+        const courier = { logistics: choice.logistics, s_type: choice.s_type || 'surface' };
+        const reviewRequired = rowState(order).bookingNeedsReview;
+        if (reviewRequired && !booking.confirmed) return;
+        setCustomBooking({ ...booking, busy: true });
+        try {
+            const result = reviewRequired
+                ? await orderService.recoverIThinkBooking(order.id, order.shipping_sync_error, courier)
+                : await orderService.syncOrderWithCourier(order.id, courier);
+            if (!result.success) throw new Error(result.message || 'Could not queue the booking.');
+            showSuccess('orderSynced', result.message);
+            setCustomBooking(null);
+            setOrderDetailRetry((count) => count + 1);
+            fetchOrders(currentPage, { silent: true });
+        } catch (error) {
+            setCustomBooking({ ...booking, busy: false, error: error.message || 'Could not queue the booking.' });
         }
     };
 
@@ -1097,7 +1148,10 @@ const Orders = ({ initialTab } = {}) => {
             label: recovery?.active ? (recovery.stage === 'queued' ? 'Retry queued…' : 'Retry in progress…') : 'Booking…',
             disabled: true,
         };
-        else if (bookingNeedsReview) primary = { label: 'Review booking', onClick: () => openOrderDetails(row) };
+        else if (bookingNeedsReview || (pendingSync && isPincodeServiceabilityIssue(syncError))) primary = {
+            label: bookingNeedsReview ? 'Review booking' : 'Custom booking',
+            onClick: () => openOrderDetails(row),
+        };
         else if (pendingSync) primary = {
             label: row.shipping_sync_status === 'failed' && syncError ? 'Retry booking' : 'Book now',
             onClick: () => syncSingleOrder(row.id, row.order_number),
@@ -1212,17 +1266,17 @@ const Orders = ({ initialTab } = {}) => {
                         <span style={{ fontFamily: 'var(--ds-font-mono)', fontSize: '.76rem', whiteSpace: 'nowrap' }}>{s.waybill}</span>
                         {courier && <span style={muted}>{courier}</span>}
                         {row.shipping_label_url ? (
-                            <button type="button" className="order-sync-main-btn order-sync-main-btn--ghost" style={{ padding: '3px 8px', fontSize: '.74rem', marginTop: 3 }}
+                            <BoardButton variant="secondary" wrapLabel={false} type="button" className="order-sync-main-btn order-sync-main-btn--ghost" style={{ padding: '3px 8px', fontSize: '.74rem', marginTop: 3 }}
                                 onClick={(e) => { e.stopPropagation(); handleLabelDownload(row.id, row.shipping_label_url); }}
                                 title={row.label_downloaded ? 'Label already downloaded — download again' : 'Download the shipping label'}>
                                 <HugeiconsIcon icon={Download04Icon} size={13} strokeWidth={2} /> Label{row.label_downloaded ? ' ✓' : ''}
-                            </button>
+                            </BoardButton>
                         ) : !['delivered', 'cancelled', 'order cancelled'].includes(s.st) && (
-                            <button type="button" className="order-sync-main-btn order-sync-main-btn--ghost" style={{ padding: '3px 8px', fontSize: '.74rem', marginTop: 3 }}
+                            <BoardButton variant="secondary" wrapLabel={false} type="button" className="order-sync-main-btn order-sync-main-btn--ghost" style={{ padding: '3px 8px', fontSize: '.74rem', marginTop: 3 }}
                                 disabled={generatingLabel.has(row.id)}
                                 onClick={(e) => { e.stopPropagation(); generateLabelForOrder(row.id); }}>
                                 {generatingLabel.has(row.id) ? 'Getting…' : 'Get label'}
-                            </button>
+                            </BoardButton>
                         )}
                     </div>
                 );
@@ -1831,6 +1885,14 @@ const Orders = ({ initialTab } = {}) => {
 
                         </div>
 
+                        {orderWaybill(selectedOrder) && (
+                            <div className="odm-card">
+                                <div className="odm-card-title">AWB tracking</div>
+                                <p>{orderWaybill(selectedOrder)} · Last synced {selectedOrder.shipping_last_synced_at ? shortWhen(selectedOrder.shipping_last_synced_at) : '—'}</p>
+                                <Button variant="secondary" loading={trackingBusy} onClick={() => refreshAwb(selectedOrder)}>Refresh AWB status</Button>
+                            </div>
+                        )}
+
                         {rowState(selectedOrder).bookingNeedsReview && (
                             <div className="odm-card">
                                 <div className="odm-card-title">{hasPincodeServiceabilityIssue(selectedOrder) ? 'Pincode not serviceable · Review booking' : 'Booking review'}</div>
@@ -1845,6 +1907,47 @@ const Orders = ({ initialTab } = {}) => {
                                         setIsViewModalOpen(false);
                                         setBookingRetryPrompt(selectedOrder);
                                     }}>Retry after iThink check</Button>
+                                )}
+                            </div>
+                        )}
+
+                        {!orderWaybill(selectedOrder) && rowState(selectedOrder).pendingSync && hasPincodeServiceabilityIssue(selectedOrder) && (
+                            <div className="odm-card">
+                                <div className="odm-card-title">Custom booking</div>
+                                <p>{pincodeServiceabilityNotice(selectedOrder)}</p>
+                                <a href="https://my.ithinklogistics.com/" target="_blank" rel="noopener noreferrer">Open iThink</a>
+                                <p>If already booked in iThink, use Enter AWB manually in the order actions.</p>
+                                {(!rowState(selectedOrder).bookingNeedsReview || rowState(selectedOrder).canRetryReviewedBooking) && (
+                                    <Button variant="secondary" loading={customBooking?.orderId === selectedOrder.id && customBooking.loading}
+                                        onClick={() => loadCustomBooking(selectedOrder)}>Check available couriers</Button>
+                                )}
+                                {customBooking?.orderId === selectedOrder.id && !customBooking.loading && (
+                                    <>
+                                        {customBooking.error && <p role="alert">{customBooking.error}</p>}
+                                        {customBooking.couriers.length ? (
+                                            <>
+                                                <fieldset disabled={customBooking.busy}>
+                                                    <legend>Courier service</legend>
+                                                    {customBooking.couriers.map((courier, index) => (
+                                                        <label key={`${courier.logistics}-${courier.s_type}-${index}`} style={{ display: 'block' }}>
+                                                            <input type="radio" name="custom-courier" checked={customBooking.selected === String(index)}
+                                                                onChange={() => setCustomBooking((booking) => ({ ...booking, selected: String(index) }))} />
+                                                            {' '}{courier.logistics} · {courier.s_type || 'surface'}
+                                                        </label>
+                                                    ))}
+                                                </fieldset>
+                                                {rowState(selectedOrder).bookingNeedsReview && (
+                                                    <label>
+                                                        <input type="checkbox" checked={customBooking.confirmed} disabled={customBooking.busy}
+                                                            onChange={(event) => setCustomBooking((booking) => ({ ...booking, confirmed: event.target.checked }))} />
+                                                        I checked iThink and this order has no shipment or AWB.
+                                                    </label>
+                                                )}
+                                                <Button loading={customBooking.busy} disabled={!customBooking.selected || (rowState(selectedOrder).bookingNeedsReview && !customBooking.confirmed)}
+                                                    onClick={() => submitCustomBooking(selectedOrder, customBooking)}>Queue custom booking</Button>
+                                            </>
+                                        ) : !customBooking.error && <p>iThink returned no eligible services. Check the route and payment mode in iThink.</p>}
+                                    </>
                                 )}
                             </div>
                         )}

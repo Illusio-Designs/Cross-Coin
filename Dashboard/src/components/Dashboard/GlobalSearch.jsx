@@ -9,13 +9,17 @@
 // Opening a result navigates the same way the home cards do
 // (history.pushState + popstate) after leaving a sessionStorage hint that the
 // target page reads on mount.
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Search01Icon } from '@hugeicons/core-free-icons';
 import { useAuth } from '../../context/AuthContext';
 import { searchService } from '../../services/searchService';
-import { SkeletonList } from '../ui/Skeleton';
+import { Avatar } from '../base/avatar/avatar';
+import { Button } from '../base/buttons/button';
+import { CommandPalette, CommandPaletteItem, CommandPaletteSection } from '../base/command-palette/command-palette';
+import { Kbd } from '../base/kbd/kbd';
+import { FilterChips, SkeletonList } from '../ui';
+import { Spinner } from '../base/spinner/spinner';
 import { getViewFromPath } from '../../utils/dashboardRouting';
 
 const AUTO_MIN = 5;      // characters before search fires on its own
@@ -145,9 +149,6 @@ function itemKey(type, d) {
 export default function GlobalSearch() {
   const { canAccessView, roles } = useAuth();
   const rolesKey = (roles || []).join(',');
-  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  const ids = { title: `gs-title-${uid}`, input: `gs-input-${uid}`, list: `gs-list-${uid}`, hint: `gs-hint-${uid}` };
-
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [groups, setGroups] = useState(EMPTY);
@@ -155,13 +156,9 @@ export default function GlobalSearch() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all');
-  const [active, setActive] = useState(0);
   const [isMac, setIsMac] = useState(false);
 
   const inputRef = useRef(null);
-  const dialogRef = useRef(null);
-  const listRef = useRef(null);
-  const returnFocusRef = useRef(null);
   const reqRef = useRef(0);
   const lastSentRef = useRef(''); // last query sent, so Enter + debounce don't double-fire
 
@@ -179,7 +176,6 @@ export default function GlobalSearch() {
   }, []);
 
   const openDialog = useCallback(() => {
-    returnFocusRef.current = typeof document !== 'undefined' ? document.activeElement : null;
     setOpen(true);
   }, []);
   const closeDialog = useCallback(() => {
@@ -187,8 +183,6 @@ export default function GlobalSearch() {
     reqRef.current += 1; // drop any in-flight response
     lastSentRef.current = '';
     setLoading(false);
-    const el = returnFocusRef.current;
-    setTimeout(() => { if (el && typeof el.focus === 'function' && document.contains(el)) el.focus(); }, 0);
   }, []);
 
   // Ctrl/Cmd+K anywhere in the dashboard (only that combo is intercepted).
@@ -204,15 +198,6 @@ export default function GlobalSearch() {
     return () => window.removeEventListener('keydown', onKey);
   }, [open, openDialog]);
 
-  // On open: focus the input (select previous text) and lock page scroll.
-  useEffect(() => {
-    if (!open) return undefined;
-    const t = setTimeout(() => { inputRef.current?.focus(); inputRef.current?.select(); }, 0);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { clearTimeout(t); document.body.style.overflow = prev; };
-  }, [open]);
-
   const runSearch = useCallback(async (raw) => {
     const q = raw.trim();
     if (q.length < ENTER_MIN) return;
@@ -225,7 +210,6 @@ export default function GlobalSearch() {
       if (id !== reqRef.current) return;
       setGroups({ ...EMPTY, ...(res?.groups || {}) });
       setSearchedQ(q);
-      setActive(0);
     } catch (e) {
       if (id !== reqRef.current) return;
       setError(e?.response?.data?.message || e?.message || 'Search failed');
@@ -253,198 +237,96 @@ export default function GlobalSearch() {
     return () => clearTimeout(t);
   }, [query, open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Flatten the visible results for keyboard navigation.
-  const flat = useMemo(() => {
-    const out = [];
-    for (const g of visibleGroups) {
-      if (filter !== 'all' && filter !== g.key) continue;
-      (groups[g.key] || []).forEach((d) => out.push({ type: g.key, data: d, key: `${g.key}-${itemKey(g.key, d)}` }));
-    }
-    return out;
-  }, [groups, filter, visibleGroups]);
+  const results = visibleGroups
+    .filter((group) => filter === 'all' || filter === group.key)
+    .map((group) => ({
+      ...group,
+      rows: (groups[group.key] || []).map((data) => ({
+        type: group.key,
+        data,
+        key: `${group.key}-${itemKey(group.key, data)}`,
+        display: describe(group.key, data),
+      })),
+    }))
+    .filter((group) => group.rows.length > 0);
 
-  useEffect(() => { if (active >= flat.length) setActive(0); }, [flat.length, active]);
+  const counts = Object.fromEntries(visibleGroups.map(({ key }) => [key, groups[key]?.length || 0]));
+  const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+  const hasResults = Boolean(searchedQ);
+  const q = query.trim();
 
-  // Keep the highlighted row in view.
-  useEffect(() => {
-    if (!open || !listRef.current) return;
-    const el = listRef.current.querySelector(`[data-idx="${active}"]`);
-    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
-  }, [active, open]);
-
-  const choose = (item) => {
+  function choose(item) {
     if (!item) return;
     closeDialog();
     openResult(item);
-  };
+  }
 
-  const onInputKeyDown = (e) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      if (flat.length) setActive((i) => (i + 1) % flat.length);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      if (flat.length) setActive((i) => (i - 1 + flat.length) % flat.length);
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      const q = query.trim();
-      if (q && q === searchedQ && !loading && flat[active]) choose(flat[active]);
-      else runSearch(q);
-    }
-  };
-
-  // Esc closes; Tab stays inside the dialog.
-  const onDialogKeyDown = (e) => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
+  function submitSearch(event) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
       closeDialog();
+    }
+    if (event.key !== 'Enter' || event.nativeEvent?.isComposing) return;
+    if (q !== searchedQ || loading || error) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!loading || lastSentRef.current !== q) runSearch(q);
       return;
     }
-    if (e.key === 'Tab' && dialogRef.current) {
-      const nodes = [...dialogRef.current.querySelectorAll('input, button:not([disabled]), [tabindex]:not([tabindex="-1"])')];
-      if (!nodes.length) return;
-      const first = nodes[0];
-      const last = nodes[nodes.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    if (!event.currentTarget.getAttribute('aria-activedescendant') && results[0]) {
+      event.preventDefault();
+      event.stopPropagation();
+      choose(results[0].rows[0]);
     }
-  };
+  }
 
-  const q = query.trim();
-  const counts = Object.fromEntries(GROUPS.map((g) => [g.key, (groups[g.key] || []).length]));
-  const total = visibleGroups.reduce((s, g) => s + counts[g.key], 0);
-  // Keep the last results on screen while a refined query is loading.
-  const hasResults = !!searchedQ;
-
-  let status = '';
-  // First search: skeleton rows below (they carry the "Searching…" label).
-  // A refined search keeps the old results + the small spinner in the input.
-  const firstSearch = loading && !hasResults;
-  if (loading) status = hasResults ? 'Searching…' : '';
-  else if (error) status = error;
-  else if (q.length > 0 && q.length < AUTO_MIN && !hasResults) status = `Type at least ${AUTO_MIN} characters, or press Enter`;
-  else if (hasResults && searchedQ === q && total === 0) status = `No matches for “${searchedQ}”`;
-
-  let idx = -1;
-  const dialog = open ? (
-    <div className="gs-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) closeDialog(); }}>
-      <div
-        ref={dialogRef}
-        className="gs-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={ids.title}
-        onKeyDown={onDialogKeyDown}
-      >
-        <h2 id={ids.title} className="ds-sr-only">Search everything</h2>
-        <div className="gs-inputrow">
-          <span className="gs-inputicon" aria-hidden="true"><HugeiconsIcon icon={Search01Icon} size={18} strokeWidth={2} /></span>
-          <label htmlFor={ids.input} className="ds-sr-only">Search orders, phone numbers, AWB, customers, chats and returns</label>
-          <input
-            id={ids.input}
-            ref={inputRef}
-            className="gs-input"
-            type="search"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="Order no., phone, AWB, name, email or return no."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={onInputKeyDown}
-            role="combobox"
-            aria-expanded={flat.length > 0}
-            aria-controls={ids.list}
-            aria-autocomplete="list"
-            aria-describedby={ids.hint}
-            aria-activedescendant={flat.length ? `${ids.list}-opt-${active}` : undefined}
-          />
-          {loading && hasResults && <span className="gs-spinner" aria-hidden="true" />}
-          <button type="button" className="gs-esc" onClick={closeDialog} aria-label="Close search">Esc</button>
-        </div>
-
-        {visibleGroups.length > 1 && (
-          <div className="gs-chips" role="toolbar" aria-label="Filter results">
-            <button type="button" className={`gs-chip${filter === 'all' ? ' is-on' : ''}`} aria-pressed={filter === 'all'} onClick={() => { setFilter('all'); setActive(0); }}>
-              All <span className="gs-count">{hasResults ? total : 0}</span>
-            </button>
-            {visibleGroups.map((g) => (
-              <button key={g.key} type="button" className={`gs-chip${filter === g.key ? ' is-on' : ''}`} aria-pressed={filter === g.key}
-                onClick={() => { setFilter(g.key); setActive(0); }}>
-                {g.label} <span className="gs-count">{hasResults ? counts[g.key] : 0}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className="gs-body">
-          <p id={ids.hint} className={`gs-status${error ? ' is-error' : ''}`} role="status" aria-live="polite">{status}</p>
-          {firstSearch && <SkeletonList rows={4} avatar label="Searching…" />}
-          <div id={ids.list} ref={listRef} className="gs-list" role="listbox" aria-label="Search results">
-            {hasResults && visibleGroups.map((g) => {
-              if (filter !== 'all' && filter !== g.key) return null;
-              const rows = groups[g.key] || [];
-              if (!rows.length) return null;
-              const headId = `${ids.list}-h-${g.key}`;
-              return (
-                <div key={g.key} className="gs-group" role="group" aria-labelledby={headId}>
-                  <div id={headId} className="gs-group-h">{g.label}</div>
-                  {rows.map((d) => {
-                    idx += 1;
-                    const i = idx;
-                    const v = describe(g.key, d);
-                    return (
-                      <div
-                        key={itemKey(g.key, d)}
-                        id={`${ids.list}-opt-${i}`}
-                        data-idx={i}
-                        role="option"
-                        aria-selected={i === active}
-                        className={`gs-row gs-row--${g.key}${i === active ? ' is-active' : ''}`}
-                        onMouseMove={() => { if (active !== i) setActive(i); }}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => choose(flat[i])}
-                      >
-                        <span className={`gs-badge gs-badge--${g.key}`} aria-hidden="true">{v.badge}</span>
-                        <span className="gs-main">
-                          <span className="gs-title">{v.title}</span>
-                          <span className="gs-detail">{v.detail}</span>
-                        </span>
-                        {v.pill && <span className={`gs-pill tone-${v.tone}`}>{v.pill}</span>}
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="gs-foot" aria-hidden="true">
-          <span><kbd>↑</kbd> <kbd>↓</kbd> to move</span>
-          <span><kbd>Enter</kbd> to open</span>
-          <span><kbd>Esc</kbd> to close</span>
-        </div>
-      </div>
-    </div>
-  ) : null;
+  let emptyState = 'Search by order number, phone, AWB, customer name, email or return number.';
+  if (loading) emptyState = <SkeletonList rows={3} avatar label="Searching…" />;
+  else if (error) emptyState = <span role="alert">{error}</span>;
+  else if (q && !hasResults && q.length < AUTO_MIN) emptyState = `Type ${AUTO_MIN} characters to search automatically, or press Enter after ${ENTER_MIN}.`;
+  else if (hasResults && !results.length) emptyState = filter === 'all' ? `No matches for “${searchedQ}”` : 'No matches in this group. Choose All to see the other results.';
 
   return (
     <>
-      <button
-        type="button"
-        className="gs-trigger"
-        onClick={openDialog}
-        aria-haspopup="dialog"
-        aria-keyshortcuts="Control+K Meta+K"
-        aria-label="Search everything"
-        title={`Search everything (${isMac ? '⌘K' : 'Ctrl+K'})`}
-      >
+      <Button variant="secondary" size="small" wrapLabel={false}
+        className="gs-trigger" onClick={openDialog} aria-haspopup="dialog"
+        aria-keyshortcuts="Control+K Meta+K" aria-label="Search everything"
+        title={`Search everything (${isMac ? '⌘K' : 'Ctrl+K'})`}>
         <span className="gs-trigger-icon" aria-hidden="true"><HugeiconsIcon icon={Search01Icon} size={17} strokeWidth={2} /></span>
         <span className="gs-trigger-text" aria-hidden="true">Search orders, phone, AWB…</span>
-        <kbd className="gs-trigger-kbd" aria-hidden="true">{isMac ? '⌘ K' : 'Ctrl K'}</kbd>
-      </button>
-      {dialog && typeof document !== 'undefined' ? createPortal(dialog, document.body) : null}
+        <Kbd className="gs-trigger-kbd" aria-hidden="true">{isMac ? '⌘ K' : 'Ctrl K'}</Kbd>
+      </Button>
+      <CommandPalette
+        aria-label="Search everything" placeholder="Order no., phone, AWB, name, email or return no."
+        className="gs-board-palette" isOpen={open} onOpenChange={(next) => (next ? openDialog() : closeDialog())}
+        shortcut={false} inputRef={inputRef} onInputKeyDownCapture={submitSearch}
+        inputValue={query} onInputChange={setQuery} filter={null}
+        header={visibleGroups.length > 1 && (
+          <div className="gs-board-filters">
+            <FilterChips ariaLabel="Filter results" value={filter} onChange={setFilter}
+              items={[{ value: 'all', label: 'All', count: total }, ...visibleGroups.map(({ key, label }) => ({ value: key, label, count: counts[key] }))]} />
+          </div>
+        )}
+        status={loading && hasResults && <div className="gs-board-status" role="status"><Spinner aria-hidden="true" size="xs" /> Searching…</div>}
+        emptyState={emptyState}
+        onAction={(key) => choose(results.flatMap((group) => group.rows).find((row) => row.key === key))}
+      >
+        {results.map((group) => (
+          <CommandPaletteSection key={group.key} title={group.label}>
+            {group.rows.map(({ key, display }) => (
+              <CommandPaletteItem key={key} id={key} textValue={display.title}
+                className="gs-board-result" description={display.pill && <span className={`gs-pill tone-${display.tone}`}>{display.pill}</span>}>
+                <Avatar size="sm" initials={display.badge} aria-hidden="true" />
+                <span className="gs-main">
+                  <span className="gs-title">{display.title}</span>
+                  {display.detail && <span className="gs-detail">{display.detail}</span>}
+                </span>
+              </CommandPaletteItem>
+            ))}
+          </CommandPaletteSection>
+        ))}
+      </CommandPalette>
     </>
   );
 }

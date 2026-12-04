@@ -1,4 +1,6 @@
+import FileChooser from '../ui/FileChooser';
 // Website → Sliders: homepage slides per store, with schedule window and order.
+import { Button as BoardAction } from '../base/buttons/button';
 import { useEffect, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { ArrowUp01Icon, ArrowDown01Icon } from '@hugeicons/core-free-icons';
@@ -160,9 +162,9 @@ export default function SlidersTab({ brands, brand, brandId, q, registerAction }
         <ConfirmBar message={<>Delete slide <b>{form.title}</b>? It disappears from the homepage.</>} confirmLabel="Delete" cancelLabel="Keep" busy={saving} onConfirm={remove} onCancel={() => setConfirmDel(false)} />
       ) : (
         <>
-          <button type="button" className="web-btn web-btn--primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+          <BoardAction variant="primary" wrapLabel={false} type="button" className="web-btn web-btn--primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</BoardAction>
           {form.id && <ViewOnSite url={editing ? siteUrl(itemBrand(editing), '/') : null} />}
-          {form.id && <button type="button" className="web-btn web-btn--danger" onClick={() => setConfirmDel(true)} disabled={saving}>Delete</button>}
+          {form.id && <BoardAction variant="danger" wrapLabel={false} type="button" className="web-btn web-btn--danger" onClick={() => setConfirmDel(true)} disabled={saving}>Delete</BoardAction>}
         </>
       ))}
     >
@@ -201,7 +203,7 @@ export default function SlidersTab({ brands, brand, brandId, q, registerAction }
             <StoreChecks brands={brands} value={form.brand_ids} onChange={(v) => set('brand_ids', v)} disabled={saving} />
           </WebField>
           <WebField label={form.id ? 'Change desktop picture' : 'Desktop picture'} htmlFor="sl-img" hint="1920 × 1080 px (16:9) · JPG, PNG or WEBP · keep the subject in the centre">
-            <input id="sl-img" type="file" accept="image/jpeg,image/png,image/webp" className="web-file" onChange={(e) => set('image', e.target.files?.[0] || null)} />
+            <FileChooser id="sl-img" accept="image/jpeg,image/png,image/webp" onFiles={(files) => set('image', files[0])}>{form.image?.name || 'Choose image'}</FileChooser>
           </WebField>
           <WebField label="Phone picture (optional)" htmlFor="sl-mimg" hint="1080 × 1350 px (4:5) · if empty, phones use the desktop picture">
             {(form.mobileImage || (form.mobileUrl && !form.removeMobile)) && (
@@ -209,9 +211,9 @@ export default function SlidersTab({ brands, brand, brandId, q, registerAction }
                 <img src={mobileUrl || form.mobileUrl} alt="" />
               </div>
             )}
-            <input id="sl-mimg" type="file" accept="image/jpeg,image/png,image/webp" className="web-file" onChange={(e) => setForm((f) => ({ ...f, mobileImage: e.target.files?.[0] || null, removeMobile: false }))} />
+            <FileChooser id="sl-mimg" accept="image/jpeg,image/png,image/webp" onFiles={(files) => setForm((current) => ({ ...current, mobileImage: files[0], removeMobile: false }))}>{form.mobileImage?.name || 'Choose image'}</FileChooser>
             {form.id && form.mobileUrl && !form.removeMobile && !form.mobileImage && (
-              <button type="button" className="web-btn web-btn--sm web-btn--quiet" onClick={() => set('removeMobile', true)}>Remove phone picture</button>
+              <BoardAction variant="ghost" size="small" wrapLabel={false} type="button" className="web-btn web-btn--sm web-btn--quiet" onClick={() => set('removeMobile', true)}>Remove phone picture</BoardAction>
             )}
           </WebField>
           {formErr && <p className="web-form-err" role="alert">{formErr}</p>}
@@ -226,7 +228,7 @@ export default function SlidersTab({ brands, brand, brandId, q, registerAction }
       <WebBody panel={panel}>
         <WebGridState
           loading={list.loading} error={list.error} onRetry={() => list.reload()} count={items.length} label="Loading slides…"
-          empty={<EmptyState title={q || state !== 'all' ? 'No slides match' : 'No slides yet'} description={q || state !== 'all' ? 'Try another search or filter.' : 'Add a slide to show a sale or a new range on the homepage.'} action={!q && state === 'all' ? <button type="button" className="web-btn web-btn--primary" onClick={openNew}>+ New slide</button> : null} />}
+          empty={<EmptyState title={q || state !== 'all' ? 'No slides match' : 'No slides yet'} description={q || state !== 'all' ? 'Try another search or filter.' : 'Add a slide to show a sale or a new range on the homepage.'} action={!q && state === 'all' ? <BoardAction variant="primary" wrapLabel={false} type="button" className="web-btn web-btn--primary" onClick={openNew}>+ New slide</BoardAction> : null} />}
         />
         {!list.error && items.length > 0 && (
           <>
@@ -244,8 +246,8 @@ export default function SlidersTab({ brands, brand, brandId, q, registerAction }
                   sub={!brand ? ((s.brands || []).map((b) => brandLabel(brands.find((x) => Number(x.id) === Number(b.id)) || b)).join(', ') || 'No store picked — not shown') : null}
                   foot={canReorder ? (
                     <span className="web-move">
-                      <button type="button" className="web-icon-btn" aria-label={`Move ${s.title} earlier`} disabled={i === 0 || moving} onClick={() => move(i, -1)}><HugeiconsIcon icon={ArrowUp01Icon} size={16} strokeWidth={2} /></button>
-                      <button type="button" className="web-icon-btn" aria-label={`Move ${s.title} later`} disabled={i === items.length - 1 || moving} onClick={() => move(i, 1)}><HugeiconsIcon icon={ArrowDown01Icon} size={16} strokeWidth={2} /></button>
+                      <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-icon-btn" aria-label={`Move ${s.title} earlier`} disabled={i === 0 || moving} onClick={() => move(i, -1)}><HugeiconsIcon icon={ArrowUp01Icon} size={16} strokeWidth={2} /></BoardAction>
+                      <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-icon-btn" aria-label={`Move ${s.title} later`} disabled={i === items.length - 1 || moving} onClick={() => move(i, 1)}><HugeiconsIcon icon={ArrowDown01Icon} size={16} strokeWidth={2} /></BoardAction>
                     </span>
                   ) : null}
                 />

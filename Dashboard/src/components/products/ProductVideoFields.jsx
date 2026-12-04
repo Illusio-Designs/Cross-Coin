@@ -1,3 +1,5 @@
+import FileChooser from '../ui/FileChooser';
+import { Button as BoardAction } from '../base/buttons/button';
 import { useId, useState } from 'react';
 import { productService } from '../../services';
 import ExistingProductVideoPicker from './ExistingProductVideoPicker';
@@ -12,10 +14,7 @@ export default function ProductVideoFields({ productId, videos = [], onChange, o
   const [error, setError] = useState('');
   const update = (index, patch) => onChange(videos.map((video, i) => i === index ? { ...video, ...patch } : video));
 
-  const upload = async (event, index = null) => {
-    const files = Array.from(event.target.files || []);
-    event.target.value = '';
-    if (!files.length) return;
+  const upload = async (files, index = null) => {
     setError('');
     const isCover = index !== null;
     if (!isCover && videos.length + files.length > MAX_PRODUCT_VIDEOS) { setError(`Add up to ${MAX_PRODUCT_VIDEOS} videos per product.`); return; }
@@ -42,11 +41,11 @@ export default function ProductVideoFields({ productId, videos = [], onChange, o
     <section id="pst-sec-videos" className="pst-panel pst-sec">
       <h2>Product videos</h2>
       <p className="pst-help">Add up to {MAX_PRODUCT_VIDEOS} portrait videos (MP4 or WebM, 50 MB each). They appear on CrossCoin, Morbix and Soxbae product pages. Save the product to publish them.</p>
-      <label className="pst-btn pst-video-upload">
+      <FileChooser accept="video/mp4,video/webm" multiple busy={busy}
+        disabled={disabled || videos.length >= MAX_PRODUCT_VIDEOS} onFiles={upload}>
         {busy ? 'Uploading…' : 'Upload videos'}
-        <input aria-label="Upload product videos" type="file" accept="video/mp4,video/webm" multiple disabled={locked || videos.length >= MAX_PRODUCT_VIDEOS} onChange={upload} />
-      </label>
-      <button type="button" className="pst-btn" disabled={locked || videos.length >= MAX_PRODUCT_VIDEOS} onClick={() => setPickerOpen(value => !value)}>Choose from another product</button>
+      </FileChooser>
+      <BoardAction variant="secondary" wrapLabel={false} type="button" className="pst-btn" disabled={locked || videos.length >= MAX_PRODUCT_VIDEOS} onClick={() => setPickerOpen(value => !value)}>Choose from another product</BoardAction>
       {pickerOpen && <ExistingProductVideoPicker productId={productId} videos={videos} disabled={locked}
         onClose={() => setPickerOpen(false)}
         onAdd={(selected) => { onChange([...videos, ...selected]); setPickerOpen(false); }} />}
@@ -59,13 +58,14 @@ export default function ProductVideoFields({ productId, videos = [], onChange, o
             <div className="pst-field"><label htmlFor={`${fieldId}-${index}-caption`}>Caption</label>
               <textarea id={`${fieldId}-${index}-caption`} value={video.caption || ''} maxLength={300} rows={3} disabled={locked} onChange={(event) => update(index, { caption: event.target.value })} placeholder="Add a caption beneath this video" />
             </div>
-            <label className="pst-btn pst-btn--sm pst-video-upload">{video.poster ? 'Replace cover' : 'Upload cover (optional)'}
-              <input aria-label={`Upload cover for video ${index + 1}`} type="file" accept="image/jpeg,image/png,image/webp" disabled={locked} onChange={(event) => upload(event, index)} />
-            </label>
-            {video.poster && <button type="button" className="pst-link" disabled={locked} onClick={() => update(index, { poster: '' })}>Remove cover</button>}
+            <FileChooser accept="image/jpeg,image/png,image/webp" disabled={locked}
+              onFiles={(files) => upload(files, index)}>
+              {video.poster ? 'Replace cover' : 'Upload cover (optional)'}
+            </FileChooser>
+            {video.poster && <BoardAction variant="ghost" wrapLabel={false} type="button" className="pst-link" disabled={locked} onClick={() => update(index, { poster: '' })}>Remove cover</BoardAction>}
             <div className="pst-video-actions">
-              <button type="button" className="pst-btn pst-btn--sm" disabled={locked || index === 0} onClick={() => { const next = [...videos]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; onChange(next); }}>Move earlier</button>
-              <button type="button" className="pst-btn pst-btn--sm pst-btn--danger" disabled={locked} onClick={() => onChange(videos.filter((_, i) => i !== index))}>Remove video</button>
+              <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-btn pst-btn--sm" disabled={locked || index === 0} onClick={() => { const next = [...videos]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; onChange(next); }}>Move earlier</BoardAction>
+              <BoardAction variant="danger" size="small" wrapLabel={false} type="button" className="pst-btn pst-btn--sm pst-btn--danger" disabled={locked} onClick={() => onChange(videos.filter((_, i) => i !== index))}>Remove video</BoardAction>
             </div>
           </div>
         ))}

@@ -76,7 +76,7 @@ async function resolveProviderForOrder(order) {
         where: { order_id: order.id },
         attributes: ['provider', 'waybill', 'tracking_number'],
       });
-      if (shipment?.provider && (shipment.waybill || shipment.tracking_number || order.shipping_waybill)) {
+      if (shipment?.provider && (shipment.waybill || shipment.tracking_number || order.shipping_waybill || order.tracking_number)) {
         const service = shippingProviderFactory.getProviderByName(shipment.provider, brandId);
         logger.debug(`📦 Using provider ${shipment.provider} (from order_shipments) for order ${order.order_number}`);
         return { service, name: shipment.provider };
@@ -101,12 +101,12 @@ module.exports.resolveProviderForOrder = resolveProviderForOrder;
 module.exports.autoSelectCourierWithFallback = autoSelectCourierWithFallback;
 
 const {
-  getIThinkRoute, describeIThinkRoute, isCourierExcluded, courierKey,
+  isPincodeCourier, getIThinkRoute, describeIThinkRoute, isCourierExcluded, courierKey,
   discoverIThinkCouriers, orderIThinkOptions, isQuotedIThinkService, isCourierRouteRejection, isUnconfirmedIThinkBooking, ITHINK_RECOVERY_ORDER_STATES, canRecoverIThinkBooking, isActiveIThinkRecovery, makeRecoveryStatus, isIThinkCod,
 } = require('../services/iThinkCourierRouting.js');
 
-// Build the eligible courier list before booking. An explicit pick takes priority,
-// followed by Delhivery and Shadowfax. Advance only on a definitive rejection.
+// Build the eligible courier list before booking. A manual pick is first, then
+// the monthly pincode choice, then the existing fallbacks. Advance only on a definitive rejection.
 async function autoSelectCourierWithFallback(order, provider, transaction = null, selected = null, recovery = null) {
   if (!order.ShippingAddress || !order.OrderItems) {
     const reloaded = await Order.findByPk(order.id, {
@@ -172,7 +172,7 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
   }) : null;
   const firstCarriers = ['delhivery', 'shadowfax'];
   const quotedServices = orderIThinkOptions(rates.filter(courier =>
-    (recovery || firstCarriers.includes(courier.logistics)) && isQuotedIThinkService(courier, route)), route);
+    (recovery || firstCarriers.includes(courier.logistics) || isPincodeCourier(route, courier)) && isQuotedIThinkService(courier, route)), route);
   const eligible = new Map();
   for (const [options, eligibilitySource] of [
     [quotedServices, 'forward shipment quote'],
@@ -193,7 +193,8 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
   const options = [...eligible.values()];
   const preferred = firstCarriers.map(carrier => options.find(option =>
     option.courier.logistics === carrier && (!recovery || option.source === 'forward shipment quote')));
-  for (const option of new Set([selectedOption, ...preferred, ...options])) {
+  const pincodeOptions = options.filter(({ courier }) => isPincodeCourier(route, courier));
+  for (const option of new Set([selectedOption, ...pincodeOptions, ...preferred, ...options])) {
     if (!option) continue;
     const result = await tryCourier(option.courier, option.source);
     if (result) return result;
@@ -1075,7 +1076,10 @@ module.exports.updateOrderStatusFromShipping = async (order, transaction = null,
       provider = resolved.service;
       providerName = resolved.name;
     }
-    const waybill = order.shipping_waybill || order.tracking_number;
+    const savedShipment = !order.shipping_waybill && !order.tracking_number
+      ? await OrderShipment.findOne({ where: { order_id: order.id }, attributes: ['waybill', 'tracking_number'] })
+      : null;
+    const waybill = order.shipping_waybill || order.tracking_number || savedShipment?.waybill || savedShipment?.tracking_number;
     if (!waybill) return { success: false, error: 'No waybill found for order' };
 
     let labelUrl;
@@ -1114,7 +1118,11 @@ async function applyTrackingRefresh(order, { transaction, provider, providerName
   // Use the current row after the provider responds. A label or scan from a
   // previous AWB must not overwrite a shipment that was changed in the meantime.
   await order.reload({ transaction, lock: true, include: [] });
-  if (String(order.shipping_waybill || order.tracking_number) !== String(waybill)) {
+  const savedShipment = !order.shipping_waybill && !order.tracking_number
+    ? await OrderShipment.findOne({ where: { order_id: order.id }, attributes: ['waybill', 'tracking_number'], transaction })
+    : null;
+  const currentAwb = order.shipping_waybill || order.tracking_number || savedShipment?.waybill || savedShipment?.tracking_number;
+  if (String(currentAwb) !== String(waybill)) {
     return { success: true, statusChanged: false, message: 'Tracking reference changed; stale response ignored' };
   }
   if (labelUrl && !order.shipping_label_url?.trim()) {
@@ -1128,28 +1136,9 @@ async function applyTrackingRefresh(order, { transaction, provider, providerName
   let providerStatus = null;
 
   if (providerName === 'ithink') {
-    // iThink V3 format: { status_code: 200, data: { "<AWB>": { current_status, ... } } }
-    // The response key is the AWB string, but iThink occasionally returns it
-    // trimmed/normalised. Try several lookups before giving up.
-    const data = trackingResult?.data;
-    if (data && typeof data === 'object' && !Array.isArray(data)) {
-      const wbStr = String(waybill).trim();
-      statusData =
-        data[waybill] ||
-        data[wbStr] ||
-        data[wbStr.replace(/^0+/, '')] ||  // some couriers strip leading zeros
-        null;
-
-      // Fallback: single-AWB query usually returns exactly one entry, so if
-      // we asked for one waybill and got exactly one back, use that entry
-      // regardless of how it's keyed.
-      if (!statusData) {
-        const entries = Object.values(data).filter(v => v && typeof v === 'object');
-        if (entries.length === 1) statusData = entries[0];
-      }
-
-      if (statusData) providerStatus = statusData.current_status;
-    }
+    const { findTrackingEntry } = require('../utils/iThinkTracking.js');
+    statusData = findTrackingEntry(trackingResult?.data, waybill);
+    providerStatus = statusData?.current_status || statusData?.shipment_status || statusData?.status;
   } else {
     // Shipping format: { summary: { status, courier_name, ... } }
     if (trackingResult && trackingResult.summary) {
@@ -1160,6 +1149,9 @@ async function applyTrackingRefresh(order, { transaction, provider, providerName
 
   if (statusData && providerStatus) {
     const newStatus = provider.mapShippingStatusToCrossCoin(providerStatus);
+    if (providerName === 'ithink' && !newStatus) {
+      return { success: false, error: `iThink returned an unmapped status for AWB ${waybill}: ${String(providerStatus).slice(0, 120)}` };
+    }
 
     // Extract courier name from tracking data (try every possible field)
     const courierFromTracking = statusData.courier_name
@@ -1284,8 +1276,7 @@ async function applyTrackingRefresh(order, { transaction, provider, providerName
     logger.warn(
       `⚠️ No tracking data in ${providerName} for AWB "${waybill}" ` +
       `(order ${order.order_number}). status_code=${topStatusCode}, ` +
-      `response keys=[${responseKeys.join(',')}], message=${topMessage || 'none'}. ` +
-      `Full response: ${JSON.stringify(trackingResult)}`
+      `response keys=[${responseKeys.join(',')}], message=${topMessage || 'none'}.`
     );
     return {
       success: false,
@@ -1442,6 +1433,11 @@ module.exports.recoverIThinkBooking = async (req, res) => {
   if (req.body?.confirmedNoShipment !== true) {
     return res.status(400).json({ success: false, message: 'Confirm that iThink has no shipment for this order.' });
   }
+  const logistics = String(req.body.logistics || '').trim().toLowerCase();
+  const serviceType = String(req.body.s_type || 'surface').trim().toLowerCase();
+  if (logistics && (!/^[a-z0-9 _-]{1,48}$/.test(logistics) || !/^[a-z0-9 _-]{1,32}$/.test(serviceType))) {
+    return res.status(400).json({ success: false, message: 'Choose an available courier service.' });
+  }
   try {
     const order = await Order.findByPk(req.params.id, {
       attributes: ['id', 'status', 'shipping_waybill', 'tracking_number', 'shipping_sync_status', 'shipping_sync_error'],
@@ -1466,6 +1462,7 @@ module.exports.recoverIThinkBooking = async (req, res) => {
     try {
       await enqueue('shipping:sync-order', {
         orderId: order.id, auto: false,
+        ...(logistics ? { logistics, serviceType } : {}),
         recovery: { reviewedError: queuedError, reviewedBy: req.user?.id },
       }, { attempts: 3, backoff: { type: 'fixed', delay: 5000 }, requireProcessor: true });
     } catch (error) {
@@ -1524,11 +1521,27 @@ module.exports.syncSingleOrderWithShipping = async (req, res) => {
   }
 };
 
+module.exports.refreshOrderTracking = async (req, res) => {
+  try {
+    const order = await Order.findByPk(req.params.id);
+    if (!order) return res.status(404).json({ success: false, message: 'Order not found.' });
+    const result = await module.exports.updateOrderStatusFromShipping(order, null, null, null, { refreshLabel: false });
+    if (!result.success) return res.status(422).json({ success: false, message: result.error });
+    return res.json({ ...result, status: order.status, checkedAt: order.shipping_last_synced_at });
+  } catch (error) {
+    logger.error('Manual AWB refresh failed:', error.message);
+    return res.status(500).json({ success: false, message: 'Could not refresh the courier status.' });
+  }
+};
+
 // Scheduled fallback for shipments whose courier status has gone stale.
 module.exports.refreshStaleShipments = async ({ staleBefore, limit = 100 }) => {
   const orders = await Order.findAll({
     where: {
-      shipping_waybill: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: '' }] },
+      [Op.and]: [{ [Op.or]: [
+        { shipping_waybill: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: '' }] } },
+        { tracking_number: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: '' }] } },
+      ] }],
       status: { [Op.in]: ['confirmed', 'processing', 'booked', 'pickup initiated', 'manifested',
         'in transit', 'shipped', 'out for delivery', 'undelivered', 'rto', 'exception'] },
       order_number: { [Op.notLike]: '%TEST%' },

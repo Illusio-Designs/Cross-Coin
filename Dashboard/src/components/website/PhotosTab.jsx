@@ -1,5 +1,6 @@
 // Website → Photos: every picture the site stores, where it is used, and
 // which ones are used nowhere (safe to delete).
+import { Button as BoardAction } from '../base/buttons/button';
 import { useEffect, useState } from 'react';
 import { websiteService } from '../../services';
 import { showSuccess, showError, showWarning } from '../../utils/toastNotification';
@@ -118,8 +119,8 @@ export default function PhotosTab({ q, registerAction }) {
       ) : (
         <>
           <a className="web-btn web-btn--primary" href={current.url} target="_blank" rel="noopener noreferrer">Open full size ↗</a>
-          <button type="button" className="web-btn" onClick={copy}>{copied ? 'Link copied' : 'Copy link'}</button>
-          {!current.use_count && <button type="button" className="web-btn web-btn--danger" disabled={!complete || busy} onClick={() => setConfirm('one')}>Delete</button>}
+          <BoardAction variant="secondary" wrapLabel={false} type="button" className="web-btn" onClick={copy}>{copied ? 'Link copied' : 'Copy link'}</BoardAction>
+          {!current.use_count && <BoardAction variant="danger" wrapLabel={false} type="button" className="web-btn web-btn--danger" disabled={!complete || busy} onClick={() => setConfirm('one')}>Delete</BoardAction>}
         </>
       ))}
     >
@@ -139,7 +140,7 @@ export default function PhotosTab({ q, registerAction }) {
                   <span className="web-label">{label}</span>
                   <ul>
                     {current.uses[k].slice(0, 12).map((u) => (
-                      <li key={u.id}><button type="button" className="web-link" onClick={() => openUse(k, u.id)}>{u.label || `#${u.id}`}</button></li>
+                      <li key={u.id}><BoardAction variant="ghost" wrapLabel={false} type="button" className="web-link" onClick={() => openUse(k, u.id)}>{u.label || `#${u.id}`}</BoardAction></li>
                     ))}
                     {current.uses[k].length > 12 && <li className="web-muted">and {current.uses[k].length - 12} more</li>}
                   </ul>
@@ -163,7 +164,7 @@ export default function PhotosTab({ q, registerAction }) {
       {usage === 'unused' && unusedOnPage.length > 1 && complete && (
         confirm === 'page'
           ? <ConfirmBar message={<>Delete all <b>{unusedOnPage.length}</b> unused photos on this page? This can’t be undone.</>} confirmLabel="Delete all" cancelLabel="Keep" busy={busy} onConfirm={() => del(unusedOnPage.map((m) => m.key))} onCancel={() => setConfirm(null)} />
-          : <div className="web-bulk"><span>{plural(unusedOnPage.length, 'photo')} on this page are not used anywhere.</span><button type="button" className="web-btn web-btn--danger web-btn--sm" onClick={() => setConfirm('page')}>Delete these {unusedOnPage.length}</button></div>
+          : <div className="web-bulk"><span>{plural(unusedOnPage.length, 'photo')} on this page are not used anywhere.</span><BoardAction variant="danger" size="small" wrapLabel={false} type="button" className="web-btn web-btn--danger web-btn--sm" onClick={() => setConfirm('page')}>Delete these {unusedOnPage.length}</BoardAction></div>
       )}
       <WebBody panel={panel}>
         <WebGridState

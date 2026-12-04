@@ -10,6 +10,7 @@
  * seo-global → Store details (seo-health / seo-bulk open To fix).
  * Styles: styles/dashboard/seo.css (.seo-*) on top of website.css (.web-*).
  */
+import { Button as BoardAction } from '../base/buttons/button';
 import { NativeTable } from '../base/table/table';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
@@ -227,7 +228,7 @@ function ToFix({ o, loading, error, q, onRetry, onFixPage }) {
     <section className={`seo-card${loading ? ' is-stale' : ''}`} aria-busy={loading || undefined}>
       <div className="seo-card-head">
         <span className="seo-card-title"><b>What Google is missing</b><span>Best sellers first. Each item still shows on Google using the store’s defaults; its own title and description do better.</span></span>
-        {productCount > 0 && <button type="button" className="web-btn web-btn--primary" onClick={() => goToView('products', 'seo=1')}>Fix {n(productCount)} product{productCount === 1 ? '' : 's'} in bulk →</button>}
+        {productCount > 0 && <BoardAction variant="primary" wrapLabel={false} type="button" className="web-btn web-btn--primary" onClick={() => goToView('products', 'seo=1')}>Fix {n(productCount)} product{productCount === 1 ? '' : 's'} in bulk →</BoardAction>}
       </div>
       {!rows.length ? (
         <EmptyState title={q ? 'Nothing matches' : 'Nothing to fix'} description={q ? 'Try another search.' : 'Every product, category, page and post has its own title and description.'} />
@@ -242,7 +243,7 @@ function ToFix({ o, loading, error, q, onRetry, onFixPage }) {
                   <td>{TYPE_LABEL[r.type]}</td>
                   <td><span className="seo-gaps">{r.gaps.map((g) => <StatusPill key={g} tone="needs" size="sm">{g}</StatusPill>)}</span></td>
                   <td className="num">{r.sold == null ? '—' : n(r.sold)}</td>
-                  <td className="act"><button type="button" className="web-btn web-btn--sm" onClick={() => fix(r)}>Fix</button></td>
+                  <td className="act"><BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-btn web-btn--sm" onClick={() => fix(r)}>Fix</BoardAction></td>
                 </tr>
               ))}
             </tbody>
@@ -370,9 +371,9 @@ function Pages({ brand, brandId, q, openName, onOpened, onChanged }) {
         <ConfirmBar message={<>Delete the SEO for <b>{form.original}</b>? The page falls back to the store’s default title.</>} confirmLabel="Delete" cancelLabel="Keep" busy={saving} onConfirm={remove} onCancel={() => setConfirmDel(false)} />
       ) : (
         <>
-          <button type="button" className="web-btn web-btn--primary" onClick={save} disabled={saving || form.loading}>{saving ? 'Saving…' : 'Save'}</button>
+          <BoardAction variant="primary" wrapLabel={false} type="button" className="web-btn web-btn--primary" onClick={save} disabled={saving || form.loading}>{saving ? 'Saving…' : 'Save'}</BoardAction>
           {form.original && <ViewOnSite url={siteUrl(brand, pagePath(form.row || { page_name: form.original }))} />}
-          {form.original && <button type="button" className="web-btn web-btn--danger" onClick={() => setConfirmDel(true)} disabled={saving}>Delete</button>}
+          {form.original && <BoardAction variant="danger" wrapLabel={false} type="button" className="web-btn web-btn--danger" onClick={() => setConfirmDel(true)} disabled={saving}>Delete</BoardAction>}
         </>
       ))}
     >
@@ -608,8 +609,8 @@ function Faqs({ brand, brandId, q, onChanged }) {
         <ConfirmBar message={<>Delete this question? It disappears from the site.</>} confirmLabel="Delete" cancelLabel="Keep" busy={saving} onConfirm={remove} onCancel={() => setConfirmDel(false)} />
       ) : (
         <>
-          <button type="button" className="web-btn web-btn--primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
-          {form.id && <button type="button" className="web-btn web-btn--danger" onClick={() => setConfirmDel(true)} disabled={saving}>Delete</button>}
+          <BoardAction variant="primary" wrapLabel={false} type="button" className="web-btn web-btn--primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</BoardAction>
+          {form.id && <BoardAction variant="danger" wrapLabel={false} type="button" className="web-btn web-btn--danger" onClick={() => setConfirmDel(true)} disabled={saving}>Delete</BoardAction>}
         </>
       ))}
     >
@@ -671,7 +672,7 @@ function Faqs({ brand, brandId, q, onChanged }) {
               <EmptyState
                 title={q ? 'No questions match' : 'No FAQs yet'}
                 description={q ? 'Try another search.' : 'Add 3–5 whole-site questions (returns, delivery time, sizes). Google can show them right under your link.'}
-                action={!q ? <button type="button" className="web-btn web-btn--primary" onClick={() => openNew()}>+ Question</button> : null}
+                action={!q ? <BoardAction variant="primary" wrapLabel={false} type="button" className="web-btn web-btn--primary" onClick={() => openNew()}>+ Question</BoardAction> : null}
               />
             ) : (
               <>
@@ -681,7 +682,7 @@ function Faqs({ brand, brandId, q, onChanged }) {
                     <div key={g.key} className={`seo-card${list.loading ? ' is-stale' : ''}`}>
                       <div className="seo-card-head">
                         <span className="seo-card-title"><b>{title}</b><span>{note}</span></span>
-                        <button type="button" className="web-btn web-btn--sm" onClick={() => openNew(presetFor(g))}>+ Question</button>
+                        <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-btn web-btn--sm" onClick={() => openNew(presetFor(g))}>+ Question</BoardAction>
                       </div>
                       <ul className="seo-faqs">
                         {g.items.map((f, i) => (
@@ -703,8 +704,8 @@ function Faqs({ brand, brandId, q, onChanged }) {
                             <StatusPill tone={f.is_active ? 'done' : 'neutral'} size="sm">{f.is_active ? 'Live' : 'Hidden'}</StatusPill>
                             {g.items.length > 1 && !q && (
                               <span className="web-move">
-                                <button type="button" className="web-icon-btn" aria-label="Show earlier" disabled={i === 0} onClick={() => reorder(g, i, i - 1)}><HugeiconsIcon icon={ArrowUp01Icon} size={16} strokeWidth={2} /></button>
-                                <button type="button" className="web-icon-btn" aria-label="Show later" disabled={i === g.items.length - 1} onClick={() => reorder(g, i, i + 1)}><HugeiconsIcon icon={ArrowDown01Icon} size={16} strokeWidth={2} /></button>
+                                <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-icon-btn" aria-label="Show earlier" disabled={i === 0} onClick={() => reorder(g, i, i - 1)}><HugeiconsIcon icon={ArrowUp01Icon} size={16} strokeWidth={2} /></BoardAction>
+                                <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-icon-btn" aria-label="Show later" disabled={i === g.items.length - 1} onClick={() => reorder(g, i, i + 1)}><HugeiconsIcon icon={ArrowDown01Icon} size={16} strokeWidth={2} /></BoardAction>
                               </span>
                             )}
                           </li>
@@ -840,9 +841,9 @@ function StoreDetails({ brand, brandId }) {
           <b>Saved for {storeName} only</b>
           <span>Each store keeps its own details. Changes show on the store within a minute.</span>
           {msg && <span className="web-form-err" role="alert">{msg}</span>}
-          <button type="button" className="web-btn web-btn--primary" onClick={save} disabled={saving || !dirty.length}>
+          <BoardAction variant="primary" wrapLabel={false} type="button" className="web-btn web-btn--primary" onClick={save} disabled={saving || !dirty.length}>
             {saving ? 'Saving…' : dirty.length ? `Save ${dirty.length} change${dirty.length === 1 ? '' : 's'}` : 'No changes'}
-          </button>
+          </BoardAction>
         </div>
       </aside>
     </div>

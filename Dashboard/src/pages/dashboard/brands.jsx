@@ -1,5 +1,6 @@
 // When accessed directly as a Next.js page, redirect to dashboard shell
 export { default } from './index';
+import { Button as BoardAction } from '../../components/base/buttons/button';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { showSuccess, showError } from '../../utils/toastNotification';
@@ -131,16 +132,16 @@ function FieldInput({ f, value, onChange, secretState, onSecret, error, disabled
           ? <input id={id} type="file" accept=".json,application/json" onChange={selectSecretFile} aria-invalid={!!(error || fileError)} disabled={disabled} />
           : <input id={id} type="password" autoComplete="new-password" value={value ?? ''} onChange={(e) => onChange(e.target.value)}
               placeholder="Paste the new value" aria-invalid={!!error} disabled={disabled} />}
-        <button type="button" className="oss-btn oss-btn--sm oss-btn--quiet" onClick={() => { setFileError(''); onSecret(null); }}>Cancel</button>
+        <BoardAction variant="ghost" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm oss-btn--quiet" onClick={() => { setFileError(''); onSecret(null); }}>Cancel</BoardAction>
       </span>
     ) : (
       <span className="oss-inline">
         <input id={id} value={secretState === 'remove' ? 'Will be removed on save' : (f.isSet ? f.value : 'Not set')} readOnly className="oss-masked" />
-        <button type="button" className="oss-btn oss-btn--sm" disabled={disabled}
-          onClick={() => { setFileError(''); onSecret('replace'); }}>{f.isSet ? 'Replace' : 'Add'}</button>
+        <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm" disabled={disabled}
+          onClick={() => { setFileError(''); onSecret('replace'); }}>{f.isSet ? 'Replace' : 'Add'}</BoardAction>
         {f.isSet && f.source === 'brand' && (secretState === 'remove'
-          ? <button type="button" className="oss-btn oss-btn--sm oss-btn--quiet" onClick={() => onSecret(null)}>Keep</button>
-          : <button type="button" className="oss-btn oss-btn--sm oss-btn--quiet" disabled={disabled} onClick={() => onSecret('remove')}>Remove</button>)}
+          ? <BoardAction variant="ghost" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm oss-btn--quiet" onClick={() => onSecret(null)}>Keep</BoardAction>
+          : <BoardAction variant="ghost" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm oss-btn--quiet" disabled={disabled} onClick={() => onSecret('remove')}>Remove</BoardAction>)}
       </span>
     );
   } else if (f.readOnly) {
@@ -197,36 +198,36 @@ function SectionTest({ tab, brand, form }) {
   };
   let button = null;
   if (tab === 'payments') {
-    button = <button type="button" className="oss-btn" disabled={busy} onClick={() => run(() => brandSettingsService.testRazorpay(brand.id))}>{busy ? 'Checking…' : 'Test Razorpay keys'}</button>;
+    button = <BoardAction variant="secondary" wrapLabel={false} type="button" className="oss-btn" disabled={busy} onClick={() => run(() => brandSettingsService.testRazorpay(brand.id))}>{busy ? 'Checking…' : 'Test Razorpay keys'}</BoardAction>;
   } else if (tab === 'shipping') {
     const has = form?.fields?.some((f) => f.key === 'ITHINK_PICKUP_ADDRESS_ID' && f.isSet);
     if (has) button = (
-      <button type="button" className="oss-btn" disabled={busy} onClick={() => run(async () => {
+      <BoardAction variant="secondary" wrapLabel={false} type="button" className="oss-btn" disabled={busy} onClick={() => run(async () => {
         const r = await brandSettingsService.listIThinkWarehouses(brand.id);
         return { ok: !!r?.success, message: r?.success ? `iThink found pickup warehouse ${r.warehouse_id} for these keys.` : (r?.message || 'iThink didn’t find the warehouse.') };
-      })}>{busy ? 'Checking…' : 'Check pickup warehouse'}</button>
+      })}>{busy ? 'Checking…' : 'Check pickup warehouse'}</BoardAction>
     );
   } else if (tab === 'tracking') {
     button = (
       <span className="oss-inline oss-inline--test">
-        <button type="button" className="oss-btn" disabled={busy} onClick={() => run(async () => {
+        <BoardAction variant="secondary" wrapLabel={false} type="button" className="oss-btn" disabled={busy} onClick={() => run(async () => {
           const r = await facebookCapiService.runTest(brand.slug);
           const got = r?.result?.events_received;
           return { ok: !!got, message: got ? `Meta received the test event — the pixel and token work.` : (r?.error || r?.message || 'Meta didn’t confirm the test event — check the pixel ID and token.') };
-        })}>{busy ? 'Checking…' : 'Check Meta pixel'}</button>
-        <button type="button" className="oss-btn" disabled={busy} onClick={() => run(async () => {
+        })}>{busy ? 'Checking…' : 'Check Meta pixel'}</BoardAction>
+        <BoardAction variant="secondary" wrapLabel={false} type="button" className="oss-btn" disabled={busy} onClick={() => run(async () => {
           const r = await brandSettingsService.testMetaAds(brand.id);
           return { ok: !!r?.ok, message: r?.message || 'Meta didn’t answer — try again in a minute.' };
-        })}>{busy ? 'Checking…' : 'Check ad account access'}</button>
-        <button type="button" className="oss-btn" disabled={busy} onClick={() => run(async () => {
+        })}>{busy ? 'Checking…' : 'Check ad account access'}</BoardAction>
+        <BoardAction variant="secondary" wrapLabel={false} type="button" className="oss-btn" disabled={busy} onClick={() => run(async () => {
           const r = await googleAnalyticsService.runTest(brand.slug);
           return { ok: !!r?.ok, message: r?.message || 'Google didn’t answer — try again in a minute.' };
-        })}>{busy ? 'Checking…' : 'Check Google Analytics'}</button>
+        })}>{busy ? 'Checking…' : 'Check Google Analytics'}</BoardAction>
         {form?.fields?.some((f) => f.key === 'GOOGLE_ADS_CUSTOMER_ID') && (
-          <button type="button" className="oss-btn" disabled={busy}
+          <BoardAction variant="secondary" wrapLabel={false} type="button" className="oss-btn" disabled={busy}
             onClick={() => run(() => brandSettingsService.testGoogleAds(brand.id))}>
             {busy ? 'Checking…' : 'Check Google Ads reporting'}
-          </button>
+          </BoardAction>
         )}
       </span>
     );
@@ -262,7 +263,7 @@ function OtherSettings({ form, draft, setDraft, removed, setRemoved, errors }) {
               onCancel={() => setConfirmUnused(false)}
               onConfirm={() => { setRemoved((s) => { const n = new Set(s); unused.forEach((o) => n.add(o.key)); return n; }); setConfirmUnused(false); }} />
           ) : (
-            <button type="button" className="oss-btn oss-btn--sm" onClick={() => setConfirmUnused(true)}>Remove unused settings</button>
+            <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm" onClick={() => setConfirmUnused(true)}>Remove unused settings</BoardAction>
           )}
         </div>
       )}
@@ -280,8 +281,8 @@ function OtherSettings({ form, draft, setDraft, removed, setRemoved, errors }) {
               {errors[o.key] || (o.label ? <span className="oss-mono">{o.key}</span> : o.description) || ''}
               {' '}
               {removed.has(o.key)
-                ? <button type="button" className="oss-link" onClick={() => setRemoved((s) => { const n = new Set(s); n.delete(o.key); return n; })}>Keep it</button>
-                : <button type="button" className="oss-link" onClick={() => setConfirmKey(o.key)}>Remove</button>}
+                ? <BoardAction variant="ghost" wrapLabel={false} type="button" className="oss-link" onClick={() => setRemoved((s) => { const n = new Set(s); n.delete(o.key); return n; })}>Keep it</BoardAction>
+                : <BoardAction variant="ghost" wrapLabel={false} type="button" className="oss-link" onClick={() => setConfirmKey(o.key)}>Remove</BoardAction>}
             </small>
             {confirmKey === o.key && (
               <ConfirmBar message={<>Remove <b>{o.key}</b> when you save? The backend falls back to its default.</>} confirmLabel="Remove" cancelLabel="Keep"
@@ -293,7 +294,7 @@ function OtherSettings({ form, draft, setDraft, removed, setRemoved, errors }) {
           <div key={k} className="oss-field">
             <label><span className="oss-mono">{k.slice(4)}</span> <StatusPill tone="progress" size="sm">new</StatusPill></label>
             <input value={draft[k]} onChange={(e) => setDraft((d) => ({ ...d, [k]: e.target.value }))} />
-            <small><button type="button" className="oss-link" onClick={() => setDraft((d) => { const n = { ...d }; delete n[k]; return n; })}>Don’t add</button></small>
+            <small><BoardAction variant="ghost" wrapLabel={false} type="button" className="oss-link" onClick={() => setDraft((d) => { const n = { ...d }; delete n[k]; return n; })}>Don’t add</BoardAction></small>
           </div>
         ))}
       </div>
@@ -301,12 +302,12 @@ function OtherSettings({ form, draft, setDraft, removed, setRemoved, errors }) {
         <div className="oss-inline oss-add">
           <input value={newKey} onChange={(e) => setNewKey(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, ''))} placeholder="KEY, e.g. GTM_ID" aria-label="New setting key" className="oss-mono" />
           <input value={newVal} onChange={(e) => setNewVal(e.target.value)} placeholder="Value" aria-label="New setting value" />
-          <button type="button" className="oss-btn oss-btn--sm" disabled={!newKey || other.some((o) => o.key === newKey) || (form?.fields || []).some((f) => f.key === newKey)}
-            onClick={() => { setDraft((d) => ({ ...d, [`new:${newKey}`]: newVal })); setNewKey(''); setNewVal(''); setAdding(false); }}>Add</button>
-          <button type="button" className="oss-btn oss-btn--sm oss-btn--quiet" onClick={() => setAdding(false)}>Cancel</button>
+          <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm" disabled={!newKey || other.some((o) => o.key === newKey) || (form?.fields || []).some((f) => f.key === newKey)}
+            onClick={() => { setDraft((d) => ({ ...d, [`new:${newKey}`]: newVal })); setNewKey(''); setNewVal(''); setAdding(false); }}>Add</BoardAction>
+          <BoardAction variant="ghost" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm oss-btn--quiet" onClick={() => setAdding(false)}>Cancel</BoardAction>
         </div>
       ) : (
-        <button type="button" className="oss-btn oss-btn--sm" onClick={() => setAdding(true)}>+ Add a setting</button>
+        <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm" onClick={() => setAdding(true)}>+ Add a setting</BoardAction>
       )}
     </details>
   );
@@ -345,7 +346,7 @@ function RecentChanges({ brandId, initial }) {
           </li>
         ))}
       </ul>
-      {more && <button type="button" className="oss-btn oss-btn--sm oss-btn--quiet" disabled={loading} onClick={loadMore}>{loading ? 'Loading…' : 'Show older changes'}</button>}
+      {more && <BoardAction variant="ghost" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm oss-btn--quiet" disabled={loading} onClick={loadMore}>{loading ? 'Loading…' : 'Show older changes'}</BoardAction>}
     </>
   );
 }
@@ -439,12 +440,12 @@ function GeneralSettings({ onDirty }) {
                     }}
                     error={errors[f.key]} disabled={!!copying} />
                   {from ? (
-                    <small className="oss-general-note is-on">{from.name}’s value will be used for all stores when you save. <button type="button" className="oss-link" onClick={() => setCopyFrom((c) => { const n = { ...c }; delete n[f.key]; return n; })}>Undo</button></small>
+                    <small className="oss-general-note is-on">{from.name}’s value will be used for all stores when you save. <BoardAction variant="ghost" wrapLabel={false} type="button" className="oss-link" onClick={() => setCopyFrom((c) => { const n = { ...c }; delete n[f.key]; return n; })}>Undo</BoardAction></small>
                   ) : !f.isSet && f.stores.length > 0 ? (
                     <small className="oss-general-note">
                       Not set for all stores yet — {f.stores.map((s) => `${s.name} (${s.value})`).join(', ')} {f.stores.length === 1 ? 'uses its own' : 'use their own'}.{' '}
                       {f.stores.map((s) => (
-                        <button key={s.brandId} type="button" className="oss-link" onClick={() => copyStore(g, f, s.brandId)}>Use {s.name}’s {g.name === 'Meta' ? 'value' : g.name.replace(/ \(.*\)$/, '')} for all stores</button>
+                        <BoardAction variant="ghost" wrapLabel={false} key={s.brandId} type="button" className="oss-link" onClick={() => copyStore(g, f, s.brandId)}>Use {s.name}’s {g.name === 'Meta' ? 'value' : g.name.replace(/ \(.*\)$/, '')} for all stores</BoardAction>
                       ))}
                     </small>
                   ) : f.isSet && f.stores.length > 0 ? (
@@ -458,8 +459,8 @@ function GeneralSettings({ onDirty }) {
       ))}
 
       <div className="oss-row-end oss-general-save">
-        {dirtyCount > 0 && <button type="button" className="oss-btn oss-btn--quiet" onClick={reset} disabled={saving}>Discard</button>}
-        <button type="button" className="oss-btn oss-btn--main" onClick={save} disabled={!dirtyCount || saving}>{saving ? 'Saving…' : dirtyCount ? `Save ${dirtyCount} change${dirtyCount === 1 ? '' : 's'}` : 'Saved'}</button>
+        {dirtyCount > 0 && <BoardAction variant="ghost" wrapLabel={false} type="button" className="oss-btn oss-btn--quiet" onClick={reset} disabled={saving}>Discard</BoardAction>}
+        <BoardAction variant="secondary" wrapLabel={false} type="button" className="oss-btn oss-btn--main" onClick={save} disabled={!dirtyCount || saving}>{saving ? 'Saving…' : dirtyCount ? `Save ${dirtyCount} change${dirtyCount === 1 ? '' : 's'}` : 'Saved'}</BoardAction>
       </div>
 
       {(data?.audit || []).length > 0 && (
@@ -669,7 +670,7 @@ export function BrandManager() {
       <PageHeader
         title="Brands"
         description="Each store’s name, contact, tax and keys — plain forms instead of key = value lists."
-        actions={<button type="button" className="oss-btn oss-btn--main" onClick={() => setCreating((v) => !v)}>{creating ? 'Close' : '+ Add brand'}</button>}
+        actions={<BoardAction variant="secondary" wrapLabel={false} type="button" className="oss-btn oss-btn--main" onClick={() => setCreating((v) => !v)}>{creating ? 'Close' : '+ Add brand'}</BoardAction>}
       />
 
       {creating && (
@@ -685,8 +686,8 @@ export function BrandManager() {
             ))}
           </div>
           <div className="oss-row-end">
-            <button type="button" className="oss-btn oss-btn--quiet" onClick={() => setCreating(false)}>Cancel</button>
-            <button type="submit" className="oss-btn oss-btn--main">Add brand</button>
+            <BoardAction variant="ghost" wrapLabel={false} type="button" className="oss-btn oss-btn--quiet" onClick={() => setCreating(false)}>Cancel</BoardAction>
+            <BoardAction variant="secondary" wrapLabel={false} type="submit" className="oss-btn oss-btn--main">Add brand</BoardAction>
           </div>
         </form>
       )}
@@ -714,7 +715,7 @@ export function BrandManager() {
       ) : listQuery.error && !brands.length ? (
         <ErrorState message={`Couldn’t load brands — ${listQuery.error?.message || 'the server didn’t answer'}.`} onRetry={listQuery.refetch} retrying={listQuery.isFetching} />
       ) : !brand ? (
-        <EmptyState title="No brands yet" description="Add your first brand to start selling under it." action={<button type="button" className="oss-btn oss-btn--main" onClick={() => setCreating(true)}>+ Add brand</button>} />
+        <EmptyState title="No brands yet" description="Add your first brand to start selling under it." action={<BoardAction variant="secondary" wrapLabel={false} type="button" className="oss-btn oss-btn--main" onClick={() => setCreating(true)}>+ Add brand</BoardAction>} />
       ) : (
         <div className="oss-split">
           <nav aria-label="Brands" className="oss-card oss-brandlist">
@@ -757,8 +758,8 @@ export function BrandManager() {
               </div>
               <div className="oss-inline">
                 <StatusPill tone={brand.status === 'active' ? 'done' : 'neutral'} dot>{brand.status === 'active' ? 'Live' : 'Hidden'}</StatusPill>
-                <button type="button" className="oss-btn oss-btn--sm" onClick={toggleStatus}>{brand.status === 'active' ? 'Hide store' : 'Make live'}</button>
-                <button type="button" className="oss-btn oss-btn--sm oss-btn--danger" onClick={() => setConfirm('delete')}>Delete</button>
+                <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm" onClick={toggleStatus}>{brand.status === 'active' ? 'Hide store' : 'Make live'}</BoardAction>
+                <BoardAction variant="danger" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm oss-btn--danger" onClick={() => setConfirm('delete')}>Delete</BoardAction>
               </div>
             </div>
             {confirm === 'delete' && (
@@ -808,7 +809,7 @@ export function BrandManager() {
                         <div className="oss-feeds">
                           <span className="mut oss-small">Links for Google, Meta and Search Console:</span>
                           {[['Google feed', '/google-merchant.xml'], ['Facebook catalogue', '/facebook-catalog.xml'], ['Sitemap', '/sitemap.xml']].map(([l, p]) => (
-                            <button key={p} type="button" className="oss-btn oss-btn--sm" onClick={() => copy(`https://${host}${p}`)} title={`https://${host}${p}`}>Copy {l} link</button>
+                            <BoardAction variant="secondary" size="small" wrapLabel={false} key={p} type="button" className="oss-btn oss-btn--sm" onClick={() => copy(`https://${host}${p}`)} title={`https://${host}${p}`}>Copy {l} link</BoardAction>
                           ))}
                         </div>
                       )}
@@ -835,10 +836,10 @@ export function BrandManager() {
                   <div className="oss-section-foot">
                     <SectionTest tab={section.key} brand={brandRecord.id ? brandRecord : brand} form={form} />
                     <span className="oss-inline">
-                      {dirtyCount > 0 && <button type="button" className="oss-btn oss-btn--quiet" onClick={resetDrafts} disabled={saving}>Undo changes</button>}
-                      <button type="button" className="oss-btn oss-btn--main" onClick={save} disabled={saving || !dirtyCount}>
+                      {dirtyCount > 0 && <BoardAction variant="ghost" wrapLabel={false} type="button" className="oss-btn oss-btn--quiet" onClick={resetDrafts} disabled={saving}>Undo changes</BoardAction>}
+                      <BoardAction variant="secondary" wrapLabel={false} type="button" className="oss-btn oss-btn--main" onClick={save} disabled={saving || !dirtyCount}>
                         {saving ? 'Saving…' : dirtyCount ? `Save ${dirtyCount} change${dirtyCount === 1 ? '' : 's'}` : 'Saved'}
-                      </button>
+                      </BoardAction>
                     </span>
                   </div>
                 </>

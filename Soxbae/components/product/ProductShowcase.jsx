@@ -1,5 +1,6 @@
 'use client';
 
+import { ga4Product } from '../../utils/ecommerceTracking';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { preload } from 'react-dom';
 import TrustBadges from '@/components/product/TrustBadges';
@@ -109,7 +110,7 @@ export default function ProductShowcase({ product, initialColor, bundleTiers = [
       value: Number(product.price ?? 0),
       currency: 'INR',
       contents: [{ id: String(product.id), quantity: 1 }],
-    });
+    }, { gaItems: [ga4Product(product, product.price, 1, colorNames[color])] });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product?.id]);
 

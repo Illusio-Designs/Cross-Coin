@@ -8,7 +8,7 @@ import {
   removeFromCart as apiRemoveFromCart,
   clearCart as apiClearCart,
 } from '@/lib/api/cart';
-import { trackCartRemoval } from '@/utils/ecommerceTracking';
+import { ga4Product, trackCartRemoval } from '@/utils/ecommerceTracking';
 import { fbTrack, googleEvent } from '@/utils/pixel';
 
 const CartContext = createContext(null);
@@ -213,7 +213,7 @@ export function CartProvider({ children }) {
       value: unitPrice * qty,
       currency: 'INR',
       contents: [{ id: String(product.id), quantity: qty }],
-    });
+    }, { gaItems: [ga4Product(product, unitPrice, qty, meta.color ?? product.color)] });
 
     // 1) Optimistic local insert — the item shows in the drawer INSTANTLY.
     const key = `${product.id}-${variationId ?? size}${meta.packId ? `-${meta.packId}` : ''}`;
@@ -257,7 +257,7 @@ export function CartProvider({ children }) {
       value: Number(packUnit) * perPair.length,
       currency: 'INR',
       contents: [{ id: String(product.id), quantity: perPair.length }],
-    });
+    }, { gaItems: perPair.map((pair) => ga4Product(product, packUnit, 1, pair.color)) });
 
     // Merge pairs of the same colour into one line with a quantity.
     const byVar = new Map();
