@@ -1618,7 +1618,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
               <div><dt>Messages</dt><dd>{activeConv.opted_out ? <Pill tone="danger">Opted out (replied STOP)</Pill> : 'Allowed'}</dd></div>
             </dl>
             <label htmlFor="wib-note" className="wib-note-label">Note for the team <span>(customer can&rsquo;t see this)</span></label>
-            <textarea id="wib-note" rows={3} value={note} onChange={(e) => setNote(e.target.value)} disabled={savingNote}
+            <TextareaBase id="wib-note" rows={3} value={note} onChange={(e) => setNote(e.target.value)} disabled={savingNote}
               placeholder="e.g. Prefers delivery after 6 pm" />
             {(note.trim() !== String(activeConv.agent_notes || '').trim()) && (
               <div className="wib-note-actions">

@@ -1,3 +1,5 @@
+import { TextareaBase } from '../../../components/base/textarea/textarea';
+import FileChooser from '../../../components/ui/FileChooser';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
@@ -194,7 +196,7 @@ function ReviewCard({ r, checked, busy, onToggle, onAct, onOpenPhoto, onSaveNote
         {editing ? (
           <div className="rvw-note-edit">
             <label htmlFor={`rvw-note-${r.id}`}>Staff note (only staff see this)</label>
-            <textarea id={`rvw-note-${r.id}`} rows={3} value={note} maxLength={2000}
+            <TextareaBase id={`rvw-note-${r.id}`} rows={3} value={note} maxLength={2000}
               onChange={(e) => setNote(e.target.value)} placeholder="e.g. Called the customer, sent a replacement." />
             <div className="rvw-row">
               <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-btn primary" onClick={saveNote} disabled={savingNote}>{savingNote ? 'Saving…' : 'Save note'}</BoardAction>
@@ -366,9 +368,10 @@ function ImportModal({ open, onClose, brands, defaultBrand, onImported }) {
             </div>
             <div className="rvw-field">
               <label className="rvw-label" htmlFor="rvw-import-file">File</label>
-              <input id="rvw-import-file" type="file" className="rvw-file"
-                accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
-                onChange={(e) => { setFile(e.target.files?.[0] || null); setErr(null); }} />
+              <FileChooser id="rvw-import-file" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
+                onFiles={([next]) => { setFile(next); setErr(null); }}>
+                {file?.name || 'Choose spreadsheet'}
+              </FileChooser>
             </div>
             {err && <p className="rvw-error" role="alert">{err}</p>}
           </>

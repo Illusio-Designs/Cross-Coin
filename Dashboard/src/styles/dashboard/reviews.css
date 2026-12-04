@@ -113,7 +113,7 @@
 }
 .rvw-note-edit { display: flex; flex-direction: column; gap: 6px; }
 .rvw-note-edit label { font-size: 12px; font-weight: 600; color: var(--ds-color-text-muted); }
-.rvw-note-edit textarea {
+.rvw-note-edit textarea:not([data-boardui-textarea] textarea) {
   width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; resize: vertical;
   border: 1px solid var(--ds-color-border); background: var(--ds-color-surface); color: var(--ds-color-text); font: 400 13px var(--ds-font-sans);
 }

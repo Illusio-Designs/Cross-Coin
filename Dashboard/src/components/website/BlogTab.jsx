@@ -1,3 +1,4 @@
+import { TextareaBase } from '../base/textarea/textarea';
 import FileChooser from '../ui/FileChooser';
 // Website → Blog: posts (and their categories) per store.
 import { Button as BoardAction } from '../base/buttons/button';
@@ -297,7 +298,7 @@ function Posts({ brands, brand, brandId, q, registerAction }) {
             <SeoLengthMeter value={form.seo.meta_title || ''} type="title" />
           </WebField>
           <WebField label="Description in Google" htmlFor="bp-md" error={form.status === 'published' && !form.seo.meta_description.trim() ? 'Missing — Google will pick random text from the post.' : null}>
-            <textarea id="bp-md" className="web-input web-textarea" rows={3} value={form.seo.meta_description} onChange={(e) => setSeo('meta_description', e.target.value)} placeholder="One or two sentences on what the reader learns." />
+            <TextareaBase id="bp-md" rows={3} value={form.seo.meta_description} onChange={(e) => setSeo('meta_description', e.target.value)} placeholder="One or two sentences on what the reader learns." />
             <SeoLengthMeter value={form.seo.meta_description || ''} type="description" />
           </WebField>
           <details className="web-details">
@@ -414,7 +415,7 @@ function Categories({ q, registerAction }) {
             <input id="bc-name" className="web-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Sock care" />
           </WebField>
           <WebField label="Description" htmlFor="bc-desc">
-            <textarea id="bc-desc" className="web-input web-textarea" rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            <TextareaBase id="bc-desc" rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </WebField>
           <WebField label="Status" htmlFor="bc-status">
             <Select value={form.status} onChange={(v) => setForm({ ...form, status: v })} options={[

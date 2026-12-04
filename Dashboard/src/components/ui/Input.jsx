@@ -2,6 +2,7 @@ import React, { useId, forwardRef } from 'react';
 import Select from './Select';
 import { Label } from '../base/input/label';
 import { inputElementClassName, inputFieldClassName } from '../base/input/input';
+import { TextareaBase } from '../base/textarea/textarea';
 import { Button as BoardButton } from '../base/buttons/button';
 
 const Input = forwardRef(({
@@ -134,25 +135,23 @@ const Input = forwardRef(({
     return (
       <div className={containerCls} data-boardui-component="">
         {labelNode}
-        <div className={`input-wrapper boardui-field-surface ${fieldSurface}`}>
-          <textarea
-            ref={ref}
-            id={fieldId}
-            value={value}
-            onChange={onChange}
-            placeholder={placeholder}
-            required={required}
-            disabled={disabled}
-            className={fieldCls}
-            rows={rows}
-            name={name}
-            aria-label={ariaLabel || label}
-            aria-invalid={!!error}
-            aria-describedby={describedById}
-            aria-required={required}
-            {...props}
-          />
-        </div>
+        <TextareaBase
+          ref={ref}
+          id={fieldId}
+          size={size === 'sm' ? 'small' : 'medium'}
+          value={value}
+          onChange={onChange}
+          placeholder={placeholder}
+          required={required}
+          disabled={disabled}
+          className={className}
+          rows={rows}
+          name={name}
+          aria-label={ariaLabel || label}
+          aria-invalid={!!error}
+          aria-describedby={describedById}
+          {...props}
+        />
         {error && <div id={errorId} className="input-error-text" role="alert">{error}</div>}
         {helperText && <div id={helperId} className="input-helper-text">{helperText}</div>}
       </div>

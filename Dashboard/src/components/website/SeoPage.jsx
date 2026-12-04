@@ -1,3 +1,6 @@
+import { TextareaBase } from '../base/textarea/textarea';
+import FileChooser from '../ui/FileChooser';
+import Input from '../ui/Input';
 /*
  * SEO — how one store shows up on Google.
  *   Score strip   → seoAdminService.overview (score, products, categories, pages, FAQs)
@@ -360,6 +363,7 @@ function Pages({ brand, brandId, q, openName, onOpened, onChanged }) {
   };
 
   const shown = form ? !hidden(form.robots) : true;
+  const invalidStructuredData = !!form?.structured_data && !isValidJson(form.structured_data);
   const panel = (
     <WebPanel
       open={!!form}
@@ -386,20 +390,20 @@ function Pages({ brand, brandId, q, openName, onOpened, onChanged }) {
           </div>
           {!form.original && (
             <WebField label="Page" htmlFor="sp-name" hint="The page’s name on the site, like home, shop, about, contact.">
-              <input id="sp-name" className="web-input" value={form.page_name} onChange={(e) => set('page_name', e.target.value)} placeholder="about" />
+              <Input id="sp-name" value={form.page_name} onChange={(e) => set('page_name', e.target.value)} placeholder="about" />
             </WebField>
           )}
           <WebField label={`Google title (${form.meta_title.length}/${tl})`} htmlFor="sp-title">
-            <input id="sp-title" className="web-input" value={form.meta_title} onChange={(e) => set('meta_title', e.target.value)} />
+            <Input id="sp-title" value={form.meta_title} onChange={(e) => set('meta_title', e.target.value)} />
             <SeoLengthMeter value={form.meta_title || ''} type="title" />
           </WebField>
           <WebField label={`Description (${form.meta_description.length}/${dl})`} htmlFor="sp-desc">
-            <textarea id="sp-desc" className="web-input web-textarea" rows={3} value={form.meta_description} onChange={(e) => set('meta_description', e.target.value)} />
+            <TextareaBase id="sp-desc" rows={3} value={form.meta_description} onChange={(e) => set('meta_description', e.target.value)} />
             <SeoLengthMeter value={form.meta_description || ''} type="description" />
           </WebField>
           <WebField label="Share picture" htmlFor="sp-img" hint="Shown on WhatsApp and Facebook links · 1200 × 630 · JPG, PNG or WEBP">
             {(imagePreview || form.imageUrl) && <div className="web-preview web-preview--og"><img src={imagePreview || form.imageUrl} alt="" /></div>}
-            <input id="sp-img" type="file" accept="image/jpeg,image/png,image/webp" className="web-file" onChange={(e) => set('image', e.target.files?.[0] || null)} />
+            <FileChooser id="sp-img" accept="image/jpeg,image/png,image/webp" onFiles={([file]) => set('image', file)}>{form.image?.name || 'Choose image'}</FileChooser>
           </WebField>
           <div className="seo-switch-row">
             <span><b>Show on Google</b><span>Turn off for pages like cart or thank-you</span></span>
@@ -411,20 +415,20 @@ function Pages({ brand, brandId, q, openName, onOpened, onChanged }) {
             {form.loading ? <SkeletonForm fields={4} label="Loading page details…" /> : (<>
             {form.original && (
               <WebField label="Page name" htmlFor="sp-name2">
-                <input id="sp-name2" className="web-input" value={form.page_name} onChange={(e) => set('page_name', e.target.value)} />
+                <Input id="sp-name2" value={form.page_name} onChange={(e) => set('page_name', e.target.value)} />
               </WebField>
             )}
             <WebField label="Main address (canonical)" htmlFor="sp-can" hint="Leave empty to use the page’s own address.">
-              <input id="sp-can" className="web-input" value={form.canonical_url} onChange={(e) => set('canonical_url', e.target.value)} />
+              <Input id="sp-can" value={form.canonical_url} onChange={(e) => set('canonical_url', e.target.value)} />
             </WebField>
             <WebField label="Keywords" htmlFor="sp-kw">
-              <input id="sp-kw" className="web-input" value={form.meta_keywords} onChange={(e) => set('meta_keywords', e.target.value)} placeholder="sports socks, ankle socks" />
+              <Input id="sp-kw" value={form.meta_keywords} onChange={(e) => set('meta_keywords', e.target.value)} placeholder="sports socks, ankle socks" />
             </WebField>
             <WebField label="Google" htmlFor="sp-robots">
               <Select value={form.robots} onChange={(v) => set('robots', v)} options={ROBOTS.map(([v, l]) => ({ value: v, label: l }))} />
             </WebField>
-            <WebField label="Structured data (JSON-LD)" htmlFor="sp-sd" error={form.structured_data && !isValidJson(form.structured_data) ? 'Not valid JSON — it won’t save until fixed.' : null}>
-              <textarea id="sp-sd" className="web-input web-textarea web-mono" rows={7} value={form.structured_data} onChange={(e) => set('structured_data', e.target.value)} placeholder='{"@context":"https://schema.org","@type":"Organization"}' />
+            <WebField label="Structured data (JSON-LD)" htmlFor="sp-sd" error={invalidStructuredData ? 'Not valid JSON — it won’t save until fixed.' : null}>
+              <TextareaBase id="sp-sd" aria-invalid={invalidStructuredData} className="font-mono" rows={7} value={form.structured_data} onChange={(e) => set('structured_data', e.target.value)} placeholder='{"@context":"https://schema.org","@type":"Organization"}' />
             </WebField>
             </>)}
           </details>

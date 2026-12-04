@@ -1,3 +1,4 @@
+import { TextareaBase } from '../base/textarea/textarea';
 import FileChooser from '../ui/FileChooser';
 // Website → Sliders: homepage slides per store, with schedule window and order.
 import { Button as BoardAction } from '../base/buttons/button';
@@ -177,7 +178,7 @@ export default function SlidersTab({ brands, brand, brandId, q, registerAction }
             <input id="sl-title" className="web-input" value={form.title} onChange={(e) => set('title', e.target.value)} placeholder="Diwali sale" />
           </WebField>
           <WebField label="Text under the title" htmlFor="sl-desc">
-            <textarea id="sl-desc" className="web-input web-textarea" rows={3} value={form.description} onChange={(e) => set('description', e.target.value)} placeholder="Up to 30% off on every pack" />
+            <TextareaBase id="sl-desc" rows={3} value={form.description} onChange={(e) => set('description', e.target.value)} placeholder="Up to 30% off on every pack" />
           </WebField>
           <div className="web-2col">
             <WebField label="Button text" htmlFor="sl-btn">

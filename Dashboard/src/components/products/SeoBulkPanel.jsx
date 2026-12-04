@@ -1,3 +1,4 @@
+import { TextareaBase } from '../base/textarea/textarea';
 import { Button as BoardAction } from '../base/buttons/button';
 import { NativeTable } from '../base/table/table';
 import { useState, useEffect, useMemo, useRef } from 'react';
@@ -171,7 +172,7 @@ export default function SeoBulkPanel({ brands = [], initialBrandId = '', onClose
                         <Counter value={valueOf(it, 'metaTitle')} max={TITLE_MAX} />
                       </td>
                       <td>
-                        <textarea className={`pst-in${gaps.has('metaDescription') ? ' is-gap' : ''}`} rows={2} value={valueOf(it, 'metaDescription')} onChange={(e) => setField(it.id, 'metaDescription', e.target.value)} placeholder="One or two sentences shoppers see in Google" aria-label={`Meta description for ${it.name}`} />
+                        <TextareaBase fieldClassName={gaps.has('metaDescription') ? 'is-gap' : undefined} rows={2} value={valueOf(it, 'metaDescription')} onChange={(e) => setField(it.id, 'metaDescription', e.target.value)} placeholder="One or two sentences shoppers see in Google" aria-label={`Meta description for ${it.name}`} />
                         <Counter value={valueOf(it, 'metaDescription')} max={DESC_MAX} />
                       </td>
                       <td>

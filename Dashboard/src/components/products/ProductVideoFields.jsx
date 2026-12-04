@@ -1,3 +1,4 @@
+import { TextareaBase } from '../base/textarea/textarea';
 import FileChooser from '../ui/FileChooser';
 import { Button as BoardAction } from '../base/buttons/button';
 import { useId, useState } from 'react';
@@ -56,7 +57,7 @@ export default function ProductVideoFields({ productId, videos = [], onChange, o
           <div className="pst-video-card" key={`${video.url}-${index}`}>
             <video src={video.url} poster={video.poster || undefined} controls playsInline preload="metadata" aria-label={`Product video ${index + 1}`} />
             <div className="pst-field"><label htmlFor={`${fieldId}-${index}-caption`}>Caption</label>
-              <textarea id={`${fieldId}-${index}-caption`} value={video.caption || ''} maxLength={300} rows={3} disabled={locked} onChange={(event) => update(index, { caption: event.target.value })} placeholder="Add a caption beneath this video" />
+              <TextareaBase id={`${fieldId}-${index}-caption`} value={video.caption || ''} maxLength={300} rows={3} disabled={locked} onChange={(event) => update(index, { caption: event.target.value })} placeholder="Add a caption beneath this video" />
             </div>
             <FileChooser accept="image/jpeg,image/png,image/webp" disabled={locked}
               onFiles={(files) => upload(files, index)}>

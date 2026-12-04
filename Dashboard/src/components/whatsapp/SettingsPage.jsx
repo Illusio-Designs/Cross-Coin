@@ -1,3 +1,6 @@
+import { parseTime } from '@internationalized/date';
+import { TimeField } from '../base/time-field/time-field';
+import { TextareaBase } from '../base/textarea/textarea';
 import { Button as BoardAction } from '../base/buttons/button';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -133,6 +136,10 @@ function State({ kind, title, text, onRetry }) {
 }
 
 const DEFAULT_SETTINGS = { away: { enabled: false, start: '10:00', end: '20:00', text: '' }, auto_order_status: { enabled: false }, opt_out_words: [] };
+function readTime(value) {
+  return /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(value) ? parseTime(value) : null;
+}
+
 function normalizeSettings(s) {
   const src = s?.settings || s || {};
   return {
@@ -407,15 +414,15 @@ export default function SettingsPage({ brandId = '', brands = [], isAdmin = fals
                 </div>
                 <form className="wpb-subform" onSubmit={saveAway}>
                   <div className="wpb-form-row">
-                    <label className="wpb-field wpb-grow">Team online from
-                      <input className="wpb-input" type="time" value={awayDraft.start} onChange={(e) => setAwayDraft((d) => ({ ...d, start: e.target.value }))} />
-                    </label>
-                    <label className="wpb-field wpb-grow">until
-                      <input className="wpb-input" type="time" value={awayDraft.end} onChange={(e) => setAwayDraft((d) => ({ ...d, end: e.target.value }))} />
-                    </label>
+                    <TimeField label="Team online from" hourCycle={24} granularity="minute"
+                      value={readTime(awayDraft.start)}
+                      onChange={(time) => setAwayDraft((d) => ({ ...d, start: time?.toString().slice(0, 5) ?? '' }))} />
+                    <TimeField label="Team online until" hourCycle={24} granularity="minute"
+                      value={readTime(awayDraft.end)}
+                      onChange={(time) => setAwayDraft((d) => ({ ...d, end: time?.toString().slice(0, 5) ?? '' }))} />
                   </div>
                   <label className="wpb-field">Away message
-                    <textarea className="wpb-input wpb-textarea" rows={3} maxLength={1000} value={awayDraft.text}
+                    <TextareaBase rows={3} maxLength={1000} value={awayDraft.text}
                       placeholder="Thanks! We’re offline now and will reply by 10 am."
                       onChange={(e) => setAwayDraft((d) => ({ ...d, text: e.target.value }))} />
                   </label>

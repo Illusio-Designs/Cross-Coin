@@ -1,3 +1,5 @@
+import { TextareaBase } from '../../../components/base/textarea/textarea';
+import FileChooser from '../../../components/ui/FileChooser';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
 import RefundAmountInput, { formatRefundAmount, validRefundAmount } from '../../../components/orders/RefundAmountInput';
 import { useEffect, useRef, useState } from 'react';
@@ -444,7 +446,7 @@ function ItemPanel({ item, onChanged, onOpenOrder }) {
             {open === 'new_address' && (
               <>
                 <label className="exc-field">Delivery address (with the 6-digit PIN)
-                  <textarea rows={4} value={addr} onChange={(e) => setAddr(e.target.value)}
+                  <TextareaBase rows={4} value={addr} onChange={(e) => setAddr(e.target.value)}
                     placeholder="House / flat, street, landmark, city, PIN code" />
                 </label>
                 <DateRangePicker label="Deliver again on" field single startDate={date} minDate={tomorrow()} onStartChange={setDate} />
@@ -488,7 +490,7 @@ function ItemPanel({ item, onChanged, onOpenOrder }) {
             {open === 'approve' && (
               <>
                 <label className="exc-field">Internal note (optional — the customer doesn’t see it)
-                  <textarea rows={2} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
+                  <TextareaBase rows={2} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
                 </label>
                 <ConfirmRow busy={busy} label="Approve & book pickup" onCancel={() => setOpen(null)}
                   onConfirm={() => run(() => returnService.approve(item.refId, { admin_note: note || undefined }), 'Approved.')} />
@@ -497,7 +499,7 @@ function ItemPanel({ item, onChanged, onOpenOrder }) {
             {open === 'reject' && (
               <>
                 <label className="exc-field">Reason — the customer will see this
-                  <textarea rows={2} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Item shows signs of use" />
+                  <TextareaBase rows={2} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Item shows signs of use" />
                 </label>
                 <ConfirmRow busy={busy} danger disabled={!note.trim()} label="Reject return" onCancel={() => setOpen(null)}
                   onConfirm={() => run(() => returnService.reject(item.refId, note.trim()), 'Return rejected.')} />
@@ -524,12 +526,15 @@ function ItemPanel({ item, onChanged, onOpenOrder }) {
               <>
                 <p className="exc-hint">Settled outside the panel (UPI, bank transfer …) or no refund needed? Clearing marks the money as refunded and takes the case off the queue.</p>
                 <label className="exc-field">Message — what was done
-                  <textarea rows={3} value={note} maxLength={450} onChange={(e) => setNote(e.target.value)}
+                  <TextareaBase rows={3} value={note} maxLength={450} onChange={(e) => setNote(e.target.value)}
                     placeholder={`e.g. Paid ${money(refund?.refundAmount)} by UPI to the customer, ref 4521…`} />
                 </label>
-                <label className="exc-field">Proof (screenshot or photo)
-                  <input type="file" accept="image/*" onChange={(e) => setProof(e.target.files?.[0] || null)} />
-                </label>
+                <div className="exc-field">
+                  <label htmlFor="exception-proof">Proof (screenshot or photo)</label>
+                  <FileChooser id="exception-proof" accept="image/*" disabled={busy} onFiles={([file]) => setProof(file)}>
+                    {proof ? 'Replace proof' : 'Choose proof'}
+                  </FileChooser>
+                </div>
                 {proof && <p className="exc-hint">{proof.name}</p>}
                 <ConfirmRow busy={busy} disabled={!note.trim() || !proof} label="Clear case" onCancel={() => setOpen(null)}
                   onConfirm={() => run(() => exceptionsService.clearCase(item.src, item.refId, note.trim(), proof), 'Case cleared.')} />
@@ -584,13 +589,12 @@ function RefundBox({ item, amount, setAmount, amountOk, busy, setBusy, setMsg, o
     [`− Restock ${money(ch.restock)}`, eligible - ch.restock],
   ];
 
-  const upload = async (e) => {
-    const file = e.target.files?.[0];
+  const upload = async ([file]) => {
     if (!file) return;
     setBusy(true); setMsg(null);
     try { await returnService.uploadProof(item.refId, file); setMsg({ ok: true, text: 'Payment screenshot uploaded.' }); }
     catch (err) { setMsg({ ok: false, text: errText(err) }); }
-    finally { setBusy(false); e.target.value = ''; onChanged(); }
+    finally { setBusy(false); onChanged(); }
   };
   const doRefund = async () => {
     setBusy(true); setMsg(null);
@@ -627,10 +631,9 @@ function RefundBox({ item, amount, setAmount, amountOk, busy, setBusy, setMsg, o
           <span>Send {formatRefundAmount(amt)} to <b>{ret.upiId || 'the customer’s UPI'}</b>, then upload the payment screenshot.</span>
           <span className="exc-box-row">
             {ret.payoutProof && <a href={ret.payoutProof} target="_blank" rel="noreferrer"><img className="exc-proof" src={ret.payoutProof} alt="UPI payment screenshot" /></a>}
-            <label className="exc-btn exc-file">
+            <FileChooser accept="image/*" busy={busy} onFiles={upload}>
               {ret.payoutProof ? 'Replace screenshot' : 'Upload screenshot'}
-              <input type="file" accept="image/*" onChange={upload} disabled={busy} />
-            </label>
+            </FileChooser>
           </span>
         </div>
       )}

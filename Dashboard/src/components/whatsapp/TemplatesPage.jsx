@@ -1,3 +1,4 @@
+import { TextareaBase } from '../base/textarea/textarea';
 import { Button as BoardAction } from '../base/buttons/button';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -249,7 +250,7 @@ function NewTemplateForm({ initial, brandId, onCancel, onCreated }) {
             <label htmlFor="wpa-nt-body">Message</label>
             <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpa-btn wpa-btn--sm" onClick={addBlank}>+ Add a blank</BoardAction>
           </div>
-          <textarea id="wpa-nt-body" ref={bodyRef} className="wpa-textarea" rows={6} value={f.body} maxLength={1100}
+          <TextareaBase id="wpa-nt-body" ref={bodyRef} rows={6} value={f.body} maxLength={1100}
             placeholder={'Hi {{1}}, our sale is live — up to 30% off till Sunday.'}
             aria-invalid={show('body') ? 'true' : 'false'}
             onChange={(e) => set('body', e.target.value)} />

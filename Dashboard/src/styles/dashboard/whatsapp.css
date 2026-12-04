@@ -857,7 +857,7 @@
 .wib-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ds-color-text-muted); }
 .wib-field input,
 .wib-products .wib-field select,
-.wib-card textarea {
+.wib-card textarea:not([data-boardui-textarea] textarea) {
   box-sizing: border-box;
   width: 100%;
   min-height: 36px;
@@ -869,7 +869,7 @@
   font: inherit;
   font-size: 13px;
 }
-.wib-field input:focus, .wib-card textarea:focus { outline: none; border-color: var(--ds-color-text); }
+.wib-field input:focus, .wib-card textarea:not([data-boardui-textarea] textarea):focus { outline: none; border-color: var(--ds-color-text); }
 
 /* ── Customer & order panel ────────────────────────────────── */
 .wib-card { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
@@ -925,7 +925,7 @@
 .wib-dl select { max-width: 170px; }
 .wib-note-label { font-size: 12px; color: var(--ds-color-text-muted); }
 .wib-note-label span { color: var(--ds-color-text-faint); }
-.wib-card textarea { resize: vertical; min-height: 64px; }
+.wib-card textarea:not([data-boardui-textarea] textarea) { resize: vertical; min-height: 64px; }
 .wib-note-actions { display: flex; justify-content: flex-end; gap: 6px; }
 
 /* ── Send products modal ───────────────────────────────────── */

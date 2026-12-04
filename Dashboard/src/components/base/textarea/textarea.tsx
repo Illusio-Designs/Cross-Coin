@@ -159,49 +159,54 @@ export function TextareaBase({
   useLayoutEffect(fit);
 
   return (
-    <AriaGroup
-      ref={groupRef}
-      className={({ isFocusWithin, isHovered, isDisabled, isInvalid }) =>
-        cx(
-          textareaStyles.field,
-          textareaStyles.fieldSize[size],
-          // Hover: idle, no focus, no disabled, no invalid
-          isHovered &&
-            !isFocusWithin &&
-            !isDisabled &&
-            !isInvalid &&
-            "ring-border-button-hover",
-          // Focus wins over hover
-          isFocusWithin &&
-            !isDisabled &&
-            !isInvalid &&
-            "ring-border-button-active",
-          // Disabled
-          isDisabled &&
-            "bg-input-disabled-background text-input-disabled-foreground",
-          // Invalid
-          isInvalid && "bg-background-tertiary-error text-foreground-icon-error",
-          ctx.fieldClassName,
-          fieldClassName,
-        )
-      }
-    >
-      <AriaTextArea
-        ref={attachRef}
-        rows={rows}
-        {...textareaProps}
-        onInput={(event) => {
-          fit();
-          onInput?.(event);
+    <div data-boardui-component="" style={{ display: "contents" }}>
+      <AriaGroup
+        ref={groupRef}
+        data-boardui-textarea=""
+        className={({ isFocusWithin, isHovered, isDisabled, isInvalid }) => {
+          const invalid = isInvalid || textareaProps["aria-invalid"] === true || textareaProps["aria-invalid"] === "true";
+          const disabled = isDisabled || textareaProps.disabled;
+          return cx(
+            textareaStyles.field,
+            textareaStyles.fieldSize[size],
+            // Hover: idle, no focus, no disabled, no invalid
+            isHovered &&
+              !isFocusWithin &&
+              !disabled &&
+              !invalid &&
+              "ring-border-button-hover",
+            // Focus wins over hover
+            isFocusWithin &&
+              !disabled &&
+              !invalid &&
+              "ring-border-button-active",
+            // Disabled
+            disabled &&
+              "bg-input-disabled-background text-input-disabled-foreground",
+            // Invalid
+            invalid && "bg-background-tertiary-error text-foreground-icon-error",
+            ctx.fieldClassName,
+            fieldClassName,
+          );
         }}
-        className={cx(
-          textareaStyles.textarea,
-          textareaStyles.resize[autoResize ? "none" : resize],
-          ctx.inputClassName,
-          className,
-        )}
-      />
-    </AriaGroup>
+      >
+        <AriaTextArea
+          ref={attachRef}
+          rows={rows}
+          {...textareaProps}
+          onInput={(event) => {
+            fit();
+            onInput?.(event);
+          }}
+          className={cx(
+            textareaStyles.textarea,
+            textareaStyles.resize[autoResize ? "none" : resize],
+            ctx.inputClassName,
+            className,
+          )}
+        />
+      </AriaGroup>
+    </div>
   );
 }
 

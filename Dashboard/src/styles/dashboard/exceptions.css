@@ -131,7 +131,7 @@
   background: var(--ds-color-surface-soft); border: 1px solid var(--ds-color-border);
 }
 .exc-field { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--ds-color-text-muted); }
-.exc-field input, .exc-field textarea {
+.exc-field input, .exc-field textarea:not([data-boardui-textarea] textarea) {
   box-sizing: border-box; width: 100%; padding: 8px 10px; border-radius: var(--ds-radius-md);
   border: 1px solid var(--ds-color-border); background: var(--ds-color-surface); color: var(--ds-color-text);
   font: 400 13px var(--ds-font-sans); resize: vertical;

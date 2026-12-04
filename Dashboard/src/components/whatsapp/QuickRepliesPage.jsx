@@ -1,3 +1,4 @@
+import { TextareaBase } from '../base/textarea/textarea';
 import { Button as BoardAction } from '../base/buttons/button';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -291,7 +292,7 @@ export default function QuickRepliesPage({ brandId = '', brands = [], isAdmin = 
             </div>
 
             <label className="wpb-field">Message
-              <textarea ref={bodyRef} className="wpb-input wpb-textarea" rows={6} value={form.body} onChange={set('body')}
+              <TextareaBase ref={bodyRef} rows={6} value={form.body} onChange={set('body')}
                 placeholder="Hi {name}, your order {order} is with {courier}. Track it here: {tracking_link}" />
             </label>
 

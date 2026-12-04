@@ -1,3 +1,4 @@
+import FileChooser from '../../../components/ui/FileChooser';
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Button, Input, Modal, Pagination, Select, Switch, Badge } from "../../../components/ui";
 import { PageHeader, Panel, StatGrid, StatTile, FilterBar, ResponsiveTable } from "../../../components/Dashboard/primitives";
@@ -13,13 +14,12 @@ import { validateForm, isFormValid } from "../../../utils/formValidation";
 import SerpPreview, { brandSiteName, brandUrl } from "../../../components/common/SerpPreview";
 import SeoLengthMeter from "../../../components/common/SeoLengthMeter";
 import { HugeiconsIcon } from '@hugeicons/react';
-import { Add01Icon, PencilEdit02Icon, Delete02Icon, Image02Icon } from '@hugeicons/core-free-icons';
+import { Add01Icon, PencilEdit02Icon, Delete02Icon } from '@hugeicons/core-free-icons';
 
 const IC = {
   add: <HugeiconsIcon icon={Add01Icon} size={16} strokeWidth={2} />,
   edit: <HugeiconsIcon icon={PencilEdit02Icon} size={16} strokeWidth={2} />,
   trash: <HugeiconsIcon icon={Delete02Icon} size={16} strokeWidth={2} />,
-  image: <HugeiconsIcon icon={Image02Icon} size={20} strokeWidth={2} />,
 };
 
 const EMPTY_FORM = {
@@ -156,21 +156,22 @@ export default function Categories() {
 
   const handleModalClose = () => { editReq.current += 1; setEditLoading(false); setIsModalOpen(false); setFormData(EMPTY_FORM); };
 
-  const handleInputChange = (e) => {
-    const { name, value, type } = e.target;
-    const newValue = type === 'file' ? e.target.files[0] : value;
-    setFormData(prev => ({ ...prev, [name]: newValue }));
+  const setFormField = (name, value) => {
+    setFormData(prev => ({ ...prev, [name]: value }));
     // Clear error for this field when user starts typing
     if (formErrors[name]) {
       setFormErrors(prev => ({ ...prev, [name]: '' }));
     }
   };
 
+  const handleInputChange = (e) => setFormField(e.target.name, e.target.value);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
 
     // Validate form
     const errors = validateForm(formData, VALIDATION_SCHEMA);
+    if (!formData.id && !formData.image) errors.image = 'Choose a category image.';
     setFormErrors(errors);
 
     if (!isFormValid(errors)) {
@@ -182,7 +183,9 @@ export default function Categories() {
       showError(firstMsg || 'Please complete the required fields.');
       // Bring the first invalid field into view + focus it.
       if (typeof document !== 'undefined') {
-        const el = document.querySelector(`[name="${firstField}"]`);
+        const el = firstField === 'image'
+          ? document.getElementById('category-image')
+          : document.querySelector(`[name="${firstField}"]`);
         if (el && typeof el.scrollIntoView === 'function') {
           el.scrollIntoView({ behavior: 'smooth', block: 'center' });
           if (typeof el.focus === 'function') el.focus({ preventScroll: true });
@@ -450,15 +453,14 @@ export default function Categories() {
               <BrandAssignment selectedBrands={formData.brandIds || []} onChange={brandIds => setFormData(prev => ({ ...prev, brandIds }))} disabled={loading} />
             </div>
             <div className="dm-field">
-              <label className="dm-label">Category Image {!formData.id && <span className="dm-required">*</span>}</label>
-              <div className="dm-file-upload">
-                <div className="dm-file-upload-icon">{IC.image}</div>
-                <div className="dm-file-upload-text">
-                  <span className="dm-file-upload-title">{formData.image instanceof File ? formData.image.name : formData.image ? "Current image" : "Choose image"}</span>
-                  <span className="dm-file-upload-sub">PNG, JPG, WEBP up to 5MB</span>
-                </div>
-                <input type="file" accept="image/*" name="image" onChange={handleInputChange} required={!formData.id} />
-              </div>
+              <label className="dm-label" htmlFor="category-image">Category Image {!formData.id && <span className="dm-required">*</span>}</label>
+              <FileChooser id="category-image" accept="image/*" disabled={loading} aria-invalid={!!formErrors.image}
+                aria-describedby={formErrors.image ? 'category-image-error' : 'category-image-hint'}
+                onFiles={([file]) => setFormField('image', file)}>
+                {formData.image instanceof File ? formData.image.name : formData.image ? 'Replace image' : 'Choose image'}
+              </FileChooser>
+              <span id="category-image-hint" className="dm-file-upload-sub">PNG, JPG, WEBP up to 5MB</span>
+              {formErrors.image && <span id="category-image-error" className="input-error-text" role="alert">{formErrors.image}</span>}
               {formData.image && (
                 <div className="dm-img-preview">
                   <img

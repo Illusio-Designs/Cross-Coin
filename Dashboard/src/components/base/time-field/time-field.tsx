@@ -66,47 +66,49 @@ export function TimeField<T extends TimeValue>({
   ...props
 }: TimeFieldProps<T>) {
   return (
-    <AriaTimeField {...props} className={cx("group flex w-full flex-col items-start gap-1", className)}>
-      {({ isInvalid }) => (
-        <>
-          {label ? (
-            <Label isRequired={props.isRequired} isInvalid={isInvalid} tooltip={tooltip}>
-              {label}
-            </Label>
-          ) : null}
-          <div className="relative w-full">
-            <AriaDateInput
-              className={(state) =>
-                cx(
-                  inputFieldClassName(state, size),
-                  // Inline, not flex: React Aria wraps the digits in bidi
-                  // isolates, which only order inline content, so RTL times
-                  // keep reading 9:00 rather than 00:9.
-                  // The shell's own line height sets the line box, so it
-                  // takes the segments' text style to stay 36px tall.
-                  "peer block cursor-text whitespace-nowrap text-body-regular",
-                  // Line the first segment up with Input's text: after the
-                  // icon at 34px, or at 12px without one.
-                  Icon ? "ps-[34px]" : "ps-3",
-                  fieldClassName,
-                )
-              }
-            >
-              {(segment) => <AriaDateSegment segment={segment} className={SEGMENT} />}
-            </AriaDateInput>
-            {Icon ? (
-              <Icon
-                aria-hidden
-                className={cx(
-                  "pointer-events-none absolute start-2 top-1/2 size-5 -translate-y-1/2 text-foreground-icon-tertiary",
-                  "peer-data-[invalid]:text-foreground-icon-error peer-data-[disabled]:text-input-disabled-foreground",
-                )}
-              />
+    <div data-boardui-component="" style={{ display: "contents" }}>
+      <AriaTimeField {...props} className={cx("group flex w-full flex-col items-start gap-1", className)}>
+        {({ isInvalid }) => (
+          <>
+            {label ? (
+              <Label isRequired={props.isRequired} isInvalid={isInvalid} tooltip={tooltip}>
+                {label}
+              </Label>
             ) : null}
-          </div>
-          {hint ? <HintText isInvalid={isInvalid}>{hint}</HintText> : null}
-        </>
-      )}
-    </AriaTimeField>
+            <div className="relative w-full">
+              <AriaDateInput
+                className={(state) =>
+                  cx(
+                    inputFieldClassName(state, size),
+                    // Inline, not flex: React Aria wraps the digits in bidi
+                    // isolates, which only order inline content, so RTL times
+                    // keep reading 9:00 rather than 00:9.
+                    // The shell's own line height sets the line box, so it
+                    // takes the segments' text style to stay 36px tall.
+                    "peer block cursor-text whitespace-nowrap text-body-regular",
+                    // Line the first segment up with Input's text: after the
+                    // icon at 34px, or at 12px without one.
+                    Icon ? "ps-[34px]" : "ps-3",
+                    fieldClassName,
+                  )
+                }
+              >
+                {(segment) => <AriaDateSegment segment={segment} className={SEGMENT} />}
+              </AriaDateInput>
+              {Icon ? (
+                <Icon
+                  aria-hidden
+                  className={cx(
+                    "pointer-events-none absolute start-2 top-1/2 size-5 -translate-y-1/2 text-foreground-icon-tertiary",
+                    "peer-data-[invalid]:text-foreground-icon-error peer-data-[disabled]:text-input-disabled-foreground",
+                  )}
+                />
+              ) : null}
+            </div>
+            {hint ? <HintText isInvalid={isInvalid}>{hint}</HintText> : null}
+          </>
+        )}
+      </AriaTimeField>
+    </div>
   );
 }

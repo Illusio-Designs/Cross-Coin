@@ -1803,18 +1803,18 @@ const Orders = ({ initialTab } = {}) => {
                                     ) : (
                                         <div className="oa-form">
                                             <div className="oa-row">
-                                                <label>Name<input value={addressForm.full_name} onChange={e => setAddressForm(f => ({ ...f, full_name: e.target.value }))} /></label>
-                                                <label>Phone<input value={addressForm.phone} onChange={e => setAddressForm(f => ({ ...f, phone: e.target.value }))} /></label>
+                                                <Input label="Name" value={addressForm.full_name} onChange={e => setAddressForm(f => ({ ...f, full_name: e.target.value }))} />
+                                                <Input label="Phone" value={addressForm.phone} onChange={e => setAddressForm(f => ({ ...f, phone: e.target.value }))} />
                                             </div>
-                                            <label>Address<textarea rows={2} value={addressForm.address} onChange={e => setAddressForm(f => ({ ...f, address: e.target.value }))} /></label>
-                                            <label>Landmark<input value={addressForm.landmark} onChange={e => setAddressForm(f => ({ ...f, landmark: e.target.value }))} /></label>
+                                            <Input label="Address" multiline rows={2} value={addressForm.address} onChange={e => setAddressForm(f => ({ ...f, address: e.target.value }))} />
+                                            <Input label="Landmark" value={addressForm.landmark} onChange={e => setAddressForm(f => ({ ...f, landmark: e.target.value }))} />
                                             <div className="oa-row">
-                                                <label>City<input value={addressForm.city} onChange={e => setAddressForm(f => ({ ...f, city: e.target.value }))} /></label>
-                                                <label>State<input value={addressForm.state} onChange={e => setAddressForm(f => ({ ...f, state: e.target.value }))} /></label>
+                                                <Input label="City" value={addressForm.city} onChange={e => setAddressForm(f => ({ ...f, city: e.target.value }))} />
+                                                <Input label="State" value={addressForm.state} onChange={e => setAddressForm(f => ({ ...f, state: e.target.value }))} />
                                             </div>
                                             <div className="oa-row">
-                                                <label>Pincode<input inputMode="numeric" maxLength={6} value={addressForm.pincode} onChange={e => setAddressForm(f => ({ ...f, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) }))} /></label>
-                                                <label>Country<input value={addressForm.country} onChange={e => setAddressForm(f => ({ ...f, country: e.target.value }))} /></label>
+                                                <Input label="Pincode" inputMode="numeric" maxLength={6} value={addressForm.pincode} onChange={e => setAddressForm(f => ({ ...f, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) }))} />
+                                                <Input label="Country" value={addressForm.country} onChange={e => setAddressForm(f => ({ ...f, country: e.target.value }))} />
                                             </div>
                                             <div className="oa-actions">
                                                 <Button size="sm" variant="secondary" onClick={() => setEditingAddress(false)} disabled={savingAddress}>Cancel</Button>

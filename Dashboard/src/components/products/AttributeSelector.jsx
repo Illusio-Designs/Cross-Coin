@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import Select from 'react-select';
-import CreatableSelect from 'react-select/creatable';
+import { ComboBox, ComboBoxItem } from '../base/combobox/combobox';
+import { Button } from '../base/buttons/button';
+import { TextareaBase } from '../base/textarea/textarea';
+import FileChooser from '../ui/FileChooser';
 import { productService } from '../../services';
 import { showError } from '../../utils/toastNotification';
 import { Skeleton } from '../ui/Skeleton';
@@ -34,38 +36,42 @@ const IMAGES_KEY = '_images';
 const DESCRIPTION_KEY = '_scent_descriptions';
 const SCENT_PHASES = [['top', 'First Impression'], ['heart', 'Scent Character'], ['base', 'Lingering Impression']];
 
-// Explicit react-select styling driven by the admin theme tokens, so the
-// control, menu and options follow light/dark mode instead of react-select's
-// hard-coded white menu (which left light theme text invisible in dark mode). Portalling the menu to <body> also keeps it
-// above the modal so long option lists aren't clipped.
-const selectStyles = {
-  menuPortal: (base) => ({ ...base, zIndex: 100000 }),
-  menu: (base) => ({ ...base, zIndex: 100000, backgroundColor: 'var(--ds-color-surface)', border: '1px solid var(--ds-color-border)', overflow: 'hidden' }),
-  menuList: (base) => ({ ...base, backgroundColor: 'var(--ds-color-surface)' }),
-  option: (base, state) => ({
-    ...base,
-    color: state.isSelected ? 'var(--ds-color-accent2)' : 'var(--ds-color-text)',
-    backgroundColor: state.isSelected ? 'var(--ds-color-accent2-bg)' : state.isFocused ? 'var(--ds-color-surface-soft)' : 'var(--ds-color-surface)',
-    cursor: 'pointer',
-  }),
-  control: (base, state) => ({
-    ...base,
-    backgroundColor: 'var(--ds-color-surface)',
-    borderColor: state.isFocused ? 'var(--ds-color-text)' : 'var(--ds-color-border)',
-    boxShadow: 'none',
-    '&:hover': { borderColor: 'var(--ds-color-text-faint)' },
-  }),
-  singleValue: (base) => ({ ...base, color: 'var(--ds-color-text)' }),
-  input: (base) => ({ ...base, color: 'var(--ds-color-text)' }),
-  placeholder: (base) => ({ ...base, color: 'var(--ds-color-text-faint)' }),
-  multiValue: (base) => ({ ...base, backgroundColor: 'var(--ds-color-accent2-bg)' }),
-  multiValueLabel: (base) => ({ ...base, color: 'var(--ds-color-text)' }),
-  multiValueRemove: (base) => ({ ...base, color: 'var(--ds-color-text-muted)', ':hover': { backgroundColor: 'var(--ds-color-danger-bg)', color: 'var(--ds-color-danger)' } }),
-  indicatorSeparator: (base) => ({ ...base, backgroundColor: 'var(--ds-color-border)' }),
-  dropdownIndicator: (base) => ({ ...base, color: 'var(--ds-color-text-faint)' }),
-  clearIndicator: (base) => ({ ...base, color: 'var(--ds-color-text-faint)' }),
-  noOptionsMessage: (base) => ({ ...base, color: 'var(--ds-color-text-muted)' }),
-};
+const valueKey = (value) => `value:${value}`;
+
+function AttributeValues({ name, values, selected, onChange }) {
+  const [query, setQuery] = useState('');
+  const custom = query.trim();
+  const choices = [...new Set([...values, ...selected])];
+  const items = choices.map((value) => ({ id: valueKey(value), value }));
+  if (custom && !choices.some((value) => value.toLowerCase() === custom.toLowerCase())) {
+    items.push({ id: 'create', value: custom, create: true });
+  }
+
+  return (
+    <ComboBox
+      label={name}
+      selectionMode="multiple"
+      menuTrigger="focus"
+      defaultItems={items}
+      value={selected.map(valueKey)}
+      inputValue={query}
+      onInputChange={setQuery}
+      onChange={(keys) => {
+        const next = keys.map((key) => key === 'create' ? custom : key.slice('value:'.length));
+        onChange([...new Set(next)]);
+        setQuery('');
+      }}
+      placeholder={`Select or create ${name}`}
+      emptyMessage="No matching values"
+    >
+      {(item) => (
+        <ComboBoxItem id={item.id} textValue={item.value}>
+          {item.create ? `Create “${item.value}”` : item.value}
+        </ComboBoxItem>
+      )}
+    </ComboBox>
+  );
+}
 
 const AttributeSelector = ({
   variationIndex,
@@ -79,10 +85,9 @@ const AttributeSelector = ({
 
   const emit = (next) => onChange(variationIndex, next);
 
-  const handleAttributeChange = (attributeName, selectedOptions) => {
+  const handleAttributeChange = (attributeName, values) => emit((current = {}) => {
     const keyLower = attributeName.toLowerCase();
-    const values = (selectedOptions || []).map(option => option.value);
-    const newAttributes = { ...selectedAttributes };
+    const newAttributes = { ...current };
     newAttributes[keyLower] = values;
 
     // Prune any image entries for values that are no longer selected, so the
@@ -100,8 +105,8 @@ const AttributeSelector = ({
       else delete newAttributes[IMAGES_KEY];
     }
 
-    emit(newAttributes);
-  };
+    return newAttributes;
+  });
 
   const setValueImage = (keyLower, value, url) => emit((current = {}) => {
     if (url && !current[keyLower]?.includes(value)) return current;
@@ -174,22 +179,14 @@ const AttributeSelector = ({
 
         return (
           <div key={attributeName} className="attribute-group">
-            <label>{attributeName}</label>
-            <CreatableSelect
-              isMulti
-              styles={selectStyles}
-              menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined}
-              options={values.map(value => ({ value, label: value }))}
-              value={selectedValues.map(value => ({ value, label: value }))}
-              onChange={(selected) => handleAttributeChange(attributeName, selected)}
-              placeholder={`Select or create ${attributeName}`}
-            />
+            <AttributeValues name={attributeName} values={values} selected={selectedValues}
+              onChange={(selected) => handleAttributeChange(attributeName, selected)} />
 
             {/* Per-value optional image. Lets each selected attribute value
                 carry a thumbnail (e.g. a fragrance note picture) stored under
                 attributes._images[key][value]; absent images change nothing. */}
             {selectedValues.length > 0 && (
-              <div className="attribute-value-images" style={{ marginTop: 8 }}>
+              <div className="attribute-value-images" data-boardui-component="" style={{ marginTop: 8 }}>
                 {selectedValues.map((value) => {
                   const cellKey = `${normalizedAttributeName}::${value}`;
                   const img = groupImages[value] || '';
@@ -208,29 +205,18 @@ const AttributeSelector = ({
                           style={{ width: 36, height: 36, objectFit: 'cover', borderRadius: 6, border: '1px solid var(--ds-color-border)' }}
                         />
                       ) : null}
-                      <label className="prd-select-btn" style={{ whiteSpace: 'nowrap', cursor: 'pointer' }}>
+                      <FileChooser accept="image/*" busy={!!uploading[cellKey]}
+                        aria-label={img ? `Replace image for ${value}` : `Upload image for ${value}`}
+                        onFiles={([file]) => handleUpload(normalizedAttributeName, value, file)}>
                         {uploading[cellKey] ? 'Uploading…' : (img ? 'Replace' : 'Upload image')}
-                        <input
-                          type="file"
-                          accept="image/*"
-                          style={{ display: 'none' }}
-                          disabled={!!uploading[cellKey]}
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            e.target.value = '';
-                            handleUpload(normalizedAttributeName, value, file);
-                          }}
-                        />
-                      </label>
-                      {img ? (
-                        <button
-                          type="button"
-                          className="variation-remove-btn"
-                          onClick={() => setValueImage(normalizedAttributeName, value, '')}
-                        >
+                      </FileChooser>
+                      {img && (
+                        <Button type="button" variant="secondary" size="small"
+                          aria-label={`Remove image for ${value}`}
+                          onClick={() => setValueImage(normalizedAttributeName, value, '')}>
                           Remove
-                        </button>
-                      ) : null}
+                        </Button>
+                      )}
                     </div>
                   );
                 })}
@@ -242,7 +228,7 @@ const AttributeSelector = ({
                 {SCENT_PHASES.map(([key, label]) => (
                   <label key={key}>
                     {label}
-                    <textarea className="web-input" aria-label={`${label} description`} rows={3} maxLength={600}
+                    <TextareaBase aria-label={`${label} description`} rows={3} maxLength={600}
                       placeholder="Leave blank to use the storefront description"
                       value={selectedAttributes[DESCRIPTION_KEY]?.[key] || ''}
                       onChange={(event) => setPhaseDescription(key, event.target.value)} />

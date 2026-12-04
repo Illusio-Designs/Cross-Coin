@@ -1,3 +1,5 @@
+import { TextareaBase } from '../base/textarea/textarea';
+import FileChooser from '../ui/FileChooser';
 import { Button as BoardAction } from '../base/buttons/button';
 import { NativeTable } from '../base/table/table';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -213,7 +215,6 @@ export default function ProfilePage({ isAdmin = false, goTo, brands = [] }) {
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState('');
   const [justSaved, setJustSaved] = useState(false);
-  const fileRef = useRef(null);
 
   // ── Display name ──
   const [nameOpen, setNameOpen] = useState(false);
@@ -315,9 +316,7 @@ export default function ProfilePage({ isAdmin = false, goTo, brands = [] }) {
     setJustSaved(false); setSaveErr('');
   };
 
-  function pickPhoto(e) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
+  function pickPhoto([file]) {
     if (!file) return;
     if (!/^image\/(jpe?g|png)$/i.test(file.type)) { showError(null, 'Pick a JPG or PNG photo.'); return; }
     if (file.size > LIMITS.photoBytes) { showError(null, 'The photo is bigger than 5 MB. Pick a smaller one.'); return; }
@@ -604,10 +603,9 @@ export default function ProfilePage({ isAdmin = false, goTo, brands = [] }) {
                       <span className="wpp-small t-warn">Add the Meta app ID (server setting WHATSAPP_APP_ID, from Meta for Developers → your app → App settings → Basic) to change the photo.</span>
                     )}
                   </div>
-                  <input ref={fileRef} type="file" accept="image/jpeg,image/png" className="wpb-sr" tabIndex={-1} onChange={pickPhoto} aria-label="Choose a new profile photo" />
                   <span className="wpb-actions">
                     {photo && <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => setPhoto(null)}>Undo</BoardAction>}
-                    <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={() => fileRef.current?.click()} disabled={prof.data?.photoUploadReady === false}>Change</BoardAction>
+                    <FileChooser accept="image/jpeg,image/png" onFiles={pickPhoto} disabled={saving || prof.data?.photoUploadReady === false}>Change photo</FileChooser>
                   </span>
                 </div>
 
@@ -653,7 +651,7 @@ export default function ProfilePage({ isAdmin = false, goTo, brands = [] }) {
 
                 <label className="wpb-field">
                   <span className="wpp-label-row"><span>Description</span><Counter n={p.description.length} max={LIMITS.description} /></span>
-                  <textarea className="wpb-input wpb-textarea" rows={4} value={p.description} maxLength={LIMITS.description} onChange={setField('description', LIMITS.description)} />
+                  <TextareaBase rows={4} value={p.description} maxLength={LIMITS.description} onChange={setField('description', LIMITS.description)} />
                   <span className="wpp-small wpb-faint">What we sell, delivery and returns in a few lines. You can mention the other stores too.</span>
                 </label>
 
