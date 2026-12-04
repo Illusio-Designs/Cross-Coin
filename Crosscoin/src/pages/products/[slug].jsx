@@ -164,6 +164,9 @@ export default function ProductSlugPage({ slug, initialProduct, productFaqs, glo
   return (
     <>
       <Head>
+        {mainImg?.startsWith('https://ik.imagekit.io/') && (
+          <link rel="preconnect" href="https://ik.imagekit.io" key="lcp-imagekit" />
+        )}
         {mobileSrcSet && (
           <link rel="preload" as="image" fetchPriority="high" media={MAIN_MOBILE_MEDIA}
             imageSrcSet={mobileSrcSet} imageSizes={MAIN_SIZES} key="lcp-img-mobile" />

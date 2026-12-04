@@ -1,4 +1,6 @@
 import { Html, Head, Main, NextScript } from "next/document";
+import { useContext } from "react";
+import { HtmlContext } from "next/dist/shared/lib/html-context.shared-runtime";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://api.crosscoin.in";
 
@@ -58,13 +60,18 @@ async function getTrackingConfig() {
 }
 
 export default function Document({ tracking }) {
+  const { __NEXT_DATA__, nextFontManifest, assetPrefix = "" } = useContext(HtmlContext);
+  const isProductDetail = __NEXT_DATA__.page === "/products/[slug]";
+  // Pages Router looks for the request URL in the font manifest, but Next
+  // records preloads for dynamic pages under their route pattern.
+  const productFont = isProductDetail && nextFontManifest?.pages?.[__NEXT_DATA__.page]?.[0];
   const { gaId, fbId, clarityId, gtmId, adsId, adsLabel, adsLabels } = tracking || {};
 
   return (
     <Html lang="en" suppressHydrationWarning>
       <Head>
         {/* The coupon strip and hero coin start on the
-            shopper's first touch, click, key or wheel (mintCss.js:
+            shopper's first touch, click, key or wheel (mint.css:
             html:not(.mx-go)). Motion from the first frame keeps the screen
             "changing" while the page loads, which page-speed tests count
             against it. */}
@@ -100,9 +107,15 @@ export default function Document({ tracking }) {
 
         {/* Preconnect — critical image/API + font origins */}
         <link rel="preconnect" href="https://api.crosscoin.in" />
-        <link rel="preconnect" href="https://ik.imagekit.io" />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        {isProductDetail ? (
+          productFont && <link rel="preload" href={`${assetPrefix}/_next/${productFont}`} as="font" type="font/woff2" crossOrigin="anonymous" />
+        ) : (
+          <>
+            <link rel="preconnect" href="https://ik.imagekit.io" />
+            <link rel="preconnect" href="https://fonts.googleapis.com" />
+            <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+          </>
+        )}
 
         {/* DNS prefetch for 3rd-party trackers — non-blocking */}
         <link rel="dns-prefetch" href="https://connect.facebook.net" />
@@ -187,6 +200,7 @@ export default function Document({ tracking }) {
             <noscript> keeps it working without JS. font-display:swap means text
             paints immediately in the fallback and swaps in DM Sans when ready.
             Kept as the literal 'DM Sans' family so existing CSS is untouched. */}
+        {!isProductDetail && <>
         <link
           rel="preload"
           as="style"
@@ -207,6 +221,7 @@ export default function Document({ tracking }) {
             href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;700;800&display=swap"
           />
         </noscript>
+        </>}
 
         {/* Prevent zoom on form inputs on iOS */}
         <meta name="format-detection" content="telephone=no" />

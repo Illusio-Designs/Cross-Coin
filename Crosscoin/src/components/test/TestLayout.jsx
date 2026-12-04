@@ -497,7 +497,8 @@ export default function TestLayout({ children, productPage = false }) {
   const [showTop, setShowTop] = useState(false);
   useEffect(() => {
     const onScroll = () => setShowTop(window.scrollY > 500);
-    onScroll();
+    // Skip a synchronous layout read during hydration. A browser that
+    // restores a scroll position later will dispatch a scroll event.
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
