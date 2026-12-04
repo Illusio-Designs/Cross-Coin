@@ -7,6 +7,7 @@ import {
   Button, PageHeader, StatusPill, KpiTile, KpiGrid, FilterChips, ConfirmBar, EmptyState, ErrorState,
   Skeleton, SkeletonKpis, SkeletonTableRows, DateRangePicker,
 } from "../../../components/ui";
+import FileChooser from '../../../components/ui/FileChooser';
 import Dropdown from "../../../components/ui/Dropdown";
 import { paymentService, brandService } from "../../../services";
 import { useAuth } from "../../../context/AuthContext";
@@ -265,7 +266,6 @@ function CodRemittance() {
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState(null);
   const [error, setError] = useState("");
-  const csvInput = useRef(null);
 
   const check = async (file) => {
     if (!date || busy) return;
@@ -302,12 +302,9 @@ function CodRemittance() {
       </form>
       {report?.rows?.some((row) => row.status === "courier_amount_unavailable") && (
         <>
-          <input ref={csvInput} type="file" accept=".csv,text/csv" hidden onChange={(event) => {
-            const file = event.target.files?.[0];
-            event.target.value = "";
-            if (file) check(file);
-          }} />
-          <Button type="button" variant="secondary" disabled={busy} onClick={() => csvInput.current?.click()}>Use iThink CSV</Button>
+          <FileChooser accept=".csv,text/csv" busy={busy} onFiles={([file]) => check(file)}>
+            Use iThink CSV
+          </FileChooser>
           <p className="pl-faint pl-small">Use the courier export to fill missing amounts for this date.</p>
         </>
       )}

@@ -1,3 +1,4 @@
+import UploadProgress, { uploadPercent } from '../ui/UploadProgress';
 import FileChooser from '../ui/FileChooser';
 import { Button as BoardAction } from '../base/buttons/button';
 import { NativeTable } from '../base/table/table';
@@ -195,6 +196,7 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
   const [loading, setLoading] = useState(!isNew);
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [photoUpload, setPhotoUpload] = useState(null);
   const [videosUploading, setVideosUploading] = useState(false);
   const [detailImageUploading, setDetailImageUploading] = useState(false);
   const [error, setError] = useState('');
@@ -467,9 +469,13 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
     });
     if (variationLibraryImages.length) fd.append('variationLibraryImages', JSON.stringify(variationLibraryImages));
 
+    const hasNewPhotos = form.images.some(image => image instanceof File)
+      || (form.variationImages || []).flat().some(image => image instanceof File);
+    const onProgress = hasNewPhotos ? event => setPhotoUpload({ percent: uploadPercent(event) }) : undefined;
+    if (hasNewPhotos) setPhotoUpload({ percent: null });
     setSaving(true);
     try {
-      const res = form.id ? await productService.updateProduct(form.id, fd) : await productService.createProduct(fd);
+      const res = form.id ? await productService.updateProduct(form.id, fd, onProgress) : await productService.createProduct(fd, onProgress);
       if (!res?.success) throw new Error(res?.error || res?.message || 'Couldn’t save the product.');
       showSuccess('saved', form.id ? 'Product saved' : 'Product created');
       setDirty(false);
@@ -479,6 +485,7 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
       setError(typeof err === 'string' ? err : (err?.error || err?.message || 'Couldn’t save the product.'));
     } finally {
       setSaving(false);
+      setPhotoUpload(null);
     }
     return undefined;
   };
@@ -890,6 +897,7 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
           )}
 
           <div className="pst-savebar">
+            {photoUpload && <UploadProgress label="Product photo upload" percent={photoUpload.percent} />}
             {error && <span className="pst-err" role="alert">{error}</span>}
             <span className="pst-savebar-sp" />
             {dirty && !error && <span className="pst-dirty">Unsaved changes</span>}

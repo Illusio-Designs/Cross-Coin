@@ -6,6 +6,7 @@ import { adminApi } from './index';
 export const searchService = {
   searchEverything: async (q, { signal } = {}) => {
     const { data } = await adminApi.get('/api/search', { params: { q }, signal, timeout: 10000 });
+    if (!data?.success) throw new Error(data?.message || 'Search failed');
     return data;
   },
 };

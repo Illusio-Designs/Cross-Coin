@@ -55,7 +55,7 @@ function DashboardHeader({ menu, currentView, isMobile, isMobileMenuOpen, onMobi
       <div className="dh-right">
         {(orderAlerts || whatsappAlerts) && (
           <>
-            <GlobalSearch />
+            <GlobalSearch compact={isMobile} />
             <NotificationBell key={`${orderAlerts}-${whatsappAlerts}`} orderAlerts={orderAlerts} whatsappAlerts={whatsappAlerts} />
           </>
         )}

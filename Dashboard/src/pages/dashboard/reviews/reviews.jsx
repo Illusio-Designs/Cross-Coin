@@ -1,18 +1,17 @@
-import { MenuTrigger, Button as MenuButton, Popover, Menu as AriaMenu, MenuItem } from 'react-aria-components';
-import { MENU_POPOVER_SURFACE, MENU_POPOVER_COMPACT, MENU_ITEM, MENU_ITEM_COMPACT, MENU_ITEM_INTERACTIVE } from '../../../components/base/dropdown/menu-styles';
 import { TextareaBase } from '../../../components/base/textarea/textarea';
+import ActionMenu from '../../../components/ui/ActionMenu';
 import FileChooser from '../../../components/ui/FileChooser';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { useState, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { FilterChips, Modal, Pagination, Skeleton } from '../../../components/ui';
 import Dropdown from '../../../components/ui/Dropdown';
-import { PageHeader } from '../../../components/Dashboard/primitives';
+import { PageHeader, StatGrid, StatTile } from '../../../components/Dashboard/primitives';
 import { reviewService, brandService } from '../../../services';
 import { API_BASE_URL } from '../../../services/api/config';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
-  Search01Icon, Tick02Icon, Cancel01Icon, StarIcon, MoreHorizontalIcon, Delete02Icon,
+  Search01Icon, Tick02Icon, Cancel01Icon, StarIcon, Delete02Icon,
   Upload04Icon, Download04Icon, NoteEditIcon, PlayIcon, ArrowLeft01Icon, ArrowRight01Icon,
   ArrowTurnBackwardIcon, Message01Icon,
 } from '@hugeicons/core-free-icons';
@@ -35,7 +34,7 @@ const PAGE_SIZE = 20;
 const ic = (icon, size = 16) => <HugeiconsIcon icon={icon} size={size} strokeWidth={2} />;
 const IC = {
   search: ic(Search01Icon), approve: ic(Tick02Icon, 15), reject: ic(Cancel01Icon, 15), star: ic(StarIcon, 15),
-  more: ic(MoreHorizontalIcon, 18), trash: ic(Delete02Icon, 15), upload: ic(Upload04Icon, 15),
+  trash: ic(Delete02Icon, 15), upload: ic(Upload04Icon, 15),
   download: ic(Download04Icon, 15), note: ic(NoteEditIcon, 15), play: ic(PlayIcon, 20),
   prev: ic(ArrowLeft01Icon, 20), next: ic(ArrowRight01Icon, 20), back: ic(ArrowTurnBackwardIcon, 15),
   close: ic(Cancel01Icon, 20), empty: ic(Message01Icon, 40),
@@ -104,29 +103,6 @@ const downloadExcelSample = () => {
   const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><table>${thead}${tbody}</table></body></html>`;
   downloadBlob(new Blob(['﻿', html], { type: 'application/vnd.ms-excel' }), 'review-import-sample.xls');
 };
-
-// Popover menu that closes on outside click / Escape.
-function Menu({ label, items, className = '' }) {
-  const actions = items.filter(Boolean);
-  return (
-    <div className={`rvw-menu ${className}`} data-boardui-component="">
-      <MenuTrigger>
-        <MenuButton className="rvw-icon-btn" aria-label={label}>{IC.more}</MenuButton>
-        <Popover placement="bottom end" data-boardui-component="" data-boardui-select-popover=""
-          className={`${MENU_POPOVER_SURFACE} ${MENU_POPOVER_COMPACT}`}>
-          <AriaMenu aria-label={label}>
-            {actions.map(item => (
-              <MenuItem key={item.label} id={item.label} textValue={item.label} onAction={item.onClick}
-                className={`${MENU_ITEM} ${MENU_ITEM_COMPACT} ${MENU_ITEM_INTERACTIVE}${item.danger ? ' text-text-error' : ''}`}>
-                {item.icon}{item.label}
-              </MenuItem>
-            ))}
-          </AriaMenu>
-        </Popover>
-      </MenuTrigger>
-    </div>
-  );
-}
 
 const Stars = ({ rating }) => (
   <span className="rvw-stars" aria-label={`${rating} out of 5 stars`} title={`${rating} out of 5`}>
@@ -228,7 +204,7 @@ function ReviewCard({ r, checked, busy, onToggle, onAct, onOpenPhoto, onSaveNote
             {r.is_featured ? '★ Featured' : '☆ Feature'}
           </BoardAction>
         )}
-        <Menu label="More actions for this review" items={[
+        <ActionMenu label="More actions for this review" className="rvw-icon-btn" contextMenu items={[
           { label: r.admin_notes ? 'Edit note' : 'Add note', icon: IC.note, onClick: () => setEditing(true) },
           r.status !== 'pending' && { label: 'Move back to Waiting', icon: IC.back, onClick: () => onMoveBack(r) },
           { label: 'Delete review', icon: IC.trash, danger: true, onClick: () => setConfirmDelete(true) },
@@ -551,21 +527,21 @@ export default function Reviews() {
               options={[{ value: 'all', label: 'All brands' }, ...brands.map((b) => ({ value: String(b.id), label: b.display_name || b.name }))]}
               className="bset-brand-select"
             />
-            <Menu label="More options" className="rvw-head-menu" items={[
+            <ActionMenu label="More options" className="rvw-icon-btn rvw-head-menu" items={[
               { label: 'Import reviews from Excel', icon: IC.upload, onClick: () => setImportOpen(true) },
             ]} />
           </div>
         }
-      >
-        {data && (
-          <div className="rvw-stats">
-            <span>{avg != null
-              ? <><b>{avg.toFixed(1)} ★</b> average · {plural(data.approvedTotal, 'approved review')}</>
-              : <>No approved reviews yet</>}</span>
-            <span title="WhatsApp asks customers for a review 3 days after delivery, every day at 10 am">{requestsText}</span>
-          </div>
-        )}
-      </PageHeader>
+      />
+
+      {data && (
+        <StatGrid role="group" aria-label="Review stats and activity">
+          <StatTile label="Average rating" value={avg == null ? '—' : `${avg.toFixed(1)} ★`}
+            sub={plural(data.approvedTotal, 'approved review')} />
+          <StatTile label="Waiting for approval" value={num(counts.pending)} onClick={() => setTab('pending')} selected={tab === 'pending'} />
+          <StatTile label="Review requests today" value={rr?.sent == null ? '—' : num(rr.sent)} sub={requestsText} />
+        </StatGrid>
+      )}
 
       <div className="rvw-toolbar">
         <FilterChips ariaLabel="Review status" value={tab} onChange={setTab}

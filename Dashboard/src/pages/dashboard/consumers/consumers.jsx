@@ -5,7 +5,7 @@ import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-quer
 import { FilterChips, SkeletonTableRows } from "../../../components/ui";
 import { ConfirmModal } from "../../../components/common/AlertModal";
 import Dropdown from "../../../components/ui/Dropdown";
-import { PageHeader } from "../../../components/Dashboard/primitives";
+import { PageHeader, StatGrid, StatTile } from "../../../components/Dashboard/primitives";
 import { showSuccess, showError } from "../../../utils/toastNotification";
 import { userService, brandService } from "../../../services";
 import { queryKeys } from "../../../lib/queryClient";
@@ -214,6 +214,15 @@ export default function Consumers() {
           </BoardAction>
         ) : null}
       />
+
+      {data?.counts && (
+        <StatGrid role="group" aria-label="Customer summary">
+          {SEGMENTS.filter(({ key }) => ['all', 'repeat', 'leads'].includes(key)).map(({ key, label }) => (
+            <StatTile key={key} label={label} value={num(counts[key])}
+              onClick={() => pickSegment(key)} selected={segment === key} />
+          ))}
+        </StatGrid>
+      )}
 
       <div className="cust-group-nav">
         <FilterChips ariaLabel="Customer groups" value={segment} onChange={pickSegment}

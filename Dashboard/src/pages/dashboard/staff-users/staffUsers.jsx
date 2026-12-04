@@ -3,6 +3,8 @@ import { NativeTable } from '../../../components/base/table/table';
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageHeader, StatusPill, EmptyState, ErrorState, SkeletonTableRows, ConfirmBar } from "../../../components/ui";
+import { StatCards } from "../../../components/application/dashboard/stat-cards";
+import { RiGroupLine, RiPulseLine } from "@remixicon/react";
 import { userService } from "../../../services";
 import { useAuth, ROLE_VIEWS, ROLE_LABELS, STAFF_ROLES } from "../../../context/AuthContext";
 import { showSuccess, showError } from "../../../utils/toastNotification";
@@ -205,6 +207,15 @@ export default function StaffUsers() {
         description="Who can sign in to the dashboard and what each role can open."
         actions={<BoardAction variant="secondary" wrapLabel={false} type="button" className="oss-btn oss-btn--main" onClick={() => setFormFor(formFor === "new" ? null : "new")}>{formFor === "new" ? "Close" : "+ Invite someone"}</BoardAction>}
       />
+
+      {data && (
+        <section aria-label="Staff activity" className="boardui-staff-activity">
+          <StatCards columns={2} stats={[
+            { icon: RiGroupLine, label: 'Staff accounts', value: users.length.toLocaleString('en-IN') },
+            { icon: RiPulseLine, label: 'Active this week', value: users.filter(staff => staff.this_week?.length).length.toLocaleString('en-IN') },
+          ]} />
+        </section>
+      )}
 
       {formFor && <StaffForm key={formFor === "new" ? "new" : formFor.id} editing={formFor === "new" ? null : formFor} me={me} onDone={done} />}
 

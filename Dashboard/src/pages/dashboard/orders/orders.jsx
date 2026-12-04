@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback, useRef, useId, useLayoutEffect } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import ActionMenu from '../../../components/ui/ActionMenu';
 import { Button as BoardButton } from '../../../components/base/buttons/button';
 import { useQueryClient } from '@tanstack/react-query';
 import { orderService, brandService, trafficReportService, exceptionsService } from '../../../services';
@@ -129,113 +129,6 @@ function displayedStage(row) {
     if (status === 'pickup initiated') return 'picked up';
     if (status === 'manifested' || (['confirmed', 'processing'].includes(status) && orderWaybill(row))) return 'booked';
     return row.status;
-}
-
-/** Portal escapes table clipping; measured placement keeps every action reachable. */
-function OverflowMenu({ items = [] }) {
-    const [open, setOpen] = useState(false);
-    const [position, setPosition] = useState(null);
-    const trigger = useRef(null);
-    const menu = useRef(null);
-    const focusLast = useRef(false);
-    const menuId = useId();
-
-    const close = (restoreFocus = false) => {
-        setOpen(false);
-        setPosition(null);
-        if (restoreFocus) trigger.current?.focus();
-    };
-
-    useLayoutEffect(() => {
-        if (!open || !menu.current) return;
-        const place = () => {
-            if (!trigger.current || !menu.current) return;
-            const anchor = trigger.current.getBoundingClientRect();
-            const viewport = window.visualViewport;
-            const topEdge = (viewport?.offsetTop || 0) + 8;
-            const bottomEdge = (viewport?.offsetTop || 0) + (viewport?.height || window.innerHeight) - 8;
-            const leftEdge = (viewport?.offsetLeft || 0) + 8;
-            const rightEdge = (viewport?.offsetLeft || 0) + (viewport?.width || document.documentElement.clientWidth) - 8;
-            if (anchor.bottom < topEdge || anchor.top > bottomEdge || anchor.right < leftEdge || anchor.left > rightEdge) {
-                close();
-                return;
-            }
-            const width = Math.min(220, rightEdge - leftEdge);
-            const below = Math.max(0, bottomEdge - anchor.bottom - 6);
-            const above = Math.max(0, anchor.top - topEdge - 6);
-            // Measure at the final width so wrapped labels are included.
-            menu.current.style.width = `${width}px`;
-            const height = menu.current.scrollHeight + 2;
-            const upward = height > below && above > below;
-            const maxHeight = Math.max(1, upward ? above : below);
-            setPosition({
-                width,
-                maxHeight,
-                left: Math.max(leftEdge, Math.min(anchor.right - width, rightEdge - width)),
-                top: upward ? Math.max(topEdge, anchor.top - Math.min(height, maxHeight) - 6) : Math.min(anchor.bottom + 6, bottomEdge - Math.min(height, maxHeight)),
-            });
-        };
-        place();
-        const outside = event => {
-            if (!trigger.current?.contains(event.target) && !menu.current?.contains(event.target)) close();
-        };
-        const scroll = event => {
-            if (!menu.current?.contains(event.target)) place();
-        };
-        document.addEventListener('pointerdown', outside);
-        window.addEventListener('scroll', scroll, true);
-        window.addEventListener('resize', place);
-        viewportListener('addEventListener', place);
-        return () => {
-            document.removeEventListener('pointerdown', outside);
-            window.removeEventListener('scroll', scroll, true);
-            window.removeEventListener('resize', place);
-            viewportListener('removeEventListener', place);
-        };
-    }, [open, items.length]);
-
-    const positioned = Boolean(position);
-    useLayoutEffect(() => {
-        if (!open || !positioned || !menu.current) return;
-        const buttons = menu.current.querySelectorAll('button:not(:disabled)');
-        buttons[focusLast.current ? buttons.length - 1 : 0]?.focus({ preventScroll: true });
-    }, [open, positioned]);
-
-    const viewportListener = (method, listener) => {
-        window.visualViewport?.[method]('resize', listener);
-    };
-    const onMenuKey = event => {
-        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); return; }
-        if (event.key === 'Tab') { close(true); return; }
-        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-        event.preventDefault();
-        const buttons = [...menu.current.querySelectorAll('button:not(:disabled)')];
-        const current = buttons.indexOf(document.activeElement);
-        const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (current + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
-        buttons[next]?.focus();
-    };
-
-    if (!items.length) return null;
-    return <>
-        <BoardButton variant="secondary" size="small" wrapLabel={false} ref={trigger} type="button" className="order-action-btn" title="More actions" aria-label="More actions"
-            aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
-            onClick={event => { event.stopPropagation(); focusLast.current = false; if (open) close(); else setOpen(true); }}
-            onKeyDown={event => {
-                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                    event.preventDefault(); focusLast.current = event.key === 'ArrowUp'; setOpen(true);
-                }
-            }}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
-        </BoardButton>
-        {open && createPortal(<div data-boardui-component="" id={menuId} className="ord-menu boardui-order-actions" role="menu" aria-label="Order actions" ref={menu}
-            style={{ ...position, visibility: position ? 'visible' : 'hidden' }} onKeyDown={onMenuKey} onClick={event => event.stopPropagation()}>
-            {items.map((item, index) => <BoardButton key={index} variant="secondary" wrapLabel={false} type="button" role="menuitem" tabIndex={-1} disabled={item.disabled}
-                className={`ord-menu-item${item.tone === 'danger' ? ' danger' : ''}`}
-                onClick={() => { close(true); item.onClick(); }}>
-                <span className="ord-menu-ic">{item.icon}</span>{item.label}
-            </BoardButton>)}
-        </div>, document.body)}
-    </>;
 }
 
 function OrderDelivery({ order, preparingLabel, onDownloadLabel }) {
@@ -417,7 +310,11 @@ const Orders = ({ initialTab } = {}) => {
         // Search typed on the home page: open All with it filled in.
         let q = null;
         try { q = sessionStorage.getItem('obz-orders-search'); sessionStorage.removeItem('obz-orders-search'); } catch {}
-        if (q) { setStatusFilter('all'); setFilterValue(q); }
+        if (q) {
+            setStatusFilter('all');
+            setFilterValue(q);
+            setDebouncedSearch(q.trim());
+        }
     }, []);
 
     // Debounced search value — auto-cancels previous timer on every keystroke
@@ -1359,8 +1256,8 @@ const Orders = ({ initialTab } = {}) => {
                     ...(s.wa ? [{ icon: <HugeiconsIcon icon={WhatsappIcon} size={16} strokeWidth={2} />, label: 'Open WhatsApp chat', onClick: () => openChat(s.wa.conversation_id) }] : []),
                     ...(s.canRefund && s.primary.label !== 'Refund' && s.primary.label !== 'Retry refund' ? [{ icon: <HugeiconsIcon icon={RefreshIcon} size={16} strokeWidth={2} />, label: s.pmt === 'refund_pending' ? 'Retry refund' : 'Refund customer', onClick: () => refundOrder(row) }] : []),
                     { icon: <HugeiconsIcon icon={File01Icon} size={16} strokeWidth={2} />, label: 'Download invoice', onClick: () => downloadInvoice(row.id, row.order_number) },
-                    ...(s.canCancel ? [{ icon: <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={2} />, label: 'Cancel order', tone: 'danger', onClick: () => cancelOrder(row.id, row.order_number) }] : []),
-                    { icon: <HugeiconsIcon icon={Delete02Icon} size={16} strokeWidth={2} />, label: 'Delete order', tone: 'danger', onClick: () => deleteOrder(row.id, row.order_number) },
+                    ...(s.canCancel ? [{ icon: <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={2} />, label: 'Cancel order', danger: true, onClick: () => cancelOrder(row.id, row.order_number) }] : []),
+                    { icon: <HugeiconsIcon icon={Delete02Icon} size={16} strokeWidth={2} />, label: 'Delete order', danger: true, onClick: () => deleteOrder(row.id, row.order_number) },
                 ];
                 return (
                     <div className="sl-actions" style={{ flexWrap: 'nowrap' }}>
@@ -1368,7 +1265,7 @@ const Orders = ({ initialTab } = {}) => {
                             disabled={s.primary.disabled} onClick={(e) => { e.stopPropagation(); s.primary.onClick(); }}>
                             {s.primary.label}
                         </Button>
-                        <OverflowMenu items={menu} />
+                        <ActionMenu label="More actions" menuLabel="Order actions" className="order-action-btn" contextMenu items={menu} />
                     </div>
                 );
             },
@@ -2054,16 +1951,10 @@ const Orders = ({ initialTab } = {}) => {
                 onClose={() => { setIsAwbModalOpen(false); setAwbNumber(''); setCourierName(''); setAwbOrderId(null); }}
                 title="Update AWB Number">
                 <div className="awb-modal-body">
-                    <div className="awb-field">
-                        <label className="awb-label">AWB Number <span className="sl-required">*</span></label>
-                        <input type="text" value={awbNumber} onChange={(e) => setAwbNumber(e.target.value)}
-                            placeholder="Enter AWB/Tracking Number" className="awb-input" />
-                    </div>
-                    <div className="awb-field">
-                        <label className="awb-label">Courier Name</label>
-                        <input type="text" value={courierName} onChange={(e) => setCourierName(e.target.value)}
-                            placeholder="Enter Courier Name (Optional)" className="awb-input" />
-                    </div>
+                    <Input label="AWB number" required value={awbNumber} onChange={(e) => setAwbNumber(e.target.value)}
+                        placeholder="Enter tracking number" />
+                    <Input label="Courier name" value={courierName} onChange={(e) => setCourierName(e.target.value)}
+                        placeholder="Enter courier name (optional)" />
                     <div className="modal-footer">
                         <Button variant="secondary" onClick={() => { setIsAwbModalOpen(false); setAwbNumber(''); setCourierName(''); setAwbOrderId(null); }}>Cancel</Button>
                         <Button variant="primary" onClick={submitAwbUpdate}>Update AWB</Button>

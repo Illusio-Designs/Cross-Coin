@@ -1,33 +1,32 @@
-import FileChooser from '../ui/FileChooser';
+import { FileUpload } from '../base/file-upload/file-upload';
 import { Button as BoardAction } from '../base/buttons/button';
-import { useState } from 'react';
+import { uploadPercent } from '../ui/UploadProgress';
 import { productService } from '../../services';
 
 export default function ProductDetailImageField({ image, onChange, onUploadingChange, disabled }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const upload = async ([file]) => {
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) { setError('Choose a JPG, PNG or WebP image up to 5 MB.'); return; }
-    setError(''); setBusy(true); onUploadingChange(true);
+  const upload = async (file, reportProgress) => {
+    if (file.type && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      throw new Error('Choose a JPG, PNG or WebP image.');
+    }
+    onUploadingChange(true);
     try {
-      const result = await productService.uploadImages([file]);
+      const result = await productService.uploadImages([file], event => reportProgress(uploadPercent(event)));
       const uploaded = result.uploadedImages?.[0];
       if (!uploaded?.url) throw new Error('The image could not be uploaded.');
       onChange({ url: uploaded.url, alt: image?.alt || '' });
-    } catch (err) { setError(err?.message || 'Could not upload the image.'); }
-    finally { setBusy(false); onUploadingChange(false); }
+    } finally {
+      onUploadingChange(false);
+    }
   };
   return <section className="pst-panel pst-sec">
     <h2>Product section image</h2>
     <p className="pst-help">Add an image after the benefits section on the product page. Save the product to publish your changes.</p>
-    <FileChooser accept="image/jpeg,image/png,image/webp" disabled={disabled} busy={busy} onFiles={upload}>
-      {busy ? 'Uploading…' : image ? 'Replace section image' : 'Upload section image'}
-    </FileChooser>
-    {error && <p role="alert" className="pst-video-error">{error}</p>}
+    <FileUpload label={image ? 'Replace section image' : 'Upload section image'} disabled={disabled}
+      allowedExtensions={['jpg', 'jpeg', 'png', 'webp']} maxBytes={5 * 1024 * 1024} upload={upload} />
     {image && <div className="pst-detail-image">
       <img src={image.url} alt={image.alt || 'Product section image preview'} />
-      <label>Image description<input aria-label="Section image description" className="pst-input" value={image.alt || ''} maxLength={300} disabled={disabled || busy} onChange={event => onChange({ ...image, alt: event.target.value })} /></label>
-      <BoardAction variant="danger" size="small" wrapLabel={false} type="button" className="pst-btn pst-btn--sm pst-btn--danger" disabled={disabled || busy} onClick={() => onChange(null)}>Remove section image</BoardAction>
+      <label>Image description<input aria-label="Section image description" className="pst-input" value={image.alt || ''} maxLength={300} disabled={disabled} onChange={event => onChange({ ...image, alt: event.target.value })} /></label>
+      <BoardAction variant="danger" size="small" wrapLabel={false} type="button" className="pst-btn pst-btn--sm pst-btn--danger" disabled={disabled} onClick={() => onChange(null)}>Remove section image</BoardAction>
     </div>}
   </section>;
 }

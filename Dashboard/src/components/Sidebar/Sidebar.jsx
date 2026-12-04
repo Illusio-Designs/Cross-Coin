@@ -5,11 +5,15 @@ import {
 } from '@hugeicons/core-free-icons';
 import { useAuth, ROLE_LABELS, STAFF_ROLES } from '../../context/AuthContext';
 import ObzusLogo from '../common/ObzusLogo';
-import useFocusTrap from '../ui/useFocusTrap';
+import { Drawer } from '../base/drawer/drawer';
+import { IconButton } from '../base/buttons/icon-button';
 import { findInMenu, itemMatches } from './menu';
 import useNavCounts from './useNavCounts';
 
-const Icon = ({ icon, size = 18 }) => <HugeiconsIcon icon={icon} size={size} strokeWidth={1.8} aria-hidden="true" />;
+const Icon = ({ icon, size = 18, ...props }) => <HugeiconsIcon icon={icon} size={size} strokeWidth={1.8} aria-hidden="true" {...props} />;
+const CloseIcon = (props) => <Icon {...props} icon={Cancel01Icon} size={16} />;
+const ExpandIcon = (props) => <Icon {...props} icon={ArrowRight01Icon} size={16} />;
+const CollapseIcon = (props) => <Icon {...props} icon={ArrowLeft01Icon} size={16} />;
 const cx = (...a) => a.filter(Boolean).join(' ');
 const HELP_URL = 'https://wa.me/917600046416?text=' + encodeURIComponent('Hi, I need help with CrossCoin Admin Panel.');
 
@@ -90,11 +94,6 @@ export default function Sidebar({
     const i = els.indexOf(document.activeElement);
     els[(i + (e.key === 'ArrowDown' ? 1 : -1) + els.length) % els.length]?.focus();
   };
-
-  // Phone drawer: focus stays inside while open, Esc closes it.
-  const asideRef = useRef(null);
-  const closeRef = useRef(null);
-  useFocusTrap(asideRef, drawerOpen, { onEscape: onMobileMenuToggle, initialFocus: closeRef });
 
   const go = (target, itemKey = null) => {
     if (target.hint) { try { sessionStorage.setItem('obz-orders-status', target.hint); } catch { /* storage blocked */ } }
@@ -201,17 +200,8 @@ export default function Sidebar({
     );
   };
 
-  return (
-    <>
-      {drawerOpen && <div className="sb-overlay" onClick={onMobileMenuToggle} aria-hidden="true" />}
-
-      <aside
-        ref={asideRef}
-        id="dashboard-menu"
-        className={cx('sb', rail && 'sb--rail', drawerOpen && 'sb--open')}
-        aria-label="Dashboard menu"
-        inert={isMobile && !isMobileMenuOpen ? true : undefined}
-      >
+  const sidebar = (
+      <aside id="dashboard-menu" className={cx('sb', rail && 'sb--rail')} aria-label="Dashboard menu">
         <div className="sb-head">
           {rail ? (
             <span className="sb-mark" role="img" aria-label={`Obzus · ${roleLabel}`}>O</span>
@@ -222,21 +212,16 @@ export default function Sidebar({
             </span>
           )}
           {isMobile ? (
-            <button ref={closeRef} type="button" className="sb-toggle" onClick={onMobileMenuToggle} aria-label="Close the menu">
-              <Icon icon={Cancel01Icon} size={16} />
-            </button>
+            <IconButton icon={CloseIcon} size="small" className="sb-toggle" autoFocus
+              onClick={onMobileMenuToggle} aria-label="Close the menu" />
           ) : (
-            <button
-              type="button"
-              className="sb-toggle"
-              onClick={onToggleCollapse}
+            <IconButton icon={rail ? ExpandIcon : CollapseIcon} size="small"
+              className="sb-toggle" onClick={onToggleCollapse}
               aria-label={rail ? 'Show the menu' : 'Shrink the menu to icons'}
               aria-expanded={!rail}
               aria-controls="sb-nav"
               title={rail ? 'Show the menu' : 'Shrink the menu to icons'}
-            >
-              <Icon icon={rail ? ArrowRight01Icon : ArrowLeft01Icon} size={16} />
-            </button>
+            />
           )}
         </div>
 
@@ -273,6 +258,14 @@ export default function Sidebar({
 
         {rail && tip && <div className="sb-tip" style={{ top: tip.top }} aria-hidden="true">{tip.text}</div>}
       </aside>
-    </>
+  );
+
+  if (!isMobile) return sidebar;
+  return (
+    <Drawer isOpen={drawerOpen} placement="start" size="sm" aria-label="Dashboard navigation"
+      onOpenChange={(open) => { if (!open && drawerOpen) onMobileMenuToggle(); }}
+      overlayClassName="boardui-sidebar-overlay" className="boardui-sidebar-drawer">
+      {sidebar}
+    </Drawer>
   );
 }

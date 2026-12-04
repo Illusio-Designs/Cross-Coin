@@ -12,6 +12,7 @@ import { Skeleton, SkeletonTableRows } from '../../../components/ui/Skeleton';
 import Dropdown from '../../../components/ui/Dropdown';
 import FilterChips from '../../../components/ui/FilterChips';
 import { ConfirmModal } from '../../../components/common/AlertModal';
+import { StatGrid, StatTile } from '../../../components/Dashboard/primitives';
 
 /*
  * Products — stock first. Tabs filter the list (same thresholds as Home's
@@ -301,6 +302,15 @@ export default function ProductsPage() {
         </div>
       </header>
 
+      {data?.counts && (
+        <StatGrid role="group" aria-label="Product stock summary">
+          {stockTabs.slice(0, 3).map(({ value, label, count }) => (
+            <StatTile key={value} label={label} value={count?.toLocaleString('en-IN') ?? '—'}
+              onClick={() => setFilter(value)} selected={filter === value} />
+          ))}
+        </StatGrid>
+      )}
+
       <div className="pst-stock-nav">
         <FilterChips ariaLabel="Stock health" items={stockTabs} value={filter} onChange={setFilter} />
         {stockNote && <p className="pst-sub">{stockNote}</p>}
@@ -324,14 +334,10 @@ export default function ProductsPage() {
         </div>
       )}
       {brands.length > 1 && (
-        <div className="pst-chips" role="group" aria-label="Brand">
-          <button type="button" className={`pst-chip${brandId === '' ? ' is-on' : ''}`} onClick={() => setBrandId('')}>All brands</button>
-          {brands.map((b) => (
-            <button key={b.id} type="button" className={`pst-chip${String(brandId) === String(b.id) ? ' is-on' : ''}`} onClick={() => setBrandId(String(b.id))}>
-              {b.display_name || b.name}
-            </button>
-          ))}
-        </div>
+        <FilterChips ariaLabel="Filter products by brand" value={brandId} onChange={setBrandId}
+          items={[{ value: '', label: 'All brands' }, ...brands.map(brand => ({
+            value: String(brand.id), label: brand.display_name || brand.name,
+          }))]} />
       )}
 
       <section className="pst-panel">

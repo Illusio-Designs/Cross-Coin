@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { browserCostRates, REPORT_COST_RATES_QUERY } from '../../../lib/reportCostRates';
 import { trafficReportService } from '../../../services';
@@ -6,6 +6,8 @@ import { Button, DateRangePicker, Table, SkeletonKpis } from '../../../component
 import { PageHeader, Panel, StatGrid, StatTile } from '../../../components/Dashboard/primitives';
 import Dropdown from '../../../components/ui/Dropdown';
 import { useReportState } from '../../../lib/reportFilters';
+import { Popover, PopoverHeader, PopoverTrigger } from '../../../components/base/popover/popover';
+import { Button as BoardButton } from '../../../components/base/buttons/button';
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v).toLocaleString('en-IN') : '—');
 const inr = (v) => `₹${num(Math.round(Number(v) || 0))}`;
@@ -38,9 +40,6 @@ const ProfitCell = (v, bold) => (
 export default function RevenueProfitReport() {
   const [from, setFrom] = useReportState('from', shiftDay(istDate(), -29));
   const [to, setTo] = useReportState('to', istDate());
-  const [loading, setLoading] = useState(false);
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
 
   const rates = useQuery({ queryKey: REPORT_COST_RATES_QUERY, queryFn: trafficReportService.getCostRates });
   const [legacyRates] = useState(browserCostRates);
@@ -57,20 +56,12 @@ export default function RevenueProfitReport() {
   });
   useEffect(() => { try { localStorage.setItem('rp_basis', basis); } catch { /* private mode */ } }, [basis]);
 
-  const load = useCallback(async () => {
-    setLoading(true); setError('');
-    try {
-      const res = await trafficReportService.getRevenueProfit(from, to, basis);
-      if (res?.success) {
-        setData(res);
-      } else setError(res?.message || 'Failed to load report');
-    } catch (e) {
-      setError(e?.response?.data?.message || e.message || 'Failed to load report');
-    } finally { setLoading(false); }
-  }, [from, to, basis]);
-
-  // Reload as soon as a complete range is picked (or the basis changes) — no Apply button.
-  useEffect(() => { if (from && to) load(); /* eslint-disable-next-line */ }, [from, to, basis]);
+  const hasRange = !!(from && to && from <= to);
+  const { data, isFetching: loading, error } = useQuery({
+    queryKey: ['reports', 'revenue-profit', from, to, basis],
+    queryFn: ({ signal }) => trafficReportService.getRevenueProfit(from, to, basis, signal),
+    enabled: hasRange,
+  });
 
   const k = (name) => Number(knobs[name]) || 0;
   const cppPerUnit = (brandId) => Number(cppByBrand[brandId] ?? '') || 0;
@@ -119,6 +110,13 @@ export default function RevenueProfitReport() {
 
   const unitsWithoutCost = Number(data?.totals?.unitsWithoutCost || 0);
   const placed = data?.totals || null;
+  const paymentGross = (placed?.codRevenue || 0) + (placed?.prepaidRevenue || 0);
+  const paymentOrders = Number.isFinite(placed?.codOrders) && Number.isFinite(placed?.prepaidOrders)
+    ? placed.codOrders + placed.prepaidOrders : 0;
+  const paymentDetails = (count, gross) => [
+    Number.isFinite(count) ? `${num(count)} ${count === 1 ? 'order' : 'orders'}${paymentOrders > 0 ? ` · ${(100 * count / paymentOrders).toFixed(1)}% of orders` : ''}` : null,
+    paymentGross > 0 ? `${(100 * gross / paymentGross).toFixed(1)}% of gross revenue` : null,
+  ].filter(Boolean).join(' · ');
 
   // Orders by source — all stores, or the one picked.
   const [sourceBrand, setSourceBrand] = useState('');
@@ -230,7 +228,7 @@ export default function RevenueProfitReport() {
         }
       />
 
-      {error ? <Panel><span style={{ color: 'var(--ds-color-danger, #dc2626)' }}>{error}</span></Panel> : null}
+      {error ? <Panel><span style={{ color: 'var(--ds-color-danger, #dc2626)' }}>{error.response?.data?.message || error.message}</span></Panel> : null}
 
       {rates.error && <p role="status" className="rep-muted">Shared cost rates are unavailable. Showing this browser’s rates.</p>}
       {unitsWithoutCost > 0 && <p className="rep-muted">
@@ -261,6 +259,24 @@ export default function RevenueProfitReport() {
         </StatGrid>
         </div>
       ) : null}
+
+      {placed && (
+        <Panel title="Revenue by payment method" subtitle="Gross order amounts before refunds."
+          actions={(
+            <PopoverTrigger>
+              <BoardButton variant="secondary" size="small">About these totals</BoardButton>
+              <Popover placement="bottom end" aria-label="Payment totals">
+                <PopoverHeader title="Payment totals"
+                  description="Both percentages use the selected date range and revenue basis. Order share uses order counts. Revenue share uses gross order amounts before refunds." />
+              </Popover>
+            </PopoverTrigger>
+          )}>
+          <StatGrid>
+            <StatTile label="COD revenue" value={inr(placed.codRevenue)} sub={paymentDetails(placed.codOrders, placed.codRevenue)} />
+            <StatTile label="Prepaid revenue" value={inr(placed.prepaidRevenue)} sub={paymentDetails(placed.prepaidOrders, placed.prepaidRevenue)} />
+          </StatGrid>
+        </Panel>
+      )}
 
       {/* ── Per-brand table ── */}
       <Panel title="By brand">

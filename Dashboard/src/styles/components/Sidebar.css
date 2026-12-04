@@ -22,15 +22,6 @@
 }
 .sb--rail { width: 72px; }
 
-.sb-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 999;
-  background: rgba(0, 0, 0, 0.45);
-  animation: sbFade 0.2s ease;
-}
-@keyframes sbFade { from { opacity: 0; } to { opacity: 1; } }
-
 /* ── Head: wordmark + shrink/close button ───────────────────────── */
 .sb-head {
   display: flex;
@@ -279,16 +270,9 @@
 
 /* ── Phones: drawer from ☰ ─────────────────────────────────────── */
 @media (max-width: 900px) {
-  .sb {
-    width: min(280px, 86vw);
-    transform: translateX(-100%);
-    transition: transform 0.25s ease;
-  }
-  .sb--open { transform: translateX(0); box-shadow: var(--ds-shadow-lg); }
   .sb-link { min-height: 42px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .sb, .sb-chev { transition: none; }
-  .sb-overlay { animation: none; }
 }

@@ -1,29 +1,21 @@
-/**
- * BrandTags Component
- * Displays brand tags for products/categories in dashboard tables
- */
-const BrandTags = ({ brands = [] }) => {
-    if (!brands || brands.length === 0) {
-        return <span className="sl-na">—</span>;
-    }
+import { Tag, TagGroup } from '../base/tag-group/tag-group';
 
-    return (
-        <div className="brand-tags-container">
-            {brands.map((brand, index) => (
-                <span
-                    key={brand.id || index}
-                    className="brand-tag"
-                    title={brand.display_name || brand.name}
-                >
-                    <span
-                        className="brand-tag-dot"
-                        style={{ backgroundColor: brand.primary_color || 'var(--ds-color-text)' }}
-                    />
-                    {brand.display_name || brand.name}
-                </span>
-            ))}
-        </div>
-    );
-};
+export default function BrandTags({ brands = [] }) {
+  if (!brands?.length) return <span className="sl-na">—</span>;
 
-export default BrandTags;
+  return (
+    <TagGroup size="small" aria-label="Brands" data-boardui-component="">
+      {brands.map((brand, index) => {
+        const name = brand.display_name || brand.name;
+        const key = brand.id ?? index;
+        return (
+          <Tag key={key} id={String(key)} textValue={name} color="neutral" className="brand-tag">
+            <span className="brand-tag-dot" aria-hidden="true"
+              style={{ backgroundColor: brand.primary_color || 'var(--ds-color-text)' }} />
+            {name}
+          </Tag>
+        );
+      })}
+    </TagGroup>
+  );
+}

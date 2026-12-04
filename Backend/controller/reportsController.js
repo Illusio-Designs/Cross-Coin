@@ -961,6 +961,8 @@ exports.getRevenueProfit = async (req, res) => {
               SUM(CASE WHEN ${SOLD} THEN 1 ELSE 0 END) AS sold,
               SUM(CASE WHEN ${SOLD} THEN o.final_amount ELSE 0 END) AS gross,
               SUM(CASE WHEN ${SOLD} THEN ${REFUND_SQL} ELSE 0 END) AS refunds,
+              SUM(CASE WHEN ${SOLD} AND LOWER(o.payment_type) <> 'cod' THEN 1 ELSE 0 END) AS prepaid_orders,
+              SUM(CASE WHEN ${SOLD} AND LOWER(o.payment_type) = 'cod' THEN 1 ELSE 0 END) AS cod_orders,
               SUM(CASE WHEN ${SOLD} AND LOWER(o.payment_type) <> 'cod' THEN o.final_amount ELSE 0 END) AS prepaid_gross,
               SUM(CASE WHEN ${SOLD} AND LOWER(o.payment_type) = 'cod' THEN o.final_amount ELSE 0 END) AS cod_gross
          FROM orders o ${JOINS}
@@ -1079,6 +1081,8 @@ exports.getRevenueProfit = async (req, res) => {
         revenue: Math.round(revenue),
         gstRate: gst.rate,
         revenueExGst: Math.round(revenueExGst),
+        prepaidOrders: n(r.prepaid_orders),
+        codOrders: n(r.cod_orders),
         prepaidRevenue: Math.round(n(r.prepaid_gross)),
         codRevenue: Math.round(n(r.cod_gross)),
         cogs: Math.round(n(c.cogs)),
@@ -1090,9 +1094,9 @@ exports.getRevenueProfit = async (req, res) => {
     }
 
     const totals = rows.reduce((t, r) => {
-      for (const k of ['placedOrders', 'placedUnits', 'placedValue', 'orders', 'soldOrders', 'shippedOrders', 'rtoOrders', 'units', 'unitsWithoutCost', 'grossRevenue', 'refunds', 'revenue', 'revenueExGst', 'prepaidRevenue', 'codRevenue', 'cogs']) t[k] += r[k];
+      for (const k of ['placedOrders', 'placedUnits', 'placedValue', 'orders', 'soldOrders', 'shippedOrders', 'rtoOrders', 'units', 'unitsWithoutCost', 'grossRevenue', 'refunds', 'revenue', 'revenueExGst', 'prepaidOrders', 'codOrders', 'prepaidRevenue', 'codRevenue', 'cogs']) t[k] += r[k];
       return t;
-    }, { placedOrders: 0, placedUnits: 0, placedValue: 0, orders: 0, soldOrders: 0, shippedOrders: 0, rtoOrders: 0, units: 0, unitsWithoutCost: 0, grossRevenue: 0, refunds: 0, revenue: 0, revenueExGst: 0, prepaidRevenue: 0, codRevenue: 0, cogs: 0 });
+    }, { placedOrders: 0, placedUnits: 0, placedValue: 0, orders: 0, soldOrders: 0, shippedOrders: 0, rtoOrders: 0, units: 0, unitsWithoutCost: 0, grossRevenue: 0, refunds: 0, revenue: 0, revenueExGst: 0, prepaidOrders: 0, codOrders: 0, prepaidRevenue: 0, codRevenue: 0, cogs: 0 });
 
     const ymd = (d) => new Date(d.getTime() + 330 * 60000).toISOString().slice(0, 10);
     res.json({

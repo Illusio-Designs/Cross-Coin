@@ -8,6 +8,14 @@ import { Button as BoardButton } from '../base/buttons/button';
 import { Input as BoardInput } from '../base/input/input';
 import { Announcement } from '../base/announcement/announcement';
 import { Avatar } from '../base/avatar/avatar';
+import { Chip } from '../base/badges/chip';
+import { Drawer, DrawerHeader } from '../base/drawer/drawer';
+import { FileUpload } from '../base/file-upload/file-upload';
+import { Popover, PopoverHeader, PopoverTrigger } from '../base/popover/popover';
+import { ProgressBar } from '../base/progress/progress';
+import { CommandPalette, CommandPaletteItem } from '../base/command-palette/command-palette';
+import ActionMenu from '../ui/ActionMenu';
+import BrandTags from './BrandTags';
 import { AuthCard } from '../application/auth/auth-card';
 import ObzusLogo from '../common/ObzusLogo';
 import SalesFunnel from '../reports/SalesFunnel';
@@ -42,9 +50,13 @@ const ORDERS = [
 const BRANDS = ['All brands', ...ORDERS.map((order) => order.brand)].map((label) => ({ label, value: label }));
 const COLUMNS = [
   { key: 'id', header: 'Order', accessor: 'id' },
-  { key: 'brand', header: 'Brand', accessor: 'brand' },
+  { key: 'brand', header: 'Brand', accessor: (row) => <BrandTags brands={[{ name: row.brand }]} /> },
   { key: 'amount', header: 'Amount', accessor: 'amount' },
   { key: 'status', header: 'Status', accessor: (row) => <StatusPill tone={row.tone}>{row.status}</StatusPill> },
+  { key: 'actions', header: 'Actions', accessor: (row) => (
+    <ActionMenu label={`Actions for ${row.id}`} className="order-action-btn" contextMenu
+      items={[{ label: 'View sample order', onClick: () => showInfoToast(row.id) }]} />
+  ) },
 ];
 
 function PreviewOrderTable() {
@@ -92,6 +104,8 @@ export default function ComponentPreview() {
   const [modal, setModal] = useState(false);
   const [alerts, setAlerts] = useState(true);
   const [exampleBrands, setExampleBrands] = useState([]);
+  const [drawer, setDrawer] = useState(false);
+  const [palette, setPalette] = useState(false);
   const closeModal = () => setModal(false);
 
   return (
@@ -128,7 +142,27 @@ export default function ComponentPreview() {
             <div className="boardui-preview-row">
               <BoardButton onClick={() => showInfoToast('Preview notification')}>Show notification</BoardButton>
               <BoardButton variant="secondary" onClick={() => setModal(true)}>Open dialog</BoardButton>
+              <BoardButton variant="secondary" onClick={() => setDrawer(true)}>Open drawer</BoardButton>
+              <BoardButton variant="secondary" onClick={() => setPalette(true)}>Open sample command palette</BoardButton>
+              <PopoverTrigger>
+                <BoardButton variant="secondary">Open popover</BoardButton>
+                <Popover aria-label="Order notes"><PopoverHeader title="Order notes" description="Staff can add notes to an order." /></Popover>
+              </PopoverTrigger>
               <BoardButton variant="danger" disabled>Delete</BoardButton>
+            </div>
+          </section>
+          <section className="boardui-preview-card boardui-preview-stack">
+            <h2>File upload and progress</h2>
+            <FileUpload label="Load sample file" allowedExtensions={['png', 'jpg', 'jpeg', 'webp']} maxBytes={5 * 1024 * 1024}
+              upload={async (file, reportProgress) => {
+                await file.arrayBuffer();
+                reportProgress(100);
+              }} />
+            <p>This preview reads the file on your device.</p>
+            <ProgressBar data-boardui-component="" label="Example progress" value={65} />
+            <div className="boardui-preview-row">
+              <Chip color="lime">Delivered</Chip>
+              <Chip color="blue">Booked</Chip>
             </div>
           </section>
           <section className="boardui-preview-card boardui-preview-stack">
@@ -168,6 +202,14 @@ export default function ComponentPreview() {
       >
         <p>DEMO-1042 · Morbix · ₹499.00</p>
       </Modal>
+      <Drawer isOpen={drawer} onOpenChange={setDrawer} placement="start" aria-label="Sample drawer">
+        <DrawerHeader title="Sample drawer" />
+        <div className="p-4">DEMO-1042 · Morbix</div>
+      </Drawer>
+      <CommandPalette isOpen={palette} onOpenChange={setPalette} shortcut={false} aria-label="Sample command palette"
+        onAction={(id) => showInfoToast(String(id))}>
+        {ORDERS.map(({ id }) => <CommandPaletteItem key={id} id={id}>{id}</CommandPaletteItem>)}
+      </CommandPalette>
     </div>
   );
 }

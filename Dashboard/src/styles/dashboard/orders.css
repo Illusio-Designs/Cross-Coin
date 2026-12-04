@@ -2836,34 +2836,8 @@
 /* AWB Modal */
 .awb-modal-body {
   padding: 8px 0;
-}
-
-.awb-field {
-  margin-bottom: 16px;
-}
-
-.awb-label {
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ds-color-text);
-  margin-bottom: 6px;
-}
-
-.awb-input {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--ds-color-border);
-  border-radius: 6px;
-  font-size: 14px;
-  font-family: 'DM Sans', sans-serif;
-  outline: none;
-  box-sizing: border-box;
-  color: var(--ds-color-text);
-}
-
-.awb-input:focus {
-  border-color: var(--ds-color-text);
+  display: grid;
+  gap: var(--ds-space-4);
 }
 
 @media (max-width: 768px) {

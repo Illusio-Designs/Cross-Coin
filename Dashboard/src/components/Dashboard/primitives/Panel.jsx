@@ -32,13 +32,12 @@ export default function Panel({
       {(title || actions) && (
         <header
           className="ds-card__header"
-          style={flush ? { padding: '20px 20px 0' } : undefined}
         >
           <div>
             {title && <h2 className="ds-card__title">{title}</h2>}
             {subtitle && <div className="ds-card__subtitle">{subtitle}</div>}
           </div>
-          {actions && <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>{actions}</div>}
+          {actions && <div className="ds-card__actions">{actions}</div>}
         </header>
       )}
       {children}

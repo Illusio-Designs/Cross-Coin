@@ -16,6 +16,7 @@ import { useAuth } from '../../context/AuthContext';
 import { searchService } from '../../services/searchService';
 import { Avatar } from '../base/avatar/avatar';
 import { Button } from '../base/buttons/button';
+import { IconButton } from '../base/buttons/icon-button';
 import { CommandPalette, CommandPaletteItem, CommandPaletteSection } from '../base/command-palette/command-palette';
 import { Kbd } from '../base/kbd/kbd';
 import { FilterChips, SkeletonList } from '../ui';
@@ -25,6 +26,7 @@ import { getViewFromPath } from '../../utils/dashboardRouting';
 const AUTO_MIN = 5;      // characters before search fires on its own
 const ENTER_MIN = 2;     // shortest query Enter will send (backend ignores < 2)
 const DEBOUNCE_MS = 300;
+const SearchIcon = (props) => <HugeiconsIcon icon={Search01Icon} size={17} strokeWidth={2} {...props} />;
 
 const GROUPS = [
   { key: 'customers', label: 'Customers' },
@@ -146,7 +148,7 @@ function itemKey(type, d) {
   return String(d.id);
 }
 
-export default function GlobalSearch() {
+export default function GlobalSearch({ compact = false }) {
   const { canAccessView, roles } = useAuth();
   const rolesKey = (roles || []).join(',');
   const [open, setOpen] = useState(false);
@@ -160,6 +162,7 @@ export default function GlobalSearch() {
 
   const inputRef = useRef(null);
   const reqRef = useRef(0);
+  const abortRef = useRef(null);
   const lastSentRef = useRef(''); // last query sent, so Enter + debounce don't double-fire
 
   // Groups this staff member may open (the API also filters server-side).
@@ -181,9 +184,23 @@ export default function GlobalSearch() {
   const closeDialog = useCallback(() => {
     setOpen(false);
     reqRef.current += 1; // drop any in-flight response
+    abortRef.current?.abort();
     lastSentRef.current = '';
     setLoading(false);
   }, []);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  function changeQuery(next) {
+    setQuery(next);
+    if (next.trim() === query.trim()) return;
+    reqRef.current += 1;
+    abortRef.current?.abort();
+    lastSentRef.current = '';
+    setLoading(false);
+    setError('');
+    setFilter('all');
+  }
 
   // Ctrl/Cmd+K anywhere in the dashboard (only that combo is intercepted).
   useEffect(() => {
@@ -201,12 +218,15 @@ export default function GlobalSearch() {
   const runSearch = useCallback(async (raw) => {
     const q = raw.trim();
     if (q.length < ENTER_MIN) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     lastSentRef.current = q;
     const id = ++reqRef.current;
     setLoading(true);
     setError('');
     try {
-      const res = await searchService.searchEverything(q);
+      const res = await searchService.searchEverything(q, { signal: controller.signal });
       if (id !== reqRef.current) return;
       setGroups({ ...EMPTY, ...(res?.groups || {}) });
       setSearchedQ(q);
@@ -224,24 +244,19 @@ export default function GlobalSearch() {
   useEffect(() => {
     if (!open) return undefined;
     const q = query.trim();
-    if (q.length < AUTO_MIN) {
-      reqRef.current += 1;
-      lastSentRef.current = '';
-      setLoading(false);
-      // Keep results from an Enter-search for this exact text; clear otherwise.
-      if (q !== searchedQ) { setGroups(EMPTY); setSearchedQ(''); setError(''); }
-      return undefined;
-    }
-    if (q === searchedQ) return undefined;
+    if (q.length < AUTO_MIN || q === searchedQ) return undefined;
     const t = setTimeout(() => { if (lastSentRef.current !== q) runSearch(q); }, DEBOUNCE_MS);
     return () => clearTimeout(t);
   }, [query, open]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const q = query.trim();
+  const hasResults = Boolean(q && q === searchedQ);
+  const currentGroups = hasResults ? groups : EMPTY;
   const results = visibleGroups
     .filter((group) => filter === 'all' || filter === group.key)
     .map((group) => ({
       ...group,
-      rows: (groups[group.key] || []).map((data) => ({
+      rows: (currentGroups[group.key] || []).map((data) => ({
         type: group.key,
         data,
         key: `${group.key}-${itemKey(group.key, data)}`,
@@ -250,10 +265,8 @@ export default function GlobalSearch() {
     }))
     .filter((group) => group.rows.length > 0);
 
-  const counts = Object.fromEntries(visibleGroups.map(({ key }) => [key, groups[key]?.length || 0]));
+  const counts = Object.fromEntries(visibleGroups.map(({ key }) => [key, currentGroups[key]?.length || 0]));
   const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
-  const hasResults = Boolean(searchedQ);
-  const q = query.trim();
 
   function choose(item) {
     if (!item) return;
@@ -289,19 +302,24 @@ export default function GlobalSearch() {
 
   return (
     <>
-      <Button variant="secondary" size="small" wrapLabel={false}
-        className="gs-trigger" onClick={openDialog} aria-haspopup="dialog"
-        aria-keyshortcuts="Control+K Meta+K" aria-label="Search everything"
-        title={`Search everything (${isMac ? '⌘K' : 'Ctrl+K'})`}>
-        <span className="gs-trigger-icon" aria-hidden="true"><HugeiconsIcon icon={Search01Icon} size={17} strokeWidth={2} /></span>
-        <span className="gs-trigger-text" aria-hidden="true">Search orders, phone, AWB…</span>
-        <Kbd className="gs-trigger-kbd" aria-hidden="true">{isMac ? '⌘ K' : 'Ctrl K'}</Kbd>
-      </Button>
+      {compact ? (
+        <IconButton icon={SearchIcon} size="small" className="dh-action" onClick={openDialog}
+          aria-haspopup="dialog" aria-label="Search everything" />
+      ) : (
+        <Button variant="secondary" size="small" wrapLabel={false}
+          className="gs-trigger" onClick={openDialog} aria-haspopup="dialog"
+          aria-keyshortcuts="Control+K Meta+K" aria-label="Search everything"
+          title={`Search everything (${isMac ? '⌘K' : 'Ctrl+K'})`}>
+          <span className="gs-trigger-icon" aria-hidden="true"><SearchIcon /></span>
+          <span className="gs-trigger-text" aria-hidden="true">Search orders, phone, AWB…</span>
+          <Kbd className="gs-trigger-kbd" aria-hidden="true">{isMac ? '⌘ K' : 'Ctrl K'}</Kbd>
+        </Button>
+      )}
       <CommandPalette
         aria-label="Search everything" placeholder="Order no., phone, AWB, name, email or return no."
         className="gs-board-palette" isOpen={open} onOpenChange={(next) => (next ? openDialog() : closeDialog())}
         shortcut={false} inputRef={inputRef} onInputKeyDownCapture={submitSearch}
-        inputValue={query} onInputChange={setQuery} filter={null}
+        inputValue={query} onInputChange={changeQuery} filter={null}
         header={visibleGroups.length > 1 && (
           <div className="gs-board-filters">
             <FilterChips ariaLabel="Filter results" value={filter} onChange={setFilter}

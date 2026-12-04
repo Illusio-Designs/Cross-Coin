@@ -1,3 +1,4 @@
+import UploadProgress, { uploadPercent } from '../ui/UploadProgress';
 import { TextareaBase } from '../base/textarea/textarea';
 import FileChooser from '../ui/FileChooser';
 import { Button as BoardAction } from '../base/buttons/button';
@@ -12,6 +13,7 @@ export default function ProductVideoFields({ productId, videos = [], onChange, o
   const fieldId = useId();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [percent, setPercent] = useState(null);
   const [error, setError] = useState('');
   const update = (index, patch) => onChange(videos.map((video, i) => i === index ? { ...video, ...patch } : video));
 
@@ -25,10 +27,12 @@ export default function ProductVideoFields({ productId, videos = [], onChange, o
       setError(isCover ? 'Choose a JPG, PNG or WebP cover up to 5 MB.' : 'Choose MP4 or WebM videos up to 50 MB each.');
       return;
     }
+    setPercent(null);
     setBusy(true);
     onUploadingChange(true);
+    const onProgress = event => setPercent(uploadPercent(event));
     try {
-      const result = isCover ? await productService.uploadImages(files) : await productService.uploadVideos(files);
+      const result = isCover ? await productService.uploadImages(files, onProgress) : await productService.uploadVideos(files, onProgress);
       const uploaded = result.uploadedImages || [];
       if (uploaded.length !== files.length || uploaded.some((file) => !file.url)) throw new Error('Upload incomplete. Please try again.');
       if (isCover) update(index, { poster: uploaded[0].url });
@@ -50,6 +54,7 @@ export default function ProductVideoFields({ productId, videos = [], onChange, o
       {pickerOpen && <ExistingProductVideoPicker productId={productId} videos={videos} disabled={locked}
         onClose={() => setPickerOpen(false)}
         onAdd={(selected) => { onChange([...videos, ...selected]); setPickerOpen(false); }} />}
+      {busy && <UploadProgress percent={percent} />}
       {error && <p role="alert" className="pst-video-error">{error}</p>}
       {!videos.length && <p className="pst-help">No videos added. The video section stays hidden until you add one.</p>}
       <div className="pst-video-grid">

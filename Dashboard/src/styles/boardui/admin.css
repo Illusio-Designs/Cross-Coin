@@ -451,14 +451,15 @@ html[data-boardui-admin] .boardui-search-select-menu {
 }
 .sk-table__row--head .bui-skeleton::after { display: none; }
 
-.ord-menu.boardui-order-actions {
-  border-color: var(--color-border-button-default);
-  border-radius: 14px;
-  background: var(--color-background-primary-default);
-  box-shadow: var(--shadow-dropdown);
+.boardui-table-actions {
+  width: 220px;
+  max-width: calc(100vw - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
-.boardui-order-actions .ord-menu-item { height: auto; min-height: 34px; white-space: normal; }
-.boardui-order-actions .ord-menu-item:not(:disabled):hover { background: var(--color-dropdown-item-hover-background); }
+.boardui-table-actions [role="menuitem"] { white-space: normal; }
+.boardui-table-action-drawer [role="menu"] { overflow-y: auto; padding: var(--ds-space-3); }
+.boardui-table-action-drawer [role="menuitem"] { min-height: 44px; }
 @media (max-width: 767px) {
   .tbl.tbl--auto.tbl--mobile-selection tbody td.tbl-select-col { display: flex; width: 100%; }
 }
@@ -516,3 +517,41 @@ html[data-boardui-admin] .boardui-search-select-menu {
 [data-boardui-component]:is(.web-btn--primary, .pst-btn--primary, .ed-btn--primary, .wpa-btn--primary, .wpb-btn--primary):hover:not(:disabled) {
   background: var(--gradient-button-primary-active);
 }
+
+.boardui-upload-progress {
+  box-sizing: border-box;
+  width: min(100%, 360px);
+  margin-block: 8px;
+}
+@keyframes bui-progress-sweep {
+  0% { translate: -100% 0; }
+  100% { translate: 250% 0; }
+}
+
+
+.boardui-sidebar-overlay { z-index: 1400; }
+.boardui-sidebar-drawer .sb {
+  position: static;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+}
+.boardui-staff-activity { margin-block-end: var(--ds-space-4); }
+@media (max-width: 900px) {
+  .boardui-workspace > .sb { display: none; }
+}
+@media (max-width: 480px) {
+  .boardui-workspace .dl-content {
+    padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right));
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+}
+
+.boardui-upload-dropzone .t-stagger {
+  --stagger-dur: 200ms;
+  --stagger-ease: ease-out;
+  transition: opacity var(--stagger-dur) var(--stagger-ease);
+}
+.boardui-upload-dropzone .t-stagger:not(.is-shown) { opacity: 0; visibility: hidden; }

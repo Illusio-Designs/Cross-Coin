@@ -325,8 +325,9 @@ export const trafficReportService = {
     if (!data?.success) throw new Error(data?.message || 'Failed to load the sales report');
     return data;
   },
-  getRevenueProfit: async (startDate, endDate, basis = 'placed') => {
-    const { data } = await adminApi.get('/api/reports/revenue-profit', { params: { startDate, endDate, basis } });
+  getRevenueProfit: async (startDate, endDate, basis = 'placed', signal) => {
+    const { data } = await adminApi.get('/api/reports/revenue-profit', { params: { startDate, endDate, basis }, signal });
+    if (!data?.success) throw new Error(data?.message || 'Failed to load revenue and profit');
     return data;
   },
   getCostRates: async () => {
@@ -1504,9 +1505,10 @@ export const websiteService = {
 
 // Product Services
 export const productService = {
-  createProduct: async (productData) => {
+  createProduct: async (productData, onUploadProgress) => {
     try {
       const response = await adminApi.post("/api/products", productData, {
+        onUploadProgress,
         headers: {
           "Content-Type": "multipart/form-data",
         },
@@ -1586,9 +1588,10 @@ export const productService = {
     }, `product_${id}`);
   },
 
-  updateProduct: async (id, productData) => {
+  updateProduct: async (id, productData, onUploadProgress) => {
     try {
       const response = await adminApi.put(`/api/products/${id}`, productData, {
+        onUploadProgress,
         headers: {
           "Content-Type": "multipart/form-data",
         },
@@ -1678,18 +1681,18 @@ export const productService = {
     }
   },
 
-  uploadVideos: async (files) => {
+  uploadVideos: async (files, onUploadProgress) => {
     try {
       const formData = new FormData();
       for (const file of files) formData.append('videos', file);
       const response = await adminApi.post('/api/products/upload-videos', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }, timeout: 300000,
+        headers: { 'Content-Type': 'multipart/form-data' }, timeout: 300000, onUploadProgress,
       });
       return response.data;
     } catch (error) { throw error.response?.data || error; }
   },
 
-  uploadImages: async (files) => {
+  uploadImages: async (files, onUploadProgress) => {
     try {
       const formData = new FormData();
       for (let i = 0; i < files.length; i++) {
@@ -1697,6 +1700,7 @@ export const productService = {
       }
       
       const response = await adminApi.post('/api/products/upload-images', formData, {
+        onUploadProgress,
         headers: {
           'Content-Type': 'multipart/form-data',
         },
