@@ -1,18 +1,22 @@
 import { Checkbox } from '../../../components/base/checkbox/checkbox';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
+import { Input, InputBase } from '../../../components/base/input/input';
+import { Pagination } from '../../../components/base/pagination/pagination';
+import { AlertDialog } from '../../../components/base/modal/modal';
+import { RiSearchLine } from '@remixicon/react';
 import { PillTabList, PillTab } from '../../../components/base/tabs/pill-tab';
 import { NativeTable } from '../../../components/base/table/table';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { Search01Icon, Add01Icon, ArrowLeft01Icon, ArrowRight01Icon, Tick02Icon, Delete02Icon } from '@hugeicons/core-free-icons';
+import { Add01Icon, Tick02Icon, Delete02Icon } from '@hugeicons/core-free-icons';
 import { productService, brandService, seoAdminService } from '../../../services';
 import { useAuth } from '../../../context/AuthContext';
 import { showSuccess, showError } from '../../../utils/toastNotification';
 import ProductEditor from '../../../components/products/ProductEditor';
 import SeoBulkPanel from '../../../components/products/SeoBulkPanel';
 import { Skeleton, SkeletonTableRows } from '../../../components/ui/Skeleton';
-import Dropdown from '../../../components/ui/Dropdown';
-import { ConfirmModal } from '../../../components/common/AlertModal';
+import Select from '../../../components/ui/Select';
+import ActionMenu from '../../../components/ui/ActionMenu';
 import { StatGrid, StatTile } from '../../../components/Dashboard/primitives';
 
 /*
@@ -281,9 +285,11 @@ export default function ProductsPage() {
 
   return (
     <div className="dashboard-page pst">
-      <ConfirmModal
+      <AlertDialog
+        isOpen={deleteIds.length > 0}
+        onOpenChange={(open) => { if (!open) setDeleteIds([]); }}
         title={`Delete ${plural(deleteIds.length, 'product')}?`}
-        message={deleteIds.length ? 'This removes the selected products from every store that sells them. Products with past orders are archived to preserve order history. All others are permanently deleted.' : null}
+        description="This removes the selected products from every store that sells them. Products with past orders are archived to preserve order history. All others are permanently deleted."
         confirmLabel={`Delete ${plural(deleteIds.length, 'product')}`}
         onConfirm={deleteSelected}
         onCancel={() => setDeleteIds([])}
@@ -319,16 +325,19 @@ export default function ProductsPage() {
         {stockNote && <p className="pst-sub">{stockNote}</p>}
       </div>
 
-      <div className="pst-bar">
-        <label className="pst-search">
-          <HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={2} />
-          <input type="search" value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="Search name, SKU or colour" aria-label="Search products" />
-        </label>
-        <Dropdown value={sort} onChange={setSort} options={SORTS} className="pst-sort" />
+      <div className="pst-bar" data-boardui-component="">
+        <Input className="pst-board-search" size="small" type="search" value={searchText} onChange={setSearchText}
+          leadingIcon={RiSearchLine} placeholder="Search name, SKU or colour" aria-label="Search products" />
+        <Select value={sort} onChange={(value) => setSort(value ?? 'attention')} options={SORTS} ariaLabel="Sort products" size="sm" />
+        {(searchText || sort !== 'attention' || filter !== 'all' || brandId) && (
+          <BoardAction variant="ghost" size="small" onClick={() => {
+            setSearchText(''); setSearch(''); setSort('attention'); setFilter('all'); setBrandId(''); setPage(1);
+          }}>Reset filters</BoardAction>
+        )}
       </div>
       {selectedIds.size > 0 && (
-        <div className="pst-bulkbar" role="status">
-          <span><b>{selectedIds.size}</b> product{selectedIds.size === 1 ? '' : 's'} selected</span>
+        <div className="pst-bulkbar" data-boardui-component="">
+          <span role="status"><b>{selectedIds.size}</b> product{selectedIds.size === 1 ? '' : 's'} selected</span>
           <BoardAction variant="danger" wrapLabel={false} type="button" className="pst-btn pst-btn--danger" disabled={deletingSelected} onClick={() => setDeleteIds([...selectedIds])}>
             <HugeiconsIcon icon={Delete02Icon} size={15} strokeWidth={2} />
             {deletingSelected ? 'Deleting…' : `Delete selected (${selectedIds.size})`}
@@ -345,7 +354,7 @@ export default function ProductsPage() {
 
       <section className="pst-panel">
         {error ? (
-          <div className="pst-state">
+          <div className="pst-state" role="alert">
             <p>{error}</p>
             <BoardAction variant="secondary" wrapLabel={false} type="button" className="pst-btn" onClick={() => setReloadKey((k) => k + 1)}>Try again</BoardAction>
           </div>
@@ -380,15 +389,10 @@ export default function ProductsPage() {
         <div className="pst-foot">
           <span>Type a new quantity and press Enter — it saves at once. When a sold-out product gets stock again, customers who saved it or have it in their cart get a WhatsApp (9 AM–9 PM).</span>
           {total > 0 && (
-            <span className="pst-pager">
-              Showing {from}–{to} of {total.toLocaleString('en-IN')}
-              {pages > 1 && (
-                <>
-                  <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-icon-btn" disabled={page <= 1 || loading} onClick={() => setPage((x) => x - 1)} aria-label="Previous page"><HugeiconsIcon icon={ArrowLeft01Icon} size={16} strokeWidth={2} /></BoardAction>
-                  <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-icon-btn" disabled={page >= pages || loading} onClick={() => setPage((x) => x + 1)} aria-label="Next page"><HugeiconsIcon icon={ArrowRight01Icon} size={16} strokeWidth={2} /></BoardAction>
-                </>
-              )}
-            </span>
+            <div className="pst-board-pager">
+              <span>Showing {from}–{to} of {total.toLocaleString('en-IN')}</span>
+              <Pagination className="boardui-pagination" aria-label="Product pages" page={page} totalPages={pages} onChange={setPage} disabled={loading} />
+            </div>
           )}
         </div>
       </section>
@@ -485,7 +489,10 @@ function ProductRow({ p, selected, selectDisabled, onSelect, onPatch, onSaved, o
           <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-btn pst-btn--sm" onClick={toggle} aria-expanded={open} disabled={!p.variationCount}>
             {open ? 'Hide sizes' : 'Edit stock'}
           </BoardAction>
-          <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-btn pst-btn--sm pst-btn--ghost" onClick={() => onOpen(p.missingCostCount > 0)}>{p.missingCostCount > 0 ? 'Edit costs' : 'Open'}</BoardAction>
+          <ActionMenu label={`Actions for ${p.name}`} items={[
+            { label: 'Edit product', onClick: () => onOpen() },
+            p.missingCostCount > 0 && { label: 'Edit costs', onClick: () => onOpen(true) },
+          ]} />
         </td>
       </tr>
       {open && (varsLoading && !vars ? (
@@ -604,9 +611,10 @@ function VariationRow({ v, waiting, productOut, onApply, onSaved }) {
           {v.costPrice > 0 ? `Cost ${inr(v.costPrice)}` : v.active ? 'Cost missing' : '—'}
         </div>
       </td>
-      <td className="r" data-mobile-label="Edit stock">
-        <input
-          className={`pst-qty${state.error ? ' is-error' : ''}`}
+      <td className="r" data-mobile-label="Edit stock" data-boardui-component="">
+        <InputBase
+          size="small"
+          fieldClassName="pst-board-quantity"
           type="text"
           inputMode="numeric"
           value={draft}

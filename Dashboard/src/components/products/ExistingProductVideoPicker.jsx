@@ -1,7 +1,8 @@
 import { Checkbox } from '../base/checkbox/checkbox';
 import { Button as BoardAction } from '../base/buttons/button';
+import { Input } from '../base/input/input';
 import { useEffect, useState } from 'react';
-import Dropdown from '../ui/Dropdown';
+import Select from '../ui/Select';
 import { productService } from '../../services';
 import { MAX_PRODUCT_VIDEOS, videosForProduct } from './productVideoData';
 
@@ -58,13 +59,12 @@ export default function ExistingProductVideoPicker({ productId, videos, onAdd, o
   };
 
   return (
-    <div className="pst-video-picker">
+    <div className="pst-video-picker" data-boardui-component="">
       <div className="pst-sec-head"><h3>Use videos from another product</h3><BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-btn pst-btn--sm" onClick={onClose} disabled={disabled}>Close video picker</BoardAction></div>
-      <label className="pst-field">Search products
-        <input className="pst-input" type="search" aria-label="Search products for videos" value={search} disabled={disabled} onChange={event => { setSearch(event.target.value); setPage(1); setSourceId(''); }} placeholder="Search by product name" />
-      </label>
-      <Dropdown label="Source product" className="pst-source-product" value={sourceId} disabled={disabled || loading}
-        onChange={setSourceId} placeholder={loading ? 'Loading products…' : 'Choose a product'}
+      <Input label="Search products for videos" className="pst-board-field" size="small" type="search" value={search} isDisabled={disabled}
+        onChange={(value) => { setSearch(value); setPage(1); setSourceId(''); }} placeholder="Search by product name" />
+      <Select label="Source product" className="pst-source-product" value={sourceId} disabled={disabled || loading}
+        onChange={(value) => setSourceId(value ?? '')} placeholder={loading ? 'Loading products…' : 'Choose a product'}
         options={[
           { value: '', label: loading ? 'Loading products…' : 'Choose a product' },
           ...products.map(product => ({ value: String(product.id), label: `${product.name} (#${product.id})` })),

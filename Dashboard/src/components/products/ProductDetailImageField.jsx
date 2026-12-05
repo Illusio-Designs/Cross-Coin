@@ -1,5 +1,6 @@
 import { FileUpload } from '../base/file-upload/file-upload';
 import { Button as BoardAction } from '../base/buttons/button';
+import { Input } from '../base/input/input';
 import { uploadPercent } from '../ui/UploadProgress';
 import { productService } from '../../services';
 
@@ -23,9 +24,10 @@ export default function ProductDetailImageField({ image, onChange, onUploadingCh
     <p className="pst-help">Add an image after the benefits section on the product page. Save the product to publish your changes.</p>
     <FileUpload label={image ? 'Replace section image' : 'Upload section image'} disabled={disabled}
       allowedExtensions={['jpg', 'jpeg', 'png', 'webp']} maxBytes={5 * 1024 * 1024} upload={upload} />
-    {image && <div className="pst-detail-image">
+    {image && <div className="pst-detail-image" data-boardui-component="">
       <img src={image.url} alt={image.alt || 'Product section image preview'} />
-      <label>Image description<input aria-label="Section image description" className="pst-input" value={image.alt || ''} maxLength={300} disabled={disabled} onChange={event => onChange({ ...image, alt: event.target.value })} /></label>
+      <Input label="Image description" className="pst-board-field" size="small" value={image.alt || ''} maxLength={300}
+        isDisabled={disabled} onChange={(alt) => onChange({ ...image, alt })} />
       <BoardAction variant="danger" size="small" wrapLabel={false} type="button" className="pst-btn pst-btn--sm pst-btn--danger" disabled={disabled} onClick={() => onChange(null)}>Remove section image</BoardAction>
     </div>}
   </section>;

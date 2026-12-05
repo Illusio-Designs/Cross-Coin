@@ -2,6 +2,10 @@ import { Checkbox } from '../base/checkbox/checkbox';
 import UploadProgress, { uploadPercent } from '../ui/UploadProgress';
 import FileChooser from '../ui/FileChooser';
 import { Button as BoardAction } from '../base/buttons/button';
+import { InputBase } from '../base/input/input';
+import { AlertDialog } from '../base/modal/modal';
+import { PillTab, PillTabList } from '../base/tabs/pill-tab';
+import { Panel } from '../Dashboard/primitives';
 import { NativeTable } from '../base/table/table';
 import { useState, useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
@@ -9,7 +13,6 @@ import { HugeiconsIcon } from '@hugeicons/react';
 import { ArrowLeft01Icon, ArrowUp01Icon, ArrowDown01Icon } from '@hugeicons/core-free-icons';
 import { Input, Select } from '../ui';
 import { Skeleton, SkeletonForm, SkeletonList, SkeletonTableRows } from '../ui/Skeleton';
-import { ConfirmModal } from '../common/AlertModal';
 import { productService, categoryService, attributeService, brandService } from '../../services';
 import AttributeSelector from './AttributeSelector';
 import ProductVideoFields from './ProductVideoFields';
@@ -42,6 +45,7 @@ const SECTIONS = [
   ['photos', 'Photos'],
   ['videos', 'Videos'],
   ['seo', 'SEO'],
+  ['preview', 'Preview'],
   ['badge', 'Badge'],
 ];
 const BADGES = [
@@ -170,6 +174,7 @@ function sizeLabel(v, index) {
 // Preview for a File or a stored image (revokes its object URL).
 function ImageThumb({ img, alt, onRemove, tag = null }) {
   const [src, setSrc] = useState(() => (img instanceof File ? '' : (img.url || img.image_url)));
+  const [failedSrc, setFailedSrc] = useState(null);
   useEffect(() => {
     if (!(img instanceof File)) { setSrc(img.url || img.image_url); return undefined; }
     const u = URL.createObjectURL(img);
@@ -178,9 +183,11 @@ function ImageThumb({ img, alt, onRemove, tag = null }) {
   }, [img]);
   return (
     <div className="pst-img">
-      {src ? <img src={src} alt={alt} /> : null}
+      {src && src !== failedSrc
+        ? <img src={src} alt={alt} onError={() => setFailedSrc(src)} />
+        : <span className="pst-thumb pst-thumb--ph" aria-label="Photo unavailable">—</span>}
       {tag ? <span className="pst-img-tag" title={tag}>{tag}</span> : null}
-      <BoardAction variant="ghost" size="small" wrapLabel={false} type="button" className="pst-img-x" onClick={onRemove} aria-label={`Remove ${alt}`}>×</BoardAction>
+      {onRemove && <BoardAction variant="ghost" size="small" wrapLabel={false} type="button" className="pst-img-x" onClick={onRemove} aria-label={`Remove ${alt}`}>×</BoardAction>}
     </div>
   );
 }
@@ -201,6 +208,8 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
   const [videosUploading, setVideosUploading] = useState(false);
   const [detailImageUploading, setDetailImageUploading] = useState(false);
   const [error, setError] = useState('');
+  const [validationSection, setValidationSection] = useState('');
+  const [previewDevice, setPreviewDevice] = useState('desktop');
   const [openVar, setOpenVar] = useState(() => (isNew ? { 0: true } : {}));
   const [imagePicker, setImagePicker] = useState(null); // null | 'product' | <variation index>
   const [confirm, setConfirm] = useState(null);
@@ -210,7 +219,14 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
   const [reloadKey, setReloadKey] = useState(0);
   const [dirty, setDirty] = useState(false);
   // Every edit goes through here so "Back" can warn about unsaved changes.
-  const edit = (fn) => { setDirty(true); setForm(fn); };
+  const edit = (fn) => {
+    if (validationSection) {
+      setValidationSection('');
+      setError('');
+    }
+    setDirty(true);
+    setForm(fn);
+  };
 
   // Reference data
   useEffect(() => {
@@ -342,6 +358,7 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
 
   // ── save (same multipart payload as the old modal + brandSettings/badge_locked) ──
   const handleSubmit = async () => {
+    setValidationSection('');
     if (videosUploading || detailImageUploading) { setError('Please wait for the upload to finish.'); return; }
     setError('');
     const variations = form.variations.map((variation) => {
@@ -386,9 +403,15 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
     if (!form.name.trim()) return failValidation('Give the product a name.', 'details');
     if (!form.categoryId) return failValidation('Pick a category.', 'details');
     if (!variations.length) return failValidation('Add at least one variation.', 'sizes');
-    for (const v of variations) {
-      if (!v.price || Number.isNaN(Number(v.price)) || Number(v.price) <= 0) return failValidation('Every variation needs a price above ₹0.', 'sizes');
-      if (v.stock !== '' && v.stock != null && !/^\d+$/.test(String(v.stock).trim())) return failValidation('Stock must be a whole number, 0 or more.', 'sizes');
+    for (const [index, v] of variations.entries()) {
+      if (!v.price || !Number.isFinite(Number(v.price)) || Number(v.price) <= 0) {
+        setOpenVar((open) => ({ ...open, [index]: true }));
+        return failValidation(`Variation ${index + 1} needs a price above ₹0.`, 'sizes');
+      }
+      if (v.stock !== '' && v.stock != null && !/^\d+$/.test(String(v.stock).trim())) {
+        setOpenVar((open) => ({ ...open, [index]: true }));
+        return failValidation(`Stock for variation ${index + 1} must be a whole number, 0 or more.`, 'sizes');
+      }
     }
     if (!selectedBrands.length) return failValidation('Pick at least one brand to sell this product on.', 'brands');
     for (const b of selectedBrands) {
@@ -493,6 +516,7 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
 
   function failValidation(message, section) {
     setError(message);
+    setValidationSection(section);
     scrollTo(section);
   }
   const scrollTo = (id) => {
@@ -601,11 +625,13 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
 
   return (
     <div className="dashboard-page pst pst-edit">
-      <ConfirmModal
+      <AlertDialog
+        isOpen={!!confirm}
+        onOpenChange={(open) => { if (!open) setConfirm(null); }}
         title={confirm?.title}
-        message={confirm?.message || null}
+        description={confirm?.message}
         confirmLabel={confirm?.confirmLabel}
-        tone={confirm?.tone}
+        variant={confirm?.tone === 'primary' ? 'default' : 'danger'}
         onConfirm={confirm?.onConfirm}
         onCancel={() => setConfirm(null)}
       />
@@ -625,7 +651,9 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
       </header>
 
       <nav className="pst-secnav" aria-label="Sections">
-        {SECTIONS.map(([id, label]) => <button key={id} type="button" onClick={() => scrollTo(id)}>{label}</button>)}
+        {SECTIONS.map(([id, label]) => (
+          <BoardAction key={id} size="small" variant="secondary" onClick={() => scrollTo(id)}>{label}</BoardAction>
+        ))}
       </nav>
 
       {loading ? (
@@ -650,6 +678,7 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
           {/* ── Details ── */}
           <section id="pst-sec-details" className="pst-panel pst-sec">
             <h2>Details</h2>
+            {error && validationSection === 'details' && <p className="pst-err" role="alert">{error}</p>}
             <Input label="Product name" name="name" value={form.name} onChange={(e) => set('name', e.target.value)} required />
             <div className="pst-field">
               <span className="pst-label">Description</span>
@@ -689,6 +718,7 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
 
           {/* ── Variations & stock ── */}
           <section id="pst-sec-sizes" className="pst-panel pst-sec">
+            {error && validationSection === 'sizes' && <p className="pst-err" role="alert">{error}</p>}
             <h2>Variations &amp; stock</h2>
             {form.variations.map((v, index) => {
               const isOpen = !!openVar[index];
@@ -696,11 +726,11 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
               return (
                 <div key={v.id || `new-${index}`} className={`pst-var-card${isOpen ? ' is-open' : ''}`}>
                   <div className="pst-var-head">
-                    <button type="button" className="pst-var-toggle" onClick={() => setOpenVar((o) => ({ ...o, [index]: !o[index] }))} aria-expanded={isOpen}>
+                    <BoardAction type="button" variant="ghost" wrapLabel={false} className="pst-var-toggle" onClick={() => setOpenVar((o) => ({ ...o, [index]: !o[index] }))} aria-expanded={isOpen}>
                       <b>{attrs || v.sku || `Variation ${index + 1}`}</b>
                       <span>{[v.sku && attrs ? v.sku : null, focusCosts && v.active && !(Number(v.cost_price) > 0) ? 'Cost price missing' : null, v.price ? `₹${Number(v.price).toLocaleString('en-IN')}` : 'No price yet', v.stock !== '' && v.stock != null ? `${v.stock} in stock` : null].filter(Boolean).join(' · ')}</span>
                       <HugeiconsIcon icon={isOpen ? ArrowUp01Icon : ArrowDown01Icon} size={14} strokeWidth={2} />
-                    </button>
+                    </BoardAction>
                     {!v.id && form.variations.length > 1 && (
                       <BoardAction variant="danger" size="small" wrapLabel={false} type="button" className="pst-btn pst-btn--sm pst-btn--danger" onClick={() => removeVariation(index)}>Remove</BoardAction>
                     )}
@@ -741,6 +771,7 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
 
           {/* ── Prices per brand ── */}
           <section id="pst-sec-brands" className="pst-panel pst-sec">
+            {error && validationSection === 'brands' && <p className="pst-err" role="alert">{error}</p>}
             <h2>Prices per brand</h2>
             <p className="pst-help">Tick the brands whose sites sell this product. “Shows in shop” hides it from that site’s product lists without unlinking it.</p>
             {brandRows.length === 0 ? (
@@ -769,13 +800,13 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
                             {b.status === 'active' ? 'Shown' : 'Hidden'}
                           </Checkbox>
                         </td>
-                        <td className="r">
-                          <input className="pst-qty pst-qty--wide" type="text" inputMode="decimal" disabled={!b.selected} value={b.price_override}
+                        <td className="r" data-boardui-component="">
+                          <InputBase size="small" fieldClassName="pst-board-quantity pst-board-quantity--wide" type="text" inputMode="decimal" disabled={!b.selected} value={b.price_override}
                             onChange={(e) => setBrand(b.id, { price_override: e.target.value })}
                             placeholder={basePrice ? `₹${basePrice.toLocaleString('en-IN')}` : 'Same'} aria-label={`Price on ${b.name}`} />
                         </td>
-                        <td className="r">
-                          <input className="pst-qty" type="text" inputMode="numeric" disabled={!b.selected} value={b.stock_override}
+                        <td className="r" data-boardui-component="">
+                          <InputBase size="small" fieldClassName="pst-board-quantity" type="text" inputMode="numeric" disabled={!b.selected} value={b.stock_override}
                             onChange={(e) => setBrand(b.id, { stock_override: e.target.value })} placeholder="None" aria-label={`Stock limit on ${b.name}`} />
                         </td>
                       </tr>
@@ -845,17 +876,33 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
             <Input label="Share description (OG)" multiline rows={2} name="seo.ogDescription" value={form.seo.ogDescription} onChange={(e) => setSeo('ogDescription', e.target.value)} placeholder="Auto: same as meta description" />
             <Input label="Canonical URL" name="seo.canonicalUrl" value={form.seo.canonicalUrl} onChange={(e) => setSeo('canonicalUrl', e.target.value)} placeholder={`Auto: ${brandUrl(previewBrand, `products/${form.slug || '<slug>'}`)}`} />
             <Input label="Structured data (JSON-LD)" multiline rows={4} name="seo.structuredData" value={form.seo.structuredData} onChange={(e) => setSeo('structuredData', e.target.value)} placeholder="Auto: schema.org Product with brand, SKU, offers, returns, shipping and rating" />
+          </section>
+
+          <Panel id="pst-sec-preview" title="Preview" className="pst-panel pst-sec" data-boardui-component="">
+            <div className="pst-product-preview">
+              {form.images[0] || sizePhotos[0]?.img
+                ? <ImageThumb img={form.images[0] || sizePhotos[0].img} alt="Product preview" />
+                : <span className="pst-thumb pst-thumb--ph" aria-hidden="true">{form.name.trim().charAt(0).toUpperCase() || 'P'}</span>}
+              <div>
+                <b>{form.name.trim() || 'Product name'}</b>
+                {basePrice > 0 && <div>₹{basePrice.toLocaleString('en-IN')}</div>}
+                {!form.images.length && !sizePhotos.length && <div className="pst-help">Add a product photo to see it here.</div>}
+              </div>
+            </div>
             <div className="pst-field">
-              <span className="pst-label">Search preview</span>
+              <PillTabList aria-label="Search preview device">
+                <PillTab variant="gray" isSelected={previewDevice === 'desktop'} onSelect={() => setPreviewDevice('desktop')}>Desktop search</PillTab>
+                <PillTab variant="gray" isSelected={previewDevice === 'mobile'} onSelect={() => setPreviewDevice('mobile')}>Mobile search</PillTab>
+              </PillTabList>
               <SerpPreview
                 title={form.seo.metaTitle || `${form.name || 'Product'} | ${brandSiteName(previewBrand)}`}
                 description={form.seo.metaDescription || String(form.description || '').replace(/<[^>]+>/g, ' ').slice(0, 160)}
                 siteName={brandSiteName(previewBrand)}
                 url={previewUrl}
-                variant="both"
+                variant={previewDevice}
               />
             </div>
-          </section>
+          </Panel>
 
           {/* ── Badge ── */}
           <section id="pst-sec-badge" className="pst-panel pst-sec">
@@ -898,7 +945,7 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
 
           <div className="pst-savebar">
             {photoUpload && <UploadProgress label="Product photo upload" percent={photoUpload.percent} />}
-            {error && <span className="pst-err" role="alert">{error}</span>}
+            {error && !validationSection && <span className="pst-err" role="alert">{error}</span>}
             <span className="pst-savebar-sp" />
             {dirty && !error && <span className="pst-dirty">Unsaved changes</span>}
             <BoardAction variant="secondary" wrapLabel={false} type="button" className="pst-btn" onClick={leave} disabled={saving || videosUploading || detailImageUploading}>{isNew ? 'Cancel' : 'Back to list'}</BoardAction>

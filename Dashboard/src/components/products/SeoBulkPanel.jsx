@@ -1,12 +1,16 @@
 import { Checkbox } from '../base/checkbox/checkbox';
 import { TextareaBase } from '../base/textarea/textarea';
 import { Button as BoardAction } from '../base/buttons/button';
+import { Input, InputBase } from '../base/input/input';
+import { PillTab, PillTabList } from '../base/tabs/pill-tab';
+import { Pagination } from '../base/pagination/pagination';
+import { RiSearchLine } from '@remixicon/react';
 import { NativeTable } from '../base/table/table';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { ArrowLeft01Icon, ArrowRight01Icon, Search01Icon } from '@hugeicons/core-free-icons';
+import { ArrowLeft01Icon } from '@hugeicons/core-free-icons';
 import { seoAdminService } from '../../services';
-import { ConfirmModal } from '../common/AlertModal';
+import { AlertDialog } from '../base/modal/modal';
 import { showSuccess } from '../../utils/toastNotification';
 import { SkeletonTableRows } from '../ui/Skeleton';
 
@@ -110,7 +114,9 @@ export default function SeoBulkPanel({ brands = [], initialBrandId = '', onClose
 
   return (
     <div className="dashboard-page pst">
-      <ConfirmModal title="Unsaved changes" confirmLabel="Leave them" tone="danger" message={confirm?.message || null} onConfirm={confirm?.onConfirm} onCancel={() => setConfirm(null)} />
+      <AlertDialog title="Unsaved changes" confirmLabel="Leave them" description={confirm?.message}
+        isOpen={!!confirm} onOpenChange={(open) => { if (!open) setConfirm(null); }}
+        onConfirm={confirm?.onConfirm} onCancel={() => setConfirm(null)} />
       <BoardAction variant="secondary" wrapLabel={false} type="button" className="pst-back" onClick={() => guard(onClose)}><HugeiconsIcon icon={ArrowLeft01Icon} size={16} strokeWidth={2} /> All products</BoardAction>
       <header className="pst-head">
         <div>
@@ -122,22 +128,20 @@ export default function SeoBulkPanel({ brands = [], initialBrandId = '', onClose
         </div>
       </header>
 
-      <div className="pst-bar">
-        <label className="pst-search">
-          <HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={2} />
-          <input type="search" value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="Search product name" aria-label="Search products" />
-        </label>
+      <div className="pst-bar" data-boardui-component="">
+        <Input className="pst-board-search" size="small" type="search" value={searchText} onChange={setSearchText}
+          leadingIcon={RiSearchLine} placeholder="Search product name" aria-label="Search products" />
         <Checkbox size="sm" isSelected={gapsOnly} onChange={(checked) => guard(() => setGapsOnly(checked))}>
           Only products with gaps
         </Checkbox>
       </div>
       {brands.length > 1 && (
-        <div className="pst-chips" role="group" aria-label="Brand">
-          <button type="button" className={`pst-chip${brandId === '' ? ' is-on' : ''}`} onClick={() => guard(() => setBrandId(''))}>All brands</button>
+        <PillTabList className="pst-board-tabs" aria-label="Brand">
+          <PillTab variant="gray" isSelected={brandId === ''} onSelect={() => guard(() => setBrandId(''))}>All brands</PillTab>
           {brands.map((b) => (
-            <button key={b.id} type="button" className={`pst-chip${String(brandId) === String(b.id) ? ' is-on' : ''}`} onClick={() => guard(() => setBrandId(String(b.id)))}>{b.display_name || b.name}</button>
+            <PillTab key={b.id} variant="gray" isSelected={String(brandId) === String(b.id)} onSelect={() => guard(() => setBrandId(String(b.id)))}>{b.display_name || b.name}</PillTab>
           ))}
-        </div>
+        </PillTabList>
       )}
 
       <section className="pst-panel">
@@ -167,18 +171,18 @@ export default function SeoBulkPanel({ brands = [], initialBrandId = '', onClose
                   return (
                     <tr key={it.id} className={edits[it.id] ? 'is-edited' : ''}>
                       <td className="pst-seo-name"><b>{it.name}</b><div className="pst-meta">{it.slug}</div></td>
-                      <td>
-                        <input className={`pst-in${gaps.has('metaTitle') ? ' is-gap' : ''}`} value={valueOf(it, 'metaTitle')} onChange={(e) => setField(it.id, 'metaTitle', e.target.value)} placeholder={`${it.name} | Shop name`} aria-label={`Meta title for ${it.name}`} />
+                      <td data-boardui-component="">
+                        <InputBase size="small" fieldClassName={gaps.has('metaTitle') ? 'pst-board-field pst-seo-gap' : 'pst-board-field'} value={valueOf(it, 'metaTitle')} onChange={(e) => setField(it.id, 'metaTitle', e.target.value)} placeholder={`${it.name} | Shop name`} aria-label={`Meta title for ${it.name}`} />
                         <Counter value={valueOf(it, 'metaTitle')} max={TITLE_MAX} />
                       </td>
                       <td>
-                        <TextareaBase fieldClassName={gaps.has('metaDescription') ? 'is-gap' : undefined} rows={2} value={valueOf(it, 'metaDescription')} onChange={(e) => setField(it.id, 'metaDescription', e.target.value)} placeholder="One or two sentences shoppers see in Google" aria-label={`Meta description for ${it.name}`} />
+                        <TextareaBase fieldClassName={gaps.has('metaDescription') ? 'pst-seo-gap' : undefined} rows={2} value={valueOf(it, 'metaDescription')} onChange={(e) => setField(it.id, 'metaDescription', e.target.value)} placeholder="One or two sentences shoppers see in Google" aria-label={`Meta description for ${it.name}`} />
                         <Counter value={valueOf(it, 'metaDescription')} max={DESC_MAX} />
                       </td>
-                      <td>
+                      <td data-boardui-component="">
                         {it.imageCount === 0 ? <span className="pst-meta">No photos yet</span> : it.imagesMissingAlt > 0 ? (
                           <>
-                            <input className="pst-in is-gap" value={valueOf(it, 'imageAlt')} onChange={(e) => setField(it.id, 'imageAlt', e.target.value)} placeholder={it.imageAlt || `e.g. ${it.name} in black`} aria-label={`Photo text for ${it.name}`} />
+                            <InputBase size="small" fieldClassName="pst-seo-gap" value={valueOf(it, 'imageAlt')} onChange={(e) => setField(it.id, 'imageAlt', e.target.value)} placeholder={it.imageAlt || `e.g. ${it.name} in black`} aria-label={`Photo text for ${it.name}`} />
                             <span className="pst-meta">{it.imagesMissingAlt} of {it.imageCount} photos have no text</span>
                           </>
                         ) : <span className="pst-meta">All {it.imageCount} photos have text</span>}
@@ -193,10 +197,10 @@ export default function SeoBulkPanel({ brands = [], initialBrandId = '', onClose
         <div className="pst-foot">
           <span>{total ? `Page ${page} of ${pages} · ${total.toLocaleString('en-IN')} products` : ''}</span>
           {pages > 1 && (
-            <span className="pst-pager">
-              <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-icon-btn" disabled={page <= 1 || loading} onClick={() => guard(() => setPage((x) => x - 1))} aria-label="Previous page"><HugeiconsIcon icon={ArrowLeft01Icon} size={16} strokeWidth={2} /></BoardAction>
-              <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="pst-icon-btn" disabled={page >= pages || loading} onClick={() => guard(() => setPage((x) => x + 1))} aria-label="Next page"><HugeiconsIcon icon={ArrowRight01Icon} size={16} strokeWidth={2} /></BoardAction>
-            </span>
+            <div className="pst-board-pager">
+              <Pagination className="boardui-pagination" aria-label="SEO product pages" page={page} totalPages={pages} disabled={loading}
+                onChange={(nextPage) => guard(() => setPage(nextPage))} />
+            </div>
           )}
         </div>
       </section>
