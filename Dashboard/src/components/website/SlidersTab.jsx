@@ -2,6 +2,7 @@ import { TextareaBase } from '../base/textarea/textarea';
 import FileChooser from '../ui/FileChooser';
 // Website → Sliders: homepage slides per store, with schedule window and order.
 import { Button as BoardAction } from '../base/buttons/button';
+import { PillTabList, PillTab } from '../base/tabs/pill-tab';
 import { useEffect, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { ArrowUp01Icon, ArrowDown01Icon } from '@hugeicons/core-free-icons';
@@ -10,7 +11,7 @@ import { showSuccess, showError } from '../../utils/toastNotification';
 import ConfirmBar from '../ui/ConfirmBar';
 import EmptyState from '../ui/EmptyState';
 import { DateRangePicker, Select } from '../ui';
-import { WebChips, WebBody, WebGridState, webStale, WebCard, WebPager, WebPanel, WebField, ViewOnSite, StoreChecks, Toggle } from './webParts';
+import { WebBody, WebGridState, webStale, WebCard, WebPager, WebPanel, WebField, ViewOnSite, StoreChecks, Toggle } from './webParts';
 import { useLoad, useObjectUrl, errText, fmtDay, dayInputValue, dayStartIso, dayEndIso, siteUrl, brandLabel } from './webUtil';
 
 const LIMIT = 48;
@@ -225,7 +226,9 @@ export default function SlidersTab({ brands, brand, brandId, q, registerAction }
 
   return (
     <>
-      <WebChips chips={chips} value={state} onChange={setState} />
+      <PillTabList aria-label="Slider status" className="web-slider-tabs">
+        {chips.map((chip) => <PillTab key={chip.id} variant="gray" isSelected={state === chip.id} onSelect={() => setState(chip.id)} count={chip.count}>{chip.label}</PillTab>)}
+      </PillTabList>
       <WebBody panel={panel}>
         <WebGridState
           loading={list.loading} error={list.error} onRetry={() => list.reload()} count={items.length} label="Loading slides…"
