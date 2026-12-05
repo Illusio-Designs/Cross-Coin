@@ -509,13 +509,14 @@ export default function TestProduct({ preview = true, initialProduct = null, ini
             <SkBusy className="revgrid" label="Loading reviews…"><ReviewCardSkeletons n={3} /></SkBusy>
           ) : prodReviews.items.length > 0 ? (
             <div className="revscroll" aria-label="Product reviews">
-              {[0, 1, 2].map((row) => {
-                const offset = row % prodReviews.items.length;
-                const rotated = [...prodReviews.items.slice(offset), ...prodReviews.items.slice(0, offset)];
+              {Array.from({ length: Math.min(3, prodReviews.items.length) }, (_, row) => {
+                const size = Math.ceil(prodReviews.items.length / Math.min(3, prodReviews.items.length));
+                const rowItems = prodReviews.items.slice(row * size, (row + 1) * size);
+                const loopItems = rowItems.length > 1 ? [...rowItems, ...rowItems] : rowItems;
                 return (
                   <div className={`revscroll__track${row === 1 ? ' revscroll__track--rev' : ''}`} key={row}>
-                    {[...rotated, ...rotated].map((r, i) => (
-                      <div className="rev" key={i} aria-hidden={row > 0 || i >= rotated.length ? true : undefined}>
+                    {loopItems.map((r, i) => (
+                      <div className="rev" key={`${r.id || r.name}-${i}`} aria-hidden={i >= rowItems.length ? true : undefined}>
                         <div className="rev__top">
                           <div className="av" style={{ background: AVBG[(row + i) % AVBG.length] }}>{initials(r.name)}</div>
                           <div className="who"><b>{r.name}</b><ReviewDate value={r.date} /></div>
