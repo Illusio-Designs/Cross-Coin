@@ -6,6 +6,7 @@ import Icon from '@/components/Icon';
 export default function ReviewCard({ review }) {
   const r = review || {};
   const rating = Math.round(Number(r.rating) || 0);
+  const photos = Array.isArray(r.images) ? r.images.filter(Boolean).slice(0, 4) : [];
   return (
     <div className="review">
       <div className="review-stars">
@@ -15,6 +16,11 @@ export default function ReviewCard({ review }) {
       </div>
       {r.title && <b className="review-title">{r.title}</b>}
       <p>{r.text}</p>
+      {photos.length > 0 && (
+        <div className="review-photos" aria-label={`Photos from ${r.author || 'customer'}'s review`}>
+          {photos.map((src, i) => <img key={`${src}-${i}`} src={src} alt={`Customer photo ${i + 1}`} loading="lazy" />)}
+        </div>
+      )}
       <div className="review-head">
         <div className="review-av">{(r.author || '?').charAt(0).toUpperCase()}</div>
         <div>

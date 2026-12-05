@@ -213,26 +213,24 @@ router.get('/serviceability/:pincode', optionalBrand, async (req, res) => {
         const { parseServiceability } = require('../utils/serviceability.js');
         const decision = parseServiceability(raw);
 
-        // DISPLAY-ONLY serviceability: we never block delivery or COD on it — the
-        // store always accepts orders (COD included; booking is the real gate).
-        // The check is used purely to show the customer a delivery estimate and
-        // their area (city/state), which the iThink pincode reply provides.
+        // Return the provider's actual decision. Previously this endpoint
+        // calculated `decision` and then overwrote it with serviceable=true and
+        // cod_allowed=true, so every PIN looked serviceable in the storefront.
         const lastRaw = provider && provider._lastPincodeRaw;
         const resp = lastRaw && lastRaw.response;
         const area = resp && typeof resp === 'object' && !Array.isArray(resp) ? resp : {};
         return res.json({
             success: true,
-            serviceable: true,          // display-only — never blocks checkout
-            cod_allowed: true,          // always take COD orders
-            cod_available: true,
+            serviceable: decision.serviceable,
+            cod_allowed: decision.cod_allowed,
+            cod_available: decision.cod_available,
             estimated_delivery_days: decision.estimated_delivery_days || 5,
             city: area.city_name || null,
             state: area.state_name || null,
         });
     } catch (e) {
-        // On ANY failure, never block checkout — report serviceable and let the
-        // booking (worker) be the final gate.
-        return res.json({ success: true, serviceable: true, cod_allowed: true, error: 'Serviceability check unavailable' });
+        logger.warn(`Pincode serviceability request failed for ${req.params.pincode}:`, e.message);
+        return res.status(502).json({ success: false, serviceable: null, cod_allowed: null, error: 'Serviceability check unavailable' });
     }
 });
 

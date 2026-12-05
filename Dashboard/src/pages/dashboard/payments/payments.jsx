@@ -583,8 +583,10 @@ export default function Payments() {
 
       <div id="pl-workspace" role="tabpanel" aria-label={PAYMENT_VIEWS.find((item) => item.value === view)?.label}>
         <div className="pl-view" hidden={view !== "prepaid"}>
-          <MissingRazorpayOrders brands={brands} />
-          <DesktopMismatches isAdmin={!!isAdmin} />
+          <div className="pl-split">
+            <main className="pl-main"><MissingRazorpayOrders brands={brands} /></main>
+            <aside className="pl-aside pl-aside--sticky"><DesktopMismatches isAdmin={!!isAdmin} /></aside>
+          </div>
           <p className="pl-faint pl-small pl-nightly">
             {nightly
               ? <>Last Razorpay check ({fullDate(nightly.at)}): {nightly.summary || (nightly.status === "failed" ? "didn’t finish" : "done")}{nightly.status === "failed" && nightly.error ? ` — ${nightly.error.split("\n")[0]}` : ""}.{s.fixedThisWeek ? ` ${plural(s.fixedThisWeek, "order")} fixed from Razorpay this week.` : ""}</>

@@ -488,6 +488,17 @@ export const shippingFeeService = {
       throw error.response?.data || error.message;
     }
   },
+
+  checkPincode: async (brandSlug, pincode) => {
+    try {
+      const response = await adminApi.get(`/api/serviceability/${encodeURIComponent(pincode)}`, {
+        headers: { 'X-Brand-Name': brandSlug },
+      });
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || error.message;
+    }
+  },
 };
 
 // Shipping Address Services

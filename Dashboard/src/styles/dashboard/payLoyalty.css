@@ -94,7 +94,9 @@
 .pl-split { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .pl-main { flex: 999 1 560px; }
 .pl-aside { flex: 1 1 320px; max-width: 420px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.pl-aside--sticky { position: sticky; top: 16px; align-self: flex-start; }
 @media (max-width: 920px) { .pl-aside { max-width: none; } }
+@media (max-width: 920px) { .pl-aside--sticky { position: static; } }
 .pl-side-card {
   background: var(--ds-color-surface); border: 1px solid var(--ds-color-border); border-radius: var(--ds-radius-xl);
   padding: 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0;

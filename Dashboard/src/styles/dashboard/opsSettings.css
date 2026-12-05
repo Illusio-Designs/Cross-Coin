@@ -242,3 +242,10 @@
 .oss .oss-profit-rates { scroll-margin-top: 16px; }
 .oss-profit-rates > summary { cursor: pointer; }
 .oss-profit-rates form { display: grid; gap: 12px; margin-top: 10px; }
+.oss-pincode-board { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) auto; gap: 10px; align-items: end; }
+.oss-pincode-board .oss-field { margin: 0; }
+.oss-pincode-board select, .oss-pincode-board input { min-height: 38px; }
+.oss-pincode-result { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--ds-color-border); border-radius: var(--ds-radius-lg); background: var(--ds-color-surface-soft); font-size: 13px; }
+.oss-pincode-result.is-bad { border-color: var(--ds-color-warn-bd); }
+.oss-pincode-result .mut { margin-left: auto; }
+@media (max-width: 640px) { .oss-pincode-board { grid-template-columns: 1fr; } .oss-pincode-board .btn { justify-self: start; } .oss-pincode-result .mut { margin-left: 0; width: 100%; } }

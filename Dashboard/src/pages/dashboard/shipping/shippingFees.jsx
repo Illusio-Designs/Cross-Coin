@@ -527,7 +527,6 @@ function StaleShipments() {
 }
 
 export default function ShippingFees({ focus }) {
-  const queryClient = useQueryClient();
   const logRef = useRef(null);
   const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ["shippingOverview"],
@@ -555,7 +554,6 @@ export default function ShippingFees({ focus }) {
           <h2 id="courier-monitoring">Courier monitoring</h2>
           <div className="oss-inline oss-inline--wrap">
             <a className="oss-btn oss-btn--sm" href="#pincode-priority">Pincode priority</a>
-            <a className="oss-btn oss-btn--sm" href="#delivery-fees">Jump to delivery fees</a>
             <a className="oss-btn oss-btn--sm" href="#profit-rates">Profit report rates</a>
           </div>
         </div>
@@ -587,37 +585,6 @@ export default function ShippingFees({ focus }) {
         <CourierLog summary={wh} brands={brands} logRef={logRef} />
       </section>
 
-      <section className="oss-workspace" id="delivery-fees" aria-labelledby="delivery-fees-heading">
-        <h2 id="delivery-fees-heading">Delivery fees by store</h2>
-        {isLoading ? (
-          <section className="oss-cards" role="status" aria-busy="true">
-            <span className="ds-sr-only">Loading delivery fees…</span>
-            {[0, 1, 2].map((i) => (
-              <article key={i} className="oss-card oss-fee" aria-hidden="true">
-                <header className="oss-card-head"><Skeleton w={110 + i * 20} h={15} style={{ marginRight: "auto" }} /><Skeleton w={48} h={26} r={8} /></header>
-                <dl className="oss-kv">
-                  {["Prepaid delivery", "COD delivery", "COD free over", "COD allowed up to"].map((k) => (
-                    <Fragment key={k}><dt>{k}</dt><dd><Skeleton w={70} h={12} style={{ marginLeft: "auto" }} /></dd></Fragment>
-                  ))}
-                </dl>
-                <div className="oss-shopper">
-                  <span className="oss-label">Shopper sees</span>
-                  <Skeleton w="85%" h={11} /><Skeleton w="65%" h={11} />
-                </div>
-              </article>
-            ))}
-          </section>
-        ) : error && !data ? (
-          <ErrorState message={`Couldn’t load delivery fees — ${error?.message || "the server didn’t answer"}.`} onRetry={refetch} retrying={isFetching} />
-        ) : (
-          <section className="oss-cards" aria-label="Delivery fees per store">
-            {brands.map((b) => (
-              <FeeCard key={b.id} b={b} onSaved={(res) => queryClient.setQueryData(["shippingOverview"], res)} />
-            ))}
-            {brands.length === 0 && <EmptyState title="No stores yet" description="Add a brand on the Brands page first." />}
-          </section>
-        )}
-      </section>
       <ProfitRates />
     </div>
   );

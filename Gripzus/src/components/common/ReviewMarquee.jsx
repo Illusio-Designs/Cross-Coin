@@ -35,10 +35,14 @@ export function ReviewCount({ reviews = [], total = 0 }) {
 }
 
 function Card({ r }) {
+  const photos = Array.isArray(r.images) ? r.images.filter(Boolean).slice(0, 3) : [];
   return (
     <figure className="h-full border border-line bg-paper p-6 md:p-7">
       <Stars n={r.rating} />
       <blockquote className="text-ink text-[14px] md:text-[15px] leading-relaxed mt-4 mb-5">“{r.quote}”</blockquote>
+      {photos.length > 0 && <div className="flex gap-2 mb-5" aria-label={`Photos from ${r.name || 'customer'}'s review`}>
+        {photos.map((src, i) => <img key={`${src}-${i}`} src={src} alt={`Customer photo ${i + 1}`} loading="lazy" className="h-14 w-14 object-cover border border-line" />)}
+      </div>}
       <figcaption className="flex items-baseline gap-2">
         <span className="text-[13px] text-ink">{r.name}</span>
         {r.role && <span className="eyebrow text-ink-muted">{r.role}</span>}
