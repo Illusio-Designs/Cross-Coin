@@ -38,12 +38,17 @@ const ReviewCard = ({ review }) => {
   const name = review.reviewerName || review.User?.username || review.guestName || 'Anonymous';
   const text = review.review || '';
   const date = getDisplayDate(review);
+  const photos = (Array.isArray(review.images) ? review.images : Array.isArray(review.photos) ? review.photos : [])
+    .filter((src) => typeof src === 'string' && src.trim()).slice(0, 3);
 
   return (
     <div className="irs-card">
       <div className="irs-card-name">{name}</div>
       <StarRating rating={review.rating || 0} />
       <p className="irs-card-text">{text}</p>
+      {photos.length > 0 && <div className="irs-card-photos" aria-label={`Photos from ${name}'s review`} style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+        {photos.map((src, i) => <img key={`${src}-${i}`} src={src} alt={`Customer photo ${i + 1}`} loading="lazy" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 4 }} />)}
+      </div>}
       {date && <div className="irs-card-date">{date}</div>}
     </div>
   );

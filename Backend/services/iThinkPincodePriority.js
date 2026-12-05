@@ -134,6 +134,7 @@ async function getSummary() {
 
 async function importWorkbook(buffer, month) {
   const { priorities } = previewWorkbook(buffer, month);
+  await ensureTable();
   await sequelize.transaction(async (transaction) => {
     const active = await activeForUpdate(transaction);
     if (active.priority_month > month) throw invalid(`The ${active.priority_month} workbook is already active. Upload the same or a later month.`);
@@ -149,6 +150,7 @@ async function importWorkbook(buffer, month) {
 }
 
 async function rollbackWorkbook() {
+  await ensureTable();
   await sequelize.transaction(async (transaction) => {
     await activeForUpdate(transaction);
     const [[previous]] = await sequelize.query('SELECT * FROM ithink_pincode_priority_previous WHERE id = 1 FOR UPDATE', { transaction });

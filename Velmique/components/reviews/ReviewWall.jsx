@@ -53,6 +53,8 @@ function ReviewCard(r, key) {
   const name = reviewName(r);
   const text = reviewText(r);
   const date = reviewDate(r.createdAt || r.created_at || r.date);
+  const photos = (Array.isArray(r.images) ? r.images : Array.isArray(r.photos) ? r.photos : [])
+    .filter((src) => typeof src === 'string' && src.trim()).slice(0, 3);
   return (
     <article key={key} className="vqrv-card bg-white border border-[var(--border)] p-5 md:p-6 flex flex-col text-left">
       <div className="flex items-center justify-between gap-3 mb-3">
@@ -71,6 +73,9 @@ function ReviewCard(r, key) {
       <p className="text-[var(--ink-soft)] text-sm font-body leading-[1.6] flex-1 overflow-hidden line-clamp-4">
         {text}
       </p>
+      {photos.length > 0 && <div className="flex gap-2 mt-4" aria-label={`Photos from ${name}'s review`}>
+        {photos.map((src, i) => <img key={`${src}-${i}`} src={src} alt={`Customer photo ${i + 1}`} loading="lazy" className="w-14 h-14 object-cover border border-[var(--border)]" />)}
+      </div>}
       <div className="mt-4 pt-3 border-t border-[var(--border)] flex items-center gap-2.5">
         <span className="w-8 h-8 rounded-full bg-[var(--surface-2)] border border-[var(--border)] grid place-items-center font-serif italic text-[var(--gold-deep)] text-sm shrink-0">
           {(name || '?').charAt(0).toUpperCase()}

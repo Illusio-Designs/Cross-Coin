@@ -43,7 +43,10 @@ function uploadPriority(run) {
         try {
             res.json({ success: true, ...(await run(req.file?.buffer, String(req.body?.month || ''))) });
         } catch (error) {
-            res.status(error.status || 500).json({ success: false, message: error.status ? error.message : 'Could not process the priority workbook.' });
+            // Preserve validation/database detail for the dashboard. The
+            // generic message made malformed workbooks and unavailable tables
+            // indistinguishable and forced operators to inspect server logs.
+            res.status(error.status || 500).json({ success: false, message: error.message || 'Could not process the priority workbook.' });
         }
     });
 }
@@ -64,4 +67,4 @@ router.post('/', isAuthenticated, isOrderManager, createShippingFee);
 router.put('/:id', isAuthenticated, isOrderManager, updateShippingFee);
 router.delete('/:id', isAuthenticated, isOrderManager, deleteShippingFee);
 
-module.exports = router; 
+module.exports = router;

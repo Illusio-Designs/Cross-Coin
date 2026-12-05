@@ -31,6 +31,11 @@ function fmtDate(s) {
   } catch { return ''; }
 }
 
+function reviewPhotos(review) {
+  return (Array.isArray(review?.images) ? review.images : Array.isArray(review?.photos) ? review.photos : [])
+    .filter((src) => typeof src === 'string' && src.trim()).slice(0, 3);
+}
+
 export default function ProductReviews({ productId, productName, initialReviewsPayload = null }) {
   // Server shell can pass `initialReviewsPayload` (the raw response from
   // getProductReviews). When present, the first paint already has data
@@ -164,6 +169,9 @@ export default function ProductReviews({ productId, productName, initialReviewsP
                 <p className="text-[var(--ink-soft)] text-sm font-body leading-[1.55] flex-1 overflow-hidden line-clamp-3">
                   {r.review || r.comment}
                 </p>
+                {reviewPhotos(r).length > 0 && <div className="flex gap-2 mt-3" aria-label={`Photos from ${r.reviewerName || r.guestName || 'customer'}'s review`}>
+                  {reviewPhotos(r).map((src, photoIndex) => <img key={`${src}-${photoIndex}`} src={src} alt={`Customer photo ${photoIndex + 1}`} loading="lazy" className="w-14 h-14 object-cover border border-[var(--border)]" />)}
+                </div>}
               </article>
             ))}
           </div>
