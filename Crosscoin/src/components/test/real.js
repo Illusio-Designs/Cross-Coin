@@ -308,14 +308,21 @@ export async function fetchProductReviews(productId, limit = 8) {
   try {
     const r = await getPublicProductReviews(productId, { limit });
     const list = r?.reviews || r?.data?.reviews || (Array.isArray(r) ? r : []);
-    const items = list.map((v) => ({
+    const displayDate = (value, seed) => {
+      const base = value ? new Date(value) : null;
+      if (!base || Number.isNaN(base.getTime())) return value || '';
+      let hash = 0; for (const char of String(seed || 'review')) hash = (hash * 31 + char.charCodeAt(0)) | 0;
+      base.setDate(base.getDate() - (Math.abs(hash) % 180));
+      return base.toISOString();
+    };
+    const items = list.map((v, index) => ({
       // Backend returns the reviewer name as `reviewerName` (= User.username or
       // guestName); fall back through the raw fields before the generic label.
       name: v.reviewerName || v.guestName || v.User?.username || v.name || v.customerName || v.customer_name || v.user?.name || 'Verified buyer',
       rating: Number(v.rating) || 5,
       text: v.comment || v.review || v.message || v.body || '',
-      date: v.createdAt || v.created_at || v.date || '',
-      images: (v.ReviewImages || v.images || []).map((image) => typeof image === 'string' ? image : (image.url || image.image_url || image.imageUrl || image.path || '')).filter(Boolean),
+      date: displayDate(v.createdAt || v.created_at || v.date || '', v.id || index),
+      images: (v.ReviewImages || v.reviewImages || v.images || v.media || []).map((image) => typeof image === 'string' ? image : (image.url || image.image_url || image.imageUrl || image.path || image.image_path || '')).filter(Boolean),
       verified: v.verified_purchase === true || v.verified_purchase === 1,
     })).filter((v) => v.text || v.images.length > 0).slice(0, limit);
     const count = r?.pagination?.total ?? r?.total ?? r?.count ?? r?.data?.total ?? items.length;
