@@ -186,6 +186,7 @@ export async function fetchReviews(limit = 6) {
       name: v.reviewerName || v.guestName || v.User?.username || v.name || v.customerName || v.customer_name || v.user?.name || 'Verified buyer',
       rating: Number(v.rating) || 5,
       text: v.comment || v.review || v.message || v.body || '',
+      images: (v.ReviewImages || v.images || []).map((image) => typeof image === 'string' ? image : (image.url || image.image_url || image.imageUrl || image.path || '')).filter(Boolean),
       loc: (v.city || v.location || '').toString().toUpperCase(),
       product: v.productName || v.product_name || '',
     })).filter((v) => v.text);

@@ -20,11 +20,15 @@ function ReviewCard({ review }) {
   const name = review.reviewerName || review.guestName || 'Anonymous'
   const body = review.review || review.comment || review.body || ''
   const title = review.title || ''
+  const photos = Array.isArray(review.images) ? review.images.slice(0, 3) : []
   return (
     <div className="rounded-2xl border border-gray-100 bg-white p-3 shadow-sm flex flex-col gap-2" style={{ minHeight: 130 }}>
       <Stars rating={review.rating} />
       {title && <p className="text-xs font-semibold text-brand-black line-clamp-1">{title}</p>}
       <p className="text-[11px] leading-relaxed text-gray-500 line-clamp-2 flex-1">{body}</p>
+      {photos.length > 0 && <div className="flex gap-2 mt-3" aria-label={`Photos from ${name}'s review`}>
+        {photos.map((src, i) => <img key={`${src}-${i}`} src={src} alt={`Customer photo ${i + 1}`} loading="lazy" className="h-14 w-14 object-cover rounded" />)}
+      </div>}
       <div className="flex items-center gap-2 border-t border-gray-50 pt-2">
         <div className="flex h-6 w-6 items-center justify-center rounded-full bg-gray-100 text-[10px] font-semibold text-gray-600 shrink-0">
           {name.charAt(0).toUpperCase()}

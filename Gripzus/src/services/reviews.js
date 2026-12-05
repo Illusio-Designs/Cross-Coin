@@ -12,12 +12,14 @@ const headers = { 'Content-Type': 'application/json', 'X-Brand-Name': BRAND_NAME
 
 /* Backend review → the shape the Gripzus review cards expect. */
 function mapReview(r, i = 0) {
+  const rawImages = Array.isArray(r.ReviewImages) ? r.ReviewImages : (Array.isArray(r.images) ? r.images : []);
   return {
     id:     r.id ?? `rv-${i}`,
     quote:  r.review || r.comment || r.body || r.text || '',
     name:   r.reviewerName || r.guestName || r.name || 'Anonymous',
     role:   'Verified buyer',
     rating: Number(r.rating) || 5,
+    images: rawImages.map((image) => typeof image === 'string' ? image : (image.url || image.image_url || image.imageUrl || image.path || '')).filter(Boolean).slice(0, 5),
   };
 }
 

@@ -522,12 +522,14 @@ function fmtDate(value) {
 }
 
 function mapReview(r) {
+  const rawImages = Array.isArray(r.ReviewImages) ? r.ReviewImages : (Array.isArray(r.images) ? r.images : []);
   return {
     author: r.reviewerName || r.guestName || r.name || r.user_name || r.customer_name || r.author || 'Verified Buyer',
     rating: Number(r.rating || 0),
     date: fmtDate(r.createdAt || r.created_at || r.date),
     title: r.title || r.heading || '',
     text: r.review || r.comment || r.text || r.body || '',
+    images: rawImages.map((image) => typeof image === 'string' ? image : (image.url || image.image_url || image.imageUrl || image.path || '')).filter(Boolean).slice(0, 5),
   };
 }
 
