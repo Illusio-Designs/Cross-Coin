@@ -121,6 +121,10 @@ async function writeActive(month, priorities, transaction) {
 }
 
 async function getSummary() {
+  // The dashboard can be the first caller after a deploy.  Do not rely on the
+  // startup bootstrap having run (or having completed) before reading either
+  // snapshot table; otherwise the priority card returns a misleading 503.
+  await ensureTable();
   const [snapshot, [[previous]]] = await Promise.all([
     readSnapshot(),
     sequelize.query('SELECT priority_month FROM ithink_pincode_priority_previous WHERE id = 1'),
