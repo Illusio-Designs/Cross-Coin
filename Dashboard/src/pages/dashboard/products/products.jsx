@@ -1,5 +1,6 @@
 import { Checkbox } from '../../../components/base/checkbox/checkbox';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
+import { PillTabList, PillTab } from '../../../components/base/tabs/pill-tab';
 import { NativeTable } from '../../../components/base/table/table';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -11,7 +12,6 @@ import ProductEditor from '../../../components/products/ProductEditor';
 import SeoBulkPanel from '../../../components/products/SeoBulkPanel';
 import { Skeleton, SkeletonTableRows } from '../../../components/ui/Skeleton';
 import Dropdown from '../../../components/ui/Dropdown';
-import FilterChips from '../../../components/ui/FilterChips';
 import { ConfirmModal } from '../../../components/common/AlertModal';
 import { StatGrid, StatTile } from '../../../components/Dashboard/primitives';
 
@@ -313,7 +313,9 @@ export default function ProductsPage() {
       )}
 
       <div className="pst-stock-nav">
-        <FilterChips ariaLabel="Stock health" items={stockTabs} value={filter} onChange={setFilter} />
+        <PillTabList aria-label="Stock health" className="pst-board-tabs">
+          {stockTabs.map((tab) => <PillTab key={tab.value} variant="gray" isSelected={filter === tab.value} onSelect={() => setFilter(tab.value)} count={tab.count}>{tab.label}</PillTab>)}
+        </PillTabList>
         {stockNote && <p className="pst-sub">{stockNote}</p>}
       </div>
 
@@ -335,10 +337,10 @@ export default function ProductsPage() {
         </div>
       )}
       {brands.length > 1 && (
-        <FilterChips ariaLabel="Filter products by brand" value={brandId} onChange={setBrandId}
-          items={[{ value: '', label: 'All brands' }, ...brands.map(brand => ({
-            value: String(brand.id), label: brand.display_name || brand.name,
-          }))]} />
+        <PillTabList aria-label="Filter products by brand" className="pst-board-tabs">
+          {[{ value: '', label: 'All brands' }, ...brands.map(brand => ({ value: String(brand.id), label: brand.display_name || brand.name }))]
+            .map((brandOption) => <PillTab key={brandOption.value || 'all'} variant="gray" isSelected={brandId === brandOption.value} onSelect={() => setBrandId(brandOption.value)}>{brandOption.label}</PillTab>)}
+        </PillTabList>
       )}
 
       <section className="pst-panel">
