@@ -148,7 +148,7 @@ function itemKey(type, d) {
   return String(d.id);
 }
 
-export default function GlobalSearch({ compact = false }) {
+export default function GlobalSearch({ compact = false, initiallyOpen = false, onNavigate }) {
   const { canAccessView, roles } = useAuth();
   const rolesKey = (roles || []).join(',');
   const [open, setOpen] = useState(false);
@@ -188,6 +188,13 @@ export default function GlobalSearch({ compact = false }) {
     lastSentRef.current = '';
     setLoading(false);
   }, []);
+
+  // Let the mobile drawer establish its focus scope before opening the palette.
+  useEffect(() => {
+    if (!initiallyOpen) return;
+    const frame = requestAnimationFrame(openDialog);
+    return () => cancelAnimationFrame(frame);
+  }, [initiallyOpen, openDialog]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -272,6 +279,7 @@ export default function GlobalSearch({ compact = false }) {
     if (!item) return;
     closeDialog();
     openResult(item);
+    onNavigate?.();
   }
 
   function submitSearch(event) {
@@ -311,7 +319,7 @@ export default function GlobalSearch({ compact = false }) {
           aria-keyshortcuts="Control+K Meta+K" aria-label="Search everything"
           title={`Search everything (${isMac ? '⌘K' : 'Ctrl+K'})`}>
           <span className="gs-trigger-icon" aria-hidden="true"><SearchIcon /></span>
-          <span className="gs-trigger-text" aria-hidden="true">Search orders, phone, AWB…</span>
+          <span className="gs-trigger-text" aria-hidden="true">Search</span>
           <Kbd className="gs-trigger-kbd" aria-hidden="true">{isMac ? '⌘ K' : 'Ctrl K'}</Kbd>
         </Button>
       )}

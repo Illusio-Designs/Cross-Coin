@@ -64,6 +64,7 @@ export function useNotifications({ orderAlerts, whatsappAlerts }) {
   }, []);
 
   useEffect(() => {
+    if (!orderAlerts && !whatsappAlerts) return;
     let alive = true;
     let controller = null;
     let backoffTimer = null;

@@ -1,12 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
-  ArrowLeft01Icon, ArrowRight01Icon, ArrowDown01Icon, Cancel01Icon, CustomerSupportIcon,
+  ArrowLeft01Icon, ArrowRight01Icon, ArrowDown01Icon, Cancel01Icon, CustomerSupportIcon, Sun03Icon, Moon02Icon, ComputerIcon,
 } from '@hugeicons/core-free-icons';
 import { useAuth, ROLE_LABELS, STAFF_ROLES } from '../../context/AuthContext';
 import ObzusLogo from '../common/ObzusLogo';
 import { Drawer } from '../base/drawer/drawer';
 import { IconButton } from '../base/buttons/icon-button';
+import GlobalSearch from '../Dashboard/GlobalSearch';
+import NotificationBell from '../Dashboard/NotificationBell';
+import ProfileMenu from '../Dashboard/ProfileMenu';
+import { useNotifications } from '../../hooks/useNotifications';
 import { findInMenu, itemMatches } from './menu';
 import useNavCounts from './useNavCounts';
 
@@ -14,6 +18,11 @@ const Icon = ({ icon, size = 18, ...props }) => <HugeiconsIcon icon={icon} size=
 const CloseIcon = (props) => <Icon {...props} icon={Cancel01Icon} size={16} />;
 const ExpandIcon = (props) => <Icon {...props} icon={ArrowRight01Icon} size={16} />;
 const CollapseIcon = (props) => <Icon {...props} icon={ArrowLeft01Icon} size={16} />;
+const themeIcons = {
+  auto: (props) => <Icon {...props} icon={ComputerIcon} />,
+  light: (props) => <Icon {...props} icon={Sun03Icon} />,
+  dark: (props) => <Icon {...props} icon={Moon02Icon} />,
+};
 const cx = (...a) => a.filter(Boolean).join(' ');
 const HELP_URL = 'https://wa.me/917600046416?text=' + encodeURIComponent('Hi, I need help with CrossCoin Admin Panel.');
 
@@ -35,12 +44,34 @@ function badgeFor(item, counts) {
  */
 export default function Sidebar({
   menu, collapsed, isMobile, isMobileMenuOpen, onMobileMenuToggle, onToggleCollapse, onViewChange, currentView,
+  theme, themeMode, onToggleTheme,
 }) {
-  const { roles } = useAuth();
+  const { roles, canAccessView } = useAuth();
+  const orderAlerts = canAccessView('orders');
+  const whatsappAlerts = canAccessView('whatsapp-chat');
+  const showActivity = orderAlerts || whatsappAlerts;
+  const notifications = useNotifications({ orderAlerts, whatsappAlerts });
   const roleLabel = roles.filter((role) => STAFF_ROLES.includes(role)).map((role) => ROLE_LABELS[role]).join(' · ');
   const counts = useNavCounts({ enabled: menu.some((group) => group.items.some((item) => item.count)), refreshKey: currentView });
   const rail = !!collapsed && !isMobile;
   const drawerOpen = isMobile && isMobileMenuOpen;
+  const [searchOnOpen, setSearchOnOpen] = useState(false);
+  const themeLabel = themeMode === 'light' ? 'Theme: light. Switch to dark'
+    : themeMode === 'dark' ? 'Theme: dark. Switch to automatic'
+      : `Theme: automatic (now ${theme}). Switch to light`;
+
+  useEffect(() => {
+    if (!drawerOpen) setSearchOnOpen(false);
+    if (!isMobile || drawerOpen || !showActivity) return;
+    const openSearch = (event) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return;
+      event.preventDefault();
+      setSearchOnOpen(true);
+      onMobileMenuToggle();
+    };
+    window.addEventListener('keydown', openSearch);
+    return () => window.removeEventListener('keydown', openSearch);
+  }, [drawerOpen, isMobile, onMobileMenuToggle, showActivity]);
 
   // Orders and Problems open the same view, so remember which one was
   // clicked; any navigation that isn't to that item's view forgets it.
@@ -201,7 +232,7 @@ export default function Sidebar({
   };
 
   const sidebar = (
-      <aside id="dashboard-menu" className={cx('sb', rail && 'sb--rail')} aria-label="Dashboard menu">
+      <aside id="dashboard-menu" className={cx('sb', 'sb-chat', rail && 'sb--rail')} aria-label="Dashboard menu" data-boardui-component="">
         <div className="sb-head">
           {rail ? (
             <span className="sb-mark" role="img" aria-label={`Obzus · ${roleLabel}`}>O</span>
@@ -212,7 +243,7 @@ export default function Sidebar({
             </span>
           )}
           {isMobile ? (
-            <IconButton icon={CloseIcon} size="small" className="sb-toggle" autoFocus
+            <IconButton icon={CloseIcon} size="small" className="sb-toggle" autoFocus={!searchOnOpen}
               onClick={onMobileMenuToggle} aria-label="Close the menu" />
           ) : (
             <IconButton icon={rail ? ExpandIcon : CollapseIcon} size="small"
@@ -224,6 +255,12 @@ export default function Sidebar({
             />
           )}
         </div>
+
+        {showActivity && (
+          <div className="sb-search">
+            <GlobalSearch compact={rail} initiallyOpen={searchOnOpen} onNavigate={isMobile ? onMobileMenuToggle : undefined} />
+          </div>
+        )}
 
         <nav className="sb-nav" id="sb-nav" aria-label="Pages">
           {menu.map((g, gi) => (
@@ -243,17 +280,20 @@ export default function Sidebar({
         </nav>
 
         <div className="sb-foot">
-          <a
-            className="sb-help"
-            href={HELP_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={rail ? 'Need help? Chat with us on WhatsApp' : undefined}
-            {...tipProps('Need help?')}
-          >
-            <Icon icon={CustomerSupportIcon} />
-            {!rail && <span>Need help?</span>}
-          </a>
+          <div className="sb-utilities" role="group" aria-label="Workspace controls">
+            {showActivity && (
+              <NotificationBell orderAlerts={orderAlerts} notificationState={notifications}
+                placement={rail ? 'right bottom' : 'top start'} onNavigate={isMobile ? onMobileMenuToggle : undefined} />
+            )}
+            <IconButton icon={themeIcons[themeMode] || themeIcons.auto} size="small"
+              onClick={onToggleTheme} aria-label={themeLabel} title={themeLabel} />
+            <a className="sb-help" href={HELP_URL} target="_blank" rel="noopener noreferrer"
+              aria-label="Need help? Chat with us on WhatsApp" title="Need help?"
+              {...tipProps('Need help?')}>
+              <Icon icon={CustomerSupportIcon} />
+            </a>
+          </div>
+          <ProfileMenu compact={rail} placement={rail ? 'right bottom' : 'top start'} />
         </div>
 
         {rail && tip && <div className="sb-tip" style={{ top: tip.top }} aria-hidden="true">{tip.text}</div>}

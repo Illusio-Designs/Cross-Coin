@@ -37,7 +37,7 @@ const initialsOf = (name = '', email = '') => {
   return src.slice(0, 2).toUpperCase();
 };
 
-export default function ProfileMenu() {
+export default function ProfileMenu({ compact = false, placement = 'bottom end' }) {
   const { user, roles, logout, checkAuth } = useAuth();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -62,15 +62,15 @@ export default function ProfileMenu() {
           <Dropdown isOpen={open} onOpenChange={setOpen}>
             <DropdownTrigger className="dh-profile-btn" title={name} aria-label="Account menu">
               {avatar('md')}
-              <span className="dh-profile-meta">
+              {!compact && <span className="dh-profile-meta">
                 <span className="dh-profile-name">{name}</span>
                 <span className="dh-profile-role">{roleLabel}</span>
-              </span>
-              <span className={`dh-profile-chev${open ? ' is-open' : ''}`}>
+              </span>}
+              {!compact && <span className={`dh-profile-chev${open ? ' is-open' : ''}`}>
                 <HugeiconsIcon icon={ArrowDown01Icon} size={15} strokeWidth={2} aria-hidden="true" />
-              </span>
+              </span>}
             </DropdownTrigger>
-            <DropdownPopover aria-label="Account actions" placement="bottom end" variant="compact" className="boardui-account-menu" offset={8}>
+            <DropdownPopover aria-label="Account actions" placement={placement} variant="compact" className="boardui-account-menu" offset={8}>
               <div className="dh-menu-head">
                 {avatar('lg')}
                 <div className="dh-menu-idty">

@@ -2,7 +2,7 @@ import ProtectedRoute from "../../components/common/ProtectedRoute";
 import Sidebar from "../../components/Sidebar/Sidebar.jsx";
 import { menuForAccess } from "../../components/Sidebar/menu";
 import DashboardHeader from '../../components/Dashboard/DashboardHeader';
-import { useState, useEffect, useMemo, Fragment } from "react";
+import { useState, useEffect, useMemo, useCallback, Fragment } from "react";
 import dynamic from "next/dynamic";
 import { useAuth } from "../../context/AuthContext";
 import { useAdminTheme } from "../../context/AdminThemeContext";
@@ -143,7 +143,7 @@ export default function Dashboard() {
     if (isMobile) setIsMobileMenuOpen(false);
   };
 
-  const handleMobileMenuToggle = () => setIsMobileMenuOpen(p => !p);
+  const handleMobileMenuToggle = useCallback(() => setIsMobileMenuOpen(p => !p), []);
 
   const renderContent = () => {
     switch (currentView) {
@@ -213,6 +213,9 @@ export default function Dashboard() {
           currentView={currentView}
           isMobileMenuOpen={isMobileMenuOpen}
           onMobileMenuToggle={handleMobileMenuToggle}
+          theme={theme}
+          themeMode={themeMode}
+          onToggleTheme={handleToggleTheme}
         />
         <DashboardHeader
           menu={menu}
@@ -220,9 +223,6 @@ export default function Dashboard() {
           isMobile={isMobile}
           isMobileMenuOpen={isMobileMenuOpen}
           onMobileMenuToggle={handleMobileMenuToggle}
-          theme={theme}
-          themeMode={themeMode}
-          onToggleTheme={handleToggleTheme}
         />
         <div className="dl-main">
           <main className="dl-content" aria-label="Page content">

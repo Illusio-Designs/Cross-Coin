@@ -1,9 +1,9 @@
 import { Announcement } from '../base/announcement/announcement';
 import { IconButton } from '../base/buttons/icon-button';
+import { Popover } from '../base/popover/popover';
 import { useState, useRef, useEffect, useSyncExternalStore } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Notification01Icon, Package01Icon, WhatsappIcon, Tick02Icon } from '@hugeicons/core-free-icons';
-import { useNotifications } from '../../hooks/useNotifications';
 import { SkeletonList } from '../ui/Skeleton';
 import { enablePush, sendTestPush, pushSupported, pushPermission } from '../../utils/pushNotifications';
 import { showError, showSuccess } from '../../utils/toastNotification';
@@ -24,8 +24,8 @@ const ICONS = {
   whatsapp: <HugeiconsIcon icon={WhatsappIcon} size={18} strokeWidth={2} />,
 };
 
-export default function NotificationBell({ orderAlerts, whatsappAlerts }) {
-  const { notifications, unreadCount, markAllRead, clearAll, seeding } = useNotifications({ orderAlerts, whatsappAlerts });
+export default function NotificationBell({ orderAlerts, notificationState, placement, onNavigate }) {
+  const { notifications, unreadCount, markAllRead, clearAll, seeding } = notificationState;
   const soundReady = useSyncExternalStore(subscribeToNotificationSound, notificationSoundReady, () => false);
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -61,13 +61,6 @@ export default function NotificationBell({ orderAlerts, whatsappAlerts }) {
     } finally { setPushBusy(false); }
   };
 
-  // Close on outside click
-  useEffect(() => {
-    const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
-
   const toggle = () => {
     setOpen(p => {
       if (!p) markAllRead();
@@ -83,6 +76,7 @@ export default function NotificationBell({ orderAlerts, whatsappAlerts }) {
     window.history.pushState({}, '', url);
     window.dispatchEvent(new PopStateEvent('popstate'));
     setOpen(false);
+    onNavigate?.();
   };
   const openNotification = (n) => goTo(n.type === 'order' ? 'orders' : 'whatsapp');
 
@@ -96,21 +90,24 @@ export default function NotificationBell({ orderAlerts, whatsappAlerts }) {
     && !pushSupported();
 
   return (
-    <div ref={ref} style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+    <>
       <IconButton
+        ref={ref}
         icon={BellIcon}
-        className="dh-action dh-bell"
+        size="small"
+        className="dh-bell"
         onClick={toggle}
         aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} new` : 'Notifications'}
         aria-expanded={open}
+        aria-haspopup="dialog"
         title="Notifications"
         indicator={unreadCount > 0 && (
           <span className="dh-bell-count" aria-hidden="true">{unreadCount > 99 ? '99+' : unreadCount}</span>
         )}
       />
 
-      {open && (
-        <div className="notif-panel">
+      <Popover triggerRef={ref} isOpen={open} onOpenChange={setOpen} placement={placement}
+        aria-label="Notifications" className="sb-notification-popover" dialogClassName="sb-notification-body">
           <div className="notif-head">
             <div className="notif-h-title">
               Notifications
@@ -176,8 +173,7 @@ export default function NotificationBell({ orderAlerts, whatsappAlerts }) {
               ))}
             </div>
           )}
-        </div>
-      )}
-    </div>
+      </Popover>
+    </>
   );
 }
