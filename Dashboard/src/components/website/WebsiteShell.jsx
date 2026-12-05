@@ -10,11 +10,11 @@
  * (StatusPill, ConfirmBar, EmptyState, ErrorState).
  */
 import { Button as BoardAction } from '../base/buttons/button';
+import { PillTabList, PillTab } from '../base/tabs/pill-tab';
 import { useCallback, useEffect, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Search01Icon, Cancel01Icon } from '@hugeicons/core-free-icons';
 import Dropdown from '../ui/Dropdown';
-import FilterChips from '../ui/FilterChips';
 import EmptyState from '../ui/EmptyState';
 import ErrorState from '../ui/ErrorState';
 import { useAuth } from '../../context/AuthContext';
@@ -119,8 +119,9 @@ export default function WebsiteShell({ tab = 'sliders' }) {
       </header>
 
       <div className="web-bar">
-        <FilterChips ariaLabel="Website section" value={current.view} onChange={goToView}
-          items={tabs.map(({ view, label }) => ({ value: view, label }))} />
+        <PillTabList aria-label="Website section" className="web-section-tabs">
+          {tabs.map(({ view, label }) => <PillTab key={view} variant="gray" isSelected={current.view === view} onSelect={() => goToView(view)}>{label}</PillTab>)}
+        </PillTabList>
         <div className="web-bar-right">
           {mode && brands.length > 0 && (
             <div className="web-dd" aria-label="Store">

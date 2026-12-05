@@ -1,12 +1,13 @@
 // Website → Photos: every picture the site stores, where it is used, and
 // which ones are used nowhere (safe to delete).
 import { Button as BoardAction } from '../base/buttons/button';
+import { PillTabList, PillTab } from '../base/tabs/pill-tab';
 import { useEffect, useState } from 'react';
 import { websiteService } from '../../services';
 import { showSuccess, showError, showWarning } from '../../utils/toastNotification';
 import ConfirmBar from '../ui/ConfirmBar';
 import EmptyState from '../ui/EmptyState';
-import { WebChips, WebBody, WebGridState, webStale, WebCard, WebPager, WebPanel } from './webParts';
+import { WebBody, WebGridState, webStale, WebCard, WebPager, WebPanel } from './webParts';
 import { useLoad, errText, fmtDay, fmtBytes, plural, goToView } from './webUtil';
 
 const LIMIT = 24;
@@ -159,7 +160,9 @@ export default function PhotosTab({ q, registerAction }) {
   return (
     <>
       <input id={INPUT_ID} type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple className="web-hidden-input" onChange={onFiles} disabled={uploading} />
-      <WebChips chips={chips} value={usage} onChange={setUsage} />
+      <PillTabList aria-label="Photo usage" className="web-photo-tabs">
+        {chips.map((chip) => <PillTab key={chip.id} variant="gray" isSelected={usage === chip.id} onSelect={() => setUsage(chip.id)} count={chip.count}>{chip.label}</PillTab>)}
+      </PillTabList>
       {!complete && <p className="web-warn" role="status">Some places could not be checked just now, so deleting is paused. Reload in a minute.</p>}
       {usage === 'unused' && unusedOnPage.length > 1 && complete && (
         confirm === 'page'
