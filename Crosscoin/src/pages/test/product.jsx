@@ -173,24 +173,17 @@ export default function TestProduct({ preview = true, initialProduct = null, ini
 
   const productSlug = p?.slug;
   useEffect(() => {
-    const section = relatedRef.current;
-    if (loading || !p || !section) return;
+    if (loading || !p) return;
     let active = true;
-    const loadRelated = () => {
-      fetchProducts({ limit: 12 })
-        .then((list) => { if (active) setAlso(list.filter((item) => item.slug !== productSlug).slice(0, 6)); })
-        .catch(() => {})
-        .finally(() => { if (active) setAlsoLoading(false); });
-    };
-    const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return;
-      observer.disconnect();
-      loadRelated();
-    }, { rootMargin: '400px' });
-
-    if (observer) observer.observe(section);
-    else loadRelated();
-    return () => { active = false; observer?.disconnect(); };
+    // This section is already part of the product page shell. Loading it
+    // behind a second IntersectionObserver could leave the visible cards
+    // stuck in their skeleton state when the observer missed its first pass.
+    const timeout = setTimeout(() => { if (active) setAlsoLoading(false); }, 10000);
+    fetchProducts({ limit: 12 })
+      .then((list) => { if (active) setAlso(list.filter((item) => item.slug !== productSlug).slice(0, 6)); })
+      .catch(() => {})
+      .finally(() => { if (active) setAlsoLoading(false); });
+    return () => { active = false; clearTimeout(timeout); };
   }, [loading, p, productSlug]);
 
   // Sticky buy bar appears once the main buy panel has scrolled out of view.
@@ -566,9 +559,11 @@ export default function TestProduct({ preview = true, initialProduct = null, ini
         {(also.length > 0 || alsoLoading) && (
           <section ref={relatedRef} className="block pdlater" style={{ paddingTop: 20 }}>
             <div className="sechead"><div><span className="eyebrow">Also minted</span><h2>You may also like</h2></div></div>
-            {also.length === 0
+            {alsoLoading
               ? <SkBusy className="prail" label="Loading related products…"><SkeletonCards n={4} /></SkBusy>
-              : <div className="prail">{also.map((x) => <ProductCard key={x.id} p={x} />)}</div>}
+              : also.length > 0
+                ? <div className="prail">{also.map((x) => <ProductCard key={x.id} p={x} />)}</div>
+                : <p className="mono" style={{ color: 'var(--ink-soft)', fontSize: 13 }}>No related products available right now.</p>}
           </section>
         )}
       </div>
