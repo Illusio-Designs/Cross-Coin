@@ -10,7 +10,8 @@ import { blogService, productService } from '../../services';
 import { showSuccess, showError } from '../../utils/toastNotification';
 import ConfirmBar from '../ui/ConfirmBar';
 import EmptyState from '../ui/EmptyState';
-import { FilterChips, Select } from '../ui';
+import { Select } from '../ui';
+import { PillTabList, PillTab } from '../base/tabs/pill-tab';
 import SerpPreview, { brandSiteName } from '../common/SerpPreview';
 import SeoLengthMeter from '../common/SeoLengthMeter';
 import { WebChips, WebBody, WebGridState, webStale, WebPanelSkeleton, WebCard, WebPager, WebPanel, WebField, ViewOnSite, StoreChecks } from './webParts';
@@ -38,8 +39,10 @@ export default function BlogTab(props) {
   const [kind, setKind] = useState('posts');
   return (
     <>
-      <FilterChips ariaLabel="Blog" value={kind} onChange={setKind}
-        items={[{ value: 'posts', label: 'Posts' }, { value: 'categories', label: 'Categories' }]} />
+      <PillTabList aria-label="Blog section" className="web-blog-tabs">
+        <PillTab variant="gray" isSelected={kind === 'posts'} onSelect={() => setKind('posts')}>Posts</PillTab>
+        <PillTab variant="gray" isSelected={kind === 'categories'} onSelect={() => setKind('categories')}>Categories</PillTab>
+      </PillTabList>
       {kind === 'posts' ? <Posts {...props} /> : <Categories {...props} />}
     </>
   );
