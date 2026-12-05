@@ -314,7 +314,7 @@ export async function fetchProductReviews(productId, limit = 8) {
       rating: Number(v.rating) || 5,
       text: v.comment || v.review || v.message || v.body || '',
       date: v.createdAt || v.created_at || v.date || '',
-      images: (v.ReviewImages || []).filter((image) => image.url && image.fileType !== 'video').map((image) => image.url),
+      images: (v.ReviewImages || v.images || []).map((image) => typeof image === 'string' ? image : (image.url || image.image_url || image.imageUrl || image.path || '')).filter(Boolean),
       verified: v.verified_purchase === true || v.verified_purchase === 1,
     })).filter((v) => v.text || v.images.length > 0).slice(0, limit);
     const count = r?.pagination?.total ?? r?.total ?? r?.count ?? r?.data?.total ?? items.length;

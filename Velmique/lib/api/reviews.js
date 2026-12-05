@@ -16,6 +16,12 @@ const BRAND_NAME = process.env.NEXT_PUBLIC_BRAND_NAME ?? 'velmique';
 
 const baseHeaders = { 'Content-Type': 'application/json', 'X-Brand-Name': BRAND_NAME };
 
+function normalizeReview(review) {
+  const raw = Array.isArray(review?.ReviewImages) ? review.ReviewImages : (Array.isArray(review?.images) ? review.images : []);
+  const images = raw.map((image) => typeof image === 'string' ? image : (image?.url || image?.image_url || image?.imageUrl || image?.path || '')).filter(Boolean).slice(0, 5);
+  return { ...review, images };
+}
+
 /* Pull approved reviews for a single product, with rating histogram + average. */
 export async function getProductReviews(productId, { page = 1, limit = 10 } = {}) {
   if (!productId) {
@@ -29,7 +35,7 @@ export async function getProductReviews(productId, { page = 1, limit = 10 } = {}
     if (!res.ok) throw new Error('Failed to fetch product reviews');
     const data = await res.json();
     return {
-      reviews:    Array.isArray(data?.reviews) ? data.reviews : [],
+      reviews:    Array.isArray(data?.reviews) ? data.reviews.map(normalizeReview) : [],
       pagination: data?.pagination || { total: 0, page, limit, totalPages: 0 },
       stats:      data?.stats || null,
     };
@@ -48,7 +54,7 @@ export async function getAllReviews({ page = 1, limit = 24 } = {}) {
     if (!res.ok) throw new Error('Failed to fetch reviews');
     const data = await res.json();
     return {
-      reviews:    Array.isArray(data?.reviews) ? data.reviews : [],
+      reviews:    Array.isArray(data?.reviews) ? data.reviews.map(normalizeReview) : [],
       pagination: data?.pagination || { total: 0, page, limit, totalPages: 0 },
     };
   } catch {
