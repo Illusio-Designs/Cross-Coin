@@ -14,6 +14,8 @@ import { Chip } from '../base/badges/chip';
  *   <StatusPill tone="needs">To confirm</StatusPill>
  *   <StatusPill tone={statusTone(row.status)}>{row.status}</StatusPill>
  */
+const CHIP_COLORS = { done: 'lime', progress: 'blue', needs: 'yellow', problem: 'rose', neutral: 'neutral', marketing: 'purple' };
+
 export const TONES = ['done', 'progress', 'needs', 'problem', 'neutral', 'marketing'];
 
 // Common raw status words → tone. Pages with their own wording map
@@ -41,7 +43,7 @@ export function statusTone(status) {
 export default function StatusPill({ tone = 'neutral', dot = false, size = 'md', className, children, ...rest }) {
   const t = TONES.includes(tone) ? tone : 'neutral';
   return (
-    <Chip variant="caption" className={clsx('ui-pill', `ui-pill--${t}`, size === 'sm' && 'ui-pill--sm', className)} {...rest}>
+    <Chip variant="caption" color={CHIP_COLORS[t]} className={clsx('ui-pill', size === 'sm' && 'ui-pill--sm', className)} {...rest}>
       {dot && <span className="ui-pill__dot" aria-hidden="true" />}
       {children}
     </Chip>

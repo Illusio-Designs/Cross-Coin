@@ -26,6 +26,7 @@ function flagHidden(type, data, showPopup = true) {
         icon: '/favicon.ico',
       });
       n.onclick = () => { try { window.focus(); n.close(); } catch (_) {} };
+      return true;
     }
   } catch (_) { /* pop-ups are best-effort */ }
 }
@@ -46,13 +47,19 @@ export function useNotifications({ orderAlerts, whatsappAlerts }) {
     const item = { id: `${type}-${data.id || Date.now()}`, type, data, read: false, time: new Date() };
     setNotifications(prev => [item, ...prev].slice(0, MAX_NOTIFICATIONS));
     setUnreadCount(c => c + 1);
-    const hasBackgroundPush = document.hidden && type === 'order' && await hasActiveOrderPush();
-    if (document.hidden && hasBackgroundPush) {
-      flagHidden(type, data, false);
-      return;
+    if (type === 'order') {
+      // Web Push is user-visible even with the installed app open. Polling
+      // still updates the bell and order views, but must not alert a second time.
+      if (await hasActiveOrderPush()) {
+        flagHidden(type, data, false);
+        return;
+      }
+      // A native fallback popup already plays the device's notification sound.
+      if (flagHidden(type, data)) return;
+    } else {
+      flagHidden(type, data);
     }
     playNotificationSound(type);
-    flagHidden(type, data);
     notifyEvent(type, data); // gooey toast with a "View" action
   }, []);
 

@@ -1,3 +1,4 @@
+import { Checkbox } from '../../../components/base/checkbox/checkbox';
 import FileChooser from '../../../components/ui/FileChooser';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
@@ -145,10 +146,9 @@ function FeeCard({ b, onSaved }) {
       {editing ? (
         <form className="oss-fee-form" onSubmit={save}>
           {field("prepaidFee", "Prepaid delivery", "0 = free")}
-          <label className="oss-check">
-            <input type="checkbox" checked={form.offerCod} onChange={set("offerCod")} />
-            <span>Offer Cash on Delivery at checkout</span>
-          </label>
+          <Checkbox size="sm" isSelected={form.offerCod} onChange={(offerCod) => setForm(previous => ({ ...previous, offerCod }))}>
+            Offer Cash on Delivery at checkout
+          </Checkbox>
           {form.offerCod && field("codFee", "COD delivery", "0 = free")}
           {field("freeOver", "COD free when the cart is over", "0 = no free-delivery offer")}
           {field("codMax", "COD allowed up to", "Bigger orders must pay online")}

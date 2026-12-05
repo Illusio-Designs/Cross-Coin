@@ -1,3 +1,4 @@
+import { CloseButton } from '../../../components/base/buttons/close-button';
 import { TextareaBase } from '../../../components/base/textarea/textarea';
 import ActionMenu from '../../../components/ui/ActionMenu';
 import FileChooser from '../../../components/ui/FileChooser';
@@ -37,7 +38,7 @@ const IC = {
   trash: ic(Delete02Icon, 15), upload: ic(Upload04Icon, 15),
   download: ic(Download04Icon, 15), note: ic(NoteEditIcon, 15), play: ic(PlayIcon, 20),
   prev: ic(ArrowLeft01Icon, 20), next: ic(ArrowRight01Icon, 20), back: ic(ArrowTurnBackwardIcon, 15),
-  close: ic(Cancel01Icon, 20), empty: ic(Message01Icon, 40),
+  empty: ic(Message01Icon, 40),
 };
 
 const TABS = [
@@ -248,7 +249,7 @@ function PhotoViewer({ review, index, onIndex, onClose, onDeletePhoto }) {
       <div className="rvw-viewer-box">
         <div className="rvw-viewer-head">
           <span>{review.customerName} · {review.productName} · {index + 1} of {imgs.length}</span>
-          <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" ref={closeRef} className="rvw-icon-btn" aria-label="Close" onClick={onClose}>{IC.close}</BoardAction>
+          <CloseButton size="sm" ref={closeRef} aria-label="Close review photo" onClick={onClose} />
         </div>
         <div className="rvw-viewer-stage">
           {index > 0 && <BoardAction variant="secondary" wrapLabel={false} type="button" className="rvw-nav prev" aria-label="Previous" onClick={() => onIndex(index - 1)}>{IC.prev}</BoardAction>}
@@ -556,7 +557,7 @@ export default function Reviews() {
       {notice && (
         <div className={`rvw-notice ${notice.tone}`} role={notice.tone === 'bad' ? 'alert' : 'status'}>
           <span>{notice.text}</span>
-          <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="rvw-icon-btn" aria-label="Dismiss" onClick={() => setNotice(null)}>{IC.close}</BoardAction>
+          <CloseButton size="sm" aria-label="Dismiss notice" onClick={() => setNotice(null)} />
         </div>
       )}
 

@@ -2,12 +2,14 @@ import { useState, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { browserCostRates, REPORT_COST_RATES_QUERY } from '../../../lib/reportCostRates';
 import { trafficReportService } from '../../../services';
-import { Button, DateRangePicker, Table, SkeletonKpis } from '../../../components/ui';
-import { PageHeader, Panel, StatGrid, StatTile } from '../../../components/Dashboard/primitives';
+import { RiCoinsLine, RiLineChartLine } from '@remixicon/react';
+import { ButtonLink } from '../../../components/base/buttons/button';
+import { Button, DateRangePicker, EmptyState, ErrorState, FilterChips, Input, Table, SkeletonKpis } from '../../../components/ui';
+import { PageHeader, Panel } from '../../../components/Dashboard/primitives';
 import Dropdown from '../../../components/ui/Dropdown';
 import { useReportState } from '../../../lib/reportFilters';
-import { Popover, PopoverHeader, PopoverTrigger } from '../../../components/base/popover/popover';
-import { Button as BoardButton } from '../../../components/base/buttons/button';
+import { StatCards } from '../../../components/application/dashboard/stat-cards';
+import { paymentMixStat } from '../../../components/Dashboard/PaymentMix';
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v).toLocaleString('en-IN') : '—');
 const inr = (v) => `₹${num(Math.round(Number(v) || 0))}`;
@@ -28,11 +30,17 @@ function exportCsv(filename, columns, rows) {
 }
 
 // Small label under the ad spend figures: "from Meta" / "manual".
+const REPORT_VIEWS = [
+  { value: 'breakdown', label: 'Financial breakdown' },
+  { value: 'brands', label: 'By brand' },
+  { value: 'sources', label: 'By source' },
+];
+
 const adTagStyle = { fontSize: 10.5, fontWeight: 600, color: 'var(--ds-color-text-faint)', whiteSpace: 'nowrap' };
 
 // Profit cell — green when positive, red when negative; bold on the totals row.
 const ProfitCell = (v, bold) => (
-  <span style={{ fontWeight: bold ? 800 : 700, color: (Number(v) || 0) >= 0 ? 'var(--ds-color-success, #12b76a)' : 'var(--ds-color-danger, #dc2626)' }}>
+  <span style={{ fontWeight: bold ? 800 : 700, color: (Number(v) || 0) >= 0 ? 'var(--color-status-lime-text)' : 'var(--color-status-rose-text)' }}>
     {inr(v)}
   </span>
 );
@@ -57,7 +65,8 @@ export default function RevenueProfitReport() {
   useEffect(() => { try { localStorage.setItem('rp_basis', basis); } catch { /* private mode */ } }, [basis]);
 
   const hasRange = !!(from && to && from <= to);
-  const { data, isFetching: loading, error } = useQuery({
+  const [view, setView] = useState('breakdown');
+  const { data, isFetching: loading, error, refetch } = useQuery({
     queryKey: ['reports', 'revenue-profit', from, to, basis],
     queryFn: ({ signal }) => trafficReportService.getRevenueProfit(from, to, basis, signal),
     enabled: hasRange,
@@ -110,14 +119,6 @@ export default function RevenueProfitReport() {
 
   const unitsWithoutCost = Number(data?.totals?.unitsWithoutCost || 0);
   const placed = data?.totals || null;
-  const paymentGross = (placed?.codRevenue || 0) + (placed?.prepaidRevenue || 0);
-  const paymentOrders = Number.isFinite(placed?.codOrders) && Number.isFinite(placed?.prepaidOrders)
-    ? placed.codOrders + placed.prepaidOrders : 0;
-  const paymentDetails = (count, gross) => [
-    Number.isFinite(count) ? `${num(count)} ${count === 1 ? 'order' : 'orders'}${paymentOrders > 0 ? ` · ${(100 * count / paymentOrders).toFixed(1)}% of orders` : ''}` : null,
-    paymentGross > 0 ? `${(100 * gross / paymentGross).toFixed(1)}% of gross revenue` : null,
-  ].filter(Boolean).join(' · ');
-
   // Orders by source — all stores, or the one picked.
   const [sourceBrand, setSourceBrand] = useState('');
   const sourceTable = useMemo(() => {
@@ -144,8 +145,6 @@ export default function RevenueProfitReport() {
     return rows;
   }, [brands, totals]);
 
-  const adInputStyle = { width: 84, textAlign: 'right', padding: '6px 8px', borderRadius: 8, border: '1px solid var(--ds-color-border)', background: 'var(--ds-color-surface)', color: 'var(--ds-color-text)', fontVariantNumeric: 'tabular-nums' };
-
   const columns = useMemo(() => [
     { header: 'Brand', accessor: 'brand', align: 'left', cell: ({ brand }) => brand },
     { header: 'Orders received', accessor: 'placedOrders', align: 'right', cell: ({ value }) => num(value) },
@@ -163,16 +162,15 @@ export default function RevenueProfitReport() {
     { header: 'Fees', accessor: 'feeTotal', align: 'right', cell: ({ value }) => inr(value) },
     { header: 'Profit (before ads)', accessor: 'beforeAds', align: 'right', cell: ({ value }) => ProfitCell(value) },
     { header: 'Ad spend / unit', accessor: 'adPerUnit', align: 'right', cell: ({ brandId, _isTotal, adFromMeta, value }) => (_isTotal || adFromMeta ? inr(value) : (
-      <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
-        <input
+      <div className="rp-ad-input">
+        <Input size="sm"
           type="number" min="0" inputMode="decimal" placeholder="0"
           value={cppByBrand[brandId] ?? ''}
           onChange={(e) => setCppByBrand((m) => ({ ...m, [brandId]: e.target.value }))}
-          style={adInputStyle}
-          aria-label="Ad spend per unit (manual)"
+          ariaLabel="Ad spend per unit (manual)"
         />
         <span style={adTagStyle}>manual · no Meta data</span>
-      </span>
+      </div>
     )) },
     { header: 'Total spend', accessor: 'adSpend', align: 'right', cell: ({ value, adFromMeta, _isTotal }) => (
       <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
@@ -207,112 +205,128 @@ export default function RevenueProfitReport() {
     { label: 'Margin % (after ads, of ex-GST revenue)', value: (r) => r.marginAfter.toFixed(1) },
   ], brands);
 
+  const basisCaption = basis === 'delivered' ? 'Delivered orders' : 'Orders placed, less cancellations and RTO';
+  const summary = totals ? [
+    { icon: RiCoinsLine, label: 'Revenue after refunds', value: inr(totals.revenue), caption: basisCaption, tone: 'emerald' },
+    {
+      icon: RiLineChartLine, label: 'Gross profit after ads', value: inr(totals.afterAds),
+      caption: `${totals.marginAfter.toFixed(1)}% margin after ads`, tone: 'purple',
+    },
+  ] : [];
+  if (placed) {
+    summary.push(paymentMixStat({
+      mix: { cod: placed.codOrders, prepaid: placed.prepaidOrders },
+      revenue: { cod: placed.codRevenue, prepaid: placed.prepaidRevenue },
+      caption: `Order share · ${basisCaption}`,
+      emptyMessage: 'No eligible orders in this period.',
+      hint: 'The bar shows the share of orders. Gross amounts and shares are before refunds and use the selected dates and basis.',
+    }));
+  }
+
+  const breakdown = totals ? [
+    { label: 'Orders received', value: num(placed?.placedOrders) },
+    { label: 'Order value received', value: inr(placed?.placedValue) },
+    { label: 'Units ordered', value: num(placed?.placedUnits) },
+    { label: 'Delivered orders', value: num(totals.orders) },
+    { label: 'Revenue ex-GST', value: inr(totals.revenueExGst) },
+    { label: 'Cost of goods sold', value: inr(totals.cogs) },
+    { label: 'Shipping, service and fees', value: inr(totals.shipTotal + totals.feeTotal + totals.svcTotal) },
+    { label: 'Gross profit before ads', value: ProfitCell(totals.beforeAds) },
+    { label: 'Total ad spend', value: inr(totals.adSpend) },
+  ] : null;
+
   return (
     <div className="dashboard-sections obz-rep rp-profit">
       <PageHeader
         title="Revenue & Gross Profit"
         actions={
           <>
-            <div style={{ minWidth: 190 }}>
-              <Dropdown value={basis} onChange={(v) => setBasis(String(v) === 'delivered' ? 'delivered' : 'placed')}
-                options={[
-                  { value: 'placed', label: 'Basis: orders placed' },
-                  { value: 'delivered', label: 'Basis: delivered only' },
-                ]} />
-            </div>
-            <DateRangePicker label="Period" inline startDate={from} endDate={to}
-              onStartChange={setFrom} onEndChange={setTo} maxDate={istDate()} />
-            <a className="btn btn-secondary btn-md" href="/dashboard/shippingFees#profit-rates">Cost settings</a>
-            <Button variant="secondary" onClick={doExport} disabled={!brands.length || loading || rates.isPending}>Export CSV</Button>
+            <ButtonLink href="/dashboard/shippingFees#profit-rates" variant="secondary" size="small" data-boardui-component="">Cost settings</ButtonLink>
+            <Button variant="secondary" size="sm" onClick={doExport} disabled={!brands.length || loading || rates.isPending}>Export CSV</Button>
           </>
         }
       />
 
-      {error ? <Panel><span style={{ color: 'var(--ds-color-danger, #dc2626)' }}>{error.response?.data?.message || error.message}</span></Panel> : null}
+      <div className="rp-filters" role="group" aria-label="Report filters" data-boardui-component="">
+        <DateRangePicker label="Period" inline startDate={from} endDate={to}
+          onStartChange={setFrom} onEndChange={setTo} maxDate={istDate()} />
+        <Dropdown value={basis} onChange={(v) => setBasis(String(v) === 'delivered' ? 'delivered' : 'placed')}
+          options={[
+            { value: 'placed', label: 'Basis: orders placed' },
+            { value: 'delivered', label: 'Basis: delivered only' },
+          ]} />
+      </div>
 
+      {error && <ErrorState message={error.response?.data?.message || error.message} onRetry={refetch} retrying={loading} />}
       {rates.error && <p role="status" className="rep-muted">Shared cost rates are unavailable. Showing this browser’s rates.</p>}
       {unitsWithoutCost > 0 && <p className="rep-muted">
         {num(unitsWithoutCost)} sold {unitsWithoutCost === 1 ? 'unit is' : 'units are'} missing cost prices.{' '}
         <a href="/dashboard/products?filter=missing_cost">Review in Products</a>
       </p>}
 
-      {/* ── KPI tiles ── */}
-      {rates.isPending || (loading && !data) ? (
-        <SkeletonKpis count={11} label="Loading revenue and profit…" />
-      ) : totals ? (
-        <div style={loading ? { opacity: 0.6, transition: 'opacity .15s' } : undefined} aria-busy={loading || undefined}>
-        <StatGrid>
-          <StatTile label="Orders received" value={num(placed?.placedOrders)} sub={`${inr(placed?.placedValue)} ordered`} />
-          <StatTile label="Units ordered" value={num(placed?.placedUnits)} sub={placed?.placedOrders ? `${(placed.placedUnits / placed.placedOrders).toFixed(1)} per order` : undefined} />
-          <StatTile label="Revenue (after refunds)" value={inr(totals.revenue)} sub={basis === 'delivered' ? 'delivered orders only' : 'orders placed, less RTO'} />
-          <StatTile label="Revenue ex-GST" value={inr(totals.revenueExGst)} />
-          <StatTile label="COGS (cost price)" value={inr(totals.cogs)} />
-          <StatTile label="Shipping + fees" value={inr(totals.shipTotal + totals.feeTotal + totals.svcTotal)} />
-          <StatTile label="Gross profit · before ads" value={inr(totals.beforeAds)} tone={totals.beforeAds >= 0 ? 'good' : 'danger'} />
-          <StatTile label="Total ad spend" value={inr(totals.adSpend)} sub={(() => {
-            const meta = brands.filter((b) => b.adFromMeta).length;
-            return meta ? `from Meta for ${meta} of ${brands.length} brand${brands.length === 1 ? '' : 's'}${meta < brands.length ? ', manual for the rest' : ''}` : 'manual — link ad accounts on Reports → Ads';
-          })()} />
-          <StatTile label="Gross profit · after ads" value={inr(totals.afterAds)} tone={totals.afterAds >= 0 ? 'good' : 'danger'} />
-          <StatTile label="Margin · after ads" value={`${totals.marginAfter.toFixed(1)}%`} />
-          <StatTile label="Delivered orders" value={num(totals.orders)} />
-        </StatGrid>
-        </div>
-      ) : null}
-
-      {placed && (
-        <Panel title="Revenue by payment method" subtitle="Gross order amounts before refunds."
-          actions={(
-            <PopoverTrigger>
-              <BoardButton variant="secondary" size="small">About these totals</BoardButton>
-              <Popover placement="bottom end" aria-label="Payment totals">
-                <PopoverHeader title="Payment totals"
-                  description="Both percentages use the selected date range and revenue basis. Order share uses order counts. Revenue share uses gross order amounts before refunds." />
-              </Popover>
-            </PopoverTrigger>
-          )}>
-          <StatGrid>
-            <StatTile label="COD revenue" value={inr(placed.codRevenue)} sub={paymentDetails(placed.codOrders, placed.codRevenue)} />
-            <StatTile label="Prepaid revenue" value={inr(placed.prepaidRevenue)} sub={paymentDetails(placed.prepaidOrders, placed.prepaidRevenue)} />
-          </StatGrid>
-        </Panel>
+      {(rates.isPending || (loading && !data)) ? (
+        <SkeletonKpis count={4} label="Loading revenue and profit…" />
+      ) : summary.length > 0 && (
+        <section aria-label="Revenue overview" aria-busy={loading || undefined}>
+          <StatCards variant="footer" className="rp-overview-grid" stats={summary} />
+        </section>
       )}
 
-      {/* ── Per-brand table ── */}
-      <Panel title="By brand">
-        <Table
-          columns={columns}
-          data={rates.isPending ? [] : tableData}
-          sortable={false}
-          loading={loading || rates.isPending}
-          emptyMessage="No sales in this period."
-          getRowStyle={(row) => (row._isTotal ? { fontWeight: 800, background: 'var(--ds-color-surface-soft, rgba(0,0,0,0.03))' } : {})}
-        />
-      </Panel>
+      <FilterChips ariaLabel="Report view" items={REPORT_VIEWS} value={view} onChange={setView} controls="rp-report-detail" />
+      <div id="rp-report-detail">
+        {view === 'breakdown' && (
+          <Panel title="Financial breakdown" className="rp-detail-panel" data-boardui-component="">
+            {breakdown ? (
+              <dl className="rp-breakdown">
+                {breakdown.map(({ label, value }) => (
+                  <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+                ))}
+              </dl>
+            ) : loading || rates.isPending ? (
+              <SkeletonKpis count={4} label="Loading financial breakdown…" />
+            ) : (
+              <EmptyState title="No sales in this period" compact />
+            )}
+          </Panel>
+        )}
 
-      {/* ── Orders by source ── */}
-      <Panel
-        title="Orders by source"
-        actions={sourceBrandOptions.length > 2 ? <div style={{ minWidth: 180 }}><Dropdown value={sourceBrand} onChange={(v) => setSourceBrand(String(v))} options={sourceBrandOptions} /></div> : null}
-      >
-        <Table
-          columns={[
-            { header: 'Source', accessor: 'channel', align: 'left', cell: ({ channel, _isTotal }) => (_isTotal ? channel : <strong>{channel}</strong>) },
-            { header: 'Orders', accessor: 'orders', align: 'right', cell: ({ value }) => num(value) },
-            { header: 'Share', accessor: 'share', align: 'right', cell: ({ value }) => `${(Number(value) || 0).toFixed(1)}%` },
-            { header: 'Units', accessor: 'units', align: 'right', cell: ({ value }) => num(value) },
-            { header: 'Order value', accessor: 'value', align: 'right', cell: ({ value }) => inr(value) },
-            { header: 'Delivered', accessor: 'delivered', align: 'right', cell: ({ value }) => num(value) },
-            { header: 'Revenue (after refunds)', accessor: 'revenue', align: 'right', cell: ({ value }) => inr(value) },
-          ]}
-          data={sourceTable}
-          sortable={false}
-          loading={loading}
-          emptyMessage="No orders in this period."
-          getRowStyle={(row) => (row._isTotal ? { fontWeight: 800, background: 'var(--ds-color-surface-soft, rgba(0,0,0,0.03))' } : {})}
-        />
-      </Panel>
+        {view === 'brands' && (
+          <Panel title="By brand" className="rp-detail-panel" data-boardui-component="">
+            <Table
+              columns={columns}
+              data={rates.isPending ? [] : tableData}
+              sortable={false}
+              loading={loading || rates.isPending}
+              emptyMessage="No sales in this period."
+              getRowStyle={(row) => (row._isTotal ? { fontWeight: 800, background: 'var(--ds-color-surface-soft, rgba(0,0,0,0.03))' } : {})}
+            />
+          </Panel>
+        )}
 
+        {view === 'sources' && (
+          <Panel title="Orders by source" className="rp-detail-panel" data-boardui-component=""
+            actions={sourceBrandOptions.length > 2 ? (
+              <Dropdown value={sourceBrand} onChange={(v) => setSourceBrand(String(v))} options={sourceBrandOptions} />
+            ) : undefined}>
+            <Table
+              columns={[
+                { header: 'Source', accessor: 'channel', align: 'left', cell: ({ channel, _isTotal }) => (_isTotal ? channel : <strong>{channel}</strong>) },
+                { header: 'Orders', accessor: 'orders', align: 'right', cell: ({ value }) => num(value) },
+                { header: 'Share', accessor: 'share', align: 'right', cell: ({ value }) => `${(Number(value) || 0).toFixed(1)}%` },
+                { header: 'Units', accessor: 'units', align: 'right', cell: ({ value }) => num(value) },
+                { header: 'Order value', accessor: 'value', align: 'right', cell: ({ value }) => inr(value) },
+                { header: 'Delivered', accessor: 'delivered', align: 'right', cell: ({ value }) => num(value) },
+                { header: 'Revenue (after refunds)', accessor: 'revenue', align: 'right', cell: ({ value }) => inr(value) },
+              ]}
+              data={sourceTable}
+              sortable={false}
+              loading={loading}
+              emptyMessage="No orders in this period."
+              getRowStyle={(row) => (row._isTotal ? { fontWeight: 800, background: 'var(--ds-color-surface-soft, rgba(0,0,0,0.03))' } : {})}
+            />
+          </Panel>
+        )}
+      </div>
     </div>
   );
 }

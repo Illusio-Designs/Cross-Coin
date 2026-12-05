@@ -1,3 +1,4 @@
+import { Checkbox } from '../base/checkbox/checkbox';
 import Switch from '../ui/Switch';
 // Building blocks shared by the Website tabs (see WebsiteShell.jsx).
 import { Button as BoardAction } from '../base/buttons/button';
@@ -167,11 +168,11 @@ export function StoreChecks({ brands, value, onChange, disabled }) {
       {brands.map((b) => {
         const on = sel.includes(Number(b.id));
         return (
-          <label key={b.id} className={`web-check${on ? ' is-on' : ''}`}>
-            <input type="checkbox" checked={on} disabled={disabled}
-              onChange={() => onChange(on ? sel.filter((x) => x !== Number(b.id)) : [...sel, Number(b.id)])} />
+          <Checkbox size="sm" key={b.id} className={`web-check${on ? ' is-on' : ''}`}
+            isSelected={on} isDisabled={disabled}
+            onChange={checked => onChange(checked ? [...sel, Number(b.id)] : sel.filter((x) => x !== Number(b.id)))}>
             {brandLabel(b)}
-          </label>
+          </Checkbox>
         );
       })}
     </div>

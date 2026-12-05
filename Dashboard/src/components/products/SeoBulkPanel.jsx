@@ -1,3 +1,4 @@
+import { Checkbox } from '../base/checkbox/checkbox';
 import { TextareaBase } from '../base/textarea/textarea';
 import { Button as BoardAction } from '../base/buttons/button';
 import { NativeTable } from '../base/table/table';
@@ -126,10 +127,9 @@ export default function SeoBulkPanel({ brands = [], initialBrandId = '', onClose
           <HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={2} />
           <input type="search" value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="Search product name" aria-label="Search products" />
         </label>
-        <label className="pst-check">
-          <input type="checkbox" checked={gapsOnly} onChange={(e) => guard(() => setGapsOnly(e.target.checked))} />
+        <Checkbox size="sm" isSelected={gapsOnly} onChange={(checked) => guard(() => setGapsOnly(checked))}>
           Only products with gaps
-        </label>
+        </Checkbox>
       </div>
       {brands.length > 1 && (
         <div className="pst-chips" role="group" aria-label="Brand">

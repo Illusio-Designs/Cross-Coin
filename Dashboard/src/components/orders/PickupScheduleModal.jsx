@@ -1,3 +1,4 @@
+import { Checkbox } from '../base/checkbox/checkbox';
 import { useState, useEffect, useCallback } from 'react';
 import { Modal, Button, DateRangePicker } from '../ui';
 import { Skeleton } from '../ui/Skeleton';
@@ -93,10 +94,9 @@ export default function PickupScheduleModal({ open, onClose }) {
             <Skeleton w={170} h={12} />
           </div>
         ) : (
-          <label style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: 14, cursor: 'pointer' }}>
-            <input type="checkbox" checked={weeklyOffDays.includes(0)} onChange={toggleSunday} style={{ width: 16, height: 16 }} />
+          <Checkbox size="sm" isSelected={weeklyOffDays.includes(0)} onChange={toggleSunday}>
             Sundays off every week
-          </label>
+          </Checkbox>
         )}
 
         <div>

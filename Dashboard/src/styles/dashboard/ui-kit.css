@@ -4,29 +4,9 @@
    --ds-* tokens (light + dark). Class prefix: ui-. */
 
 /* ── StatusPill ─────────────────────────────────────────────────── */
-.ui-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: var(--ds-radius-pill);
-  background: var(--ui-pill-bg);
-  color: var(--ui-pill-fg);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
-  vertical-align: middle;
-}
-.ui-pill--sm { padding: 2px 8px; font-size: 11px; }
+.ui-pill { gap: 6px; vertical-align: middle; }
+.ui-pill--sm { padding-block: 2px; }
 .ui-pill__dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: currentColor; }
-.ui-pill--done      { --ui-pill-bg: var(--ds-color-success-bg); --ui-pill-fg: var(--ds-color-success-text); }
-.ui-pill--progress  { --ui-pill-bg: var(--ds-color-info-bg);    --ui-pill-fg: var(--ds-color-info-text); }
-.ui-pill--needs     { --ui-pill-bg: var(--ds-color-warn-bg);    --ui-pill-fg: var(--ds-color-warn-text); }
-.ui-pill--problem   { --ui-pill-bg: var(--ds-color-danger-bg);  --ui-pill-fg: var(--ds-color-danger-text); }
-.ui-pill--neutral   { --ui-pill-bg: var(--ds-color-brand-soft); --ui-pill-fg: var(--ds-color-text-muted); }
-.ui-pill--marketing { --ui-pill-bg: var(--ds-color-accent2-bg); --ui-pill-fg: var(--ds-color-accent2); }
 
 /* ── ErrorState ─────────────────────────────────────────────────── */
 .ui-error {

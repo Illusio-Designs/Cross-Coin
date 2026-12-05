@@ -9,6 +9,8 @@ import { Input as BoardInput } from '../base/input/input';
 import { Announcement } from '../base/announcement/announcement';
 import { Avatar } from '../base/avatar/avatar';
 import { Chip } from '../base/badges/chip';
+import { CloseButton } from '../base/buttons/close-button';
+import { Checkbox } from '../base/checkbox/checkbox';
 import { Drawer, DrawerHeader } from '../base/drawer/drawer';
 import { FileUpload } from '../base/file-upload/file-upload';
 import { Popover, PopoverHeader, PopoverTrigger } from '../base/popover/popover';
@@ -134,6 +136,27 @@ export default function ComponentPreview() {
         <TabPanel id="orders"><PreviewOrderTable /></TabPanel>
         <TabPanel id="controls" className="boardui-preview-grid">
           <section className="boardui-preview-card boardui-preview-stack">
+            <h2>Compact actions and selection</h2>
+            <div className="boardui-preview-row">
+              <BoardButton size="small" onClick={() => setModal(true)}>Get started</BoardButton>
+              <BoardButton size="small" variant="secondary" onClick={() => setDrawer(true)}>Continue</BoardButton>
+              <BoardButton size="small" variant="ghost" onClick={() => showInfoToast('Done')}>Mark as done</BoardButton>
+              <BoardButton size="small" variant="danger" onClick={() => setModal(true)}>Delete</BoardButton>
+              <CloseButton size="sm" aria-label="Preview close control" onClick={() => showInfoToast('Closed')} />
+            </div>
+            <div className="boardui-preview-row">
+              <Checkbox size="sm">Select</Checkbox>
+              <Checkbox size="sm" defaultSelected>Selected</Checkbox>
+              <Checkbox size="sm" isIndeterminate>Partial</Checkbox>
+              <Checkbox size="sm" isDisabled>Disabled</Checkbox>
+            </div>
+            <div className="boardui-preview-row">
+              <Chip color="lime">Delivered</Chip>
+              <Chip color="blue">Booked</Chip>
+              <Chip color="rose">Booking failed</Chip>
+            </div>
+          </section>
+          <section className="boardui-preview-card boardui-preview-stack">
             <h2>Form controls</h2>
             <BoardInput label="Label" placeholder="Enter a label" hint="Example field" />
             <Select label="Search brands" multiple searchable clearable options={BRANDS.slice(1)}
@@ -160,10 +183,6 @@ export default function ComponentPreview() {
               }} />
             <p>This preview reads the file on your device.</p>
             <ProgressBar data-boardui-component="" label="Example progress" value={65} />
-            <div className="boardui-preview-row">
-              <Chip color="lime">Delivered</Chip>
-              <Chip color="blue">Booked</Chip>
-            </div>
           </section>
           <section className="boardui-preview-card boardui-preview-stack">
             <h2>Avatars and announcements</h2>

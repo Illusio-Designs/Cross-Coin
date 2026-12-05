@@ -1,3 +1,4 @@
+import { Checkbox } from '../../../components/base/checkbox/checkbox';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import ActionMenu from '../../../components/ui/ActionMenu';
 import { Button as BoardButton } from '../../../components/base/buttons/button';
@@ -1522,10 +1523,9 @@ const Orders = ({ initialTab } = {}) => {
                             options={[{ value: 'all', label: 'All Payment Status' }, { value: 'pending', label: 'Pending' }, { value: 'paid', label: 'Paid' }, { value: 'failed', label: 'Failed' }, { value: 'refunded', label: 'Refunded' }, { value: 'refund_pending', label: 'Refund Pending' }, { value: 'cancelled', label: 'Cancelled' }]}
                             placeholder="All Payment Status" />
 
-                        <label className="ord-filter-checkbox" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', margin: '4px 0 2px', fontSize: 13 }}>
-                            <input type="checkbox" checked={refundDueFilter} onChange={(e) => { setRefundDueFilter(e.target.checked); setCurrentPage(1); }} style={{ width: 16, height: 16 }} />
+                        <Checkbox size="sm" isSelected={refundDueFilter} onChange={(checked) => { setRefundDueFilter(checked); setCurrentPage(1); }}>
                             Refund due — cancelled/returned prepaid, not yet refunded
-                        </label>
+                        </Checkbox>
 
                         <label className="ord-filter-label">Brand</label>
                         <Select value={brandFilter} onChange={(v) => setBrandFilter(v || 'all')}
@@ -1848,11 +1848,10 @@ const Orders = ({ initialTab } = {}) => {
                                                     ))}
                                                 </fieldset>
                                                 {rowState(selectedOrder).bookingNeedsReview && (
-                                                    <label>
-                                                        <input type="checkbox" checked={customBooking.confirmed} disabled={customBooking.busy}
-                                                            onChange={(event) => setCustomBooking((booking) => ({ ...booking, confirmed: event.target.checked }))} />
+                                                    <Checkbox size="sm" isSelected={customBooking.confirmed} isDisabled={customBooking.busy}
+                                                        onChange={(confirmed) => setCustomBooking((booking) => ({ ...booking, confirmed }))}>
                                                         I checked iThink and this order has no shipment or AWB.
-                                                    </label>
+                                                    </Checkbox>
                                                 )}
                                                 <Button loading={customBooking.busy} disabled={!customBooking.selected || (rowState(selectedOrder).bookingNeedsReview && !customBooking.confirmed)}
                                                     onClick={() => submitCustomBooking(selectedOrder, customBooking)}>Queue custom booking</Button>

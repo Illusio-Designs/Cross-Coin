@@ -1,3 +1,4 @@
+import { Checkbox } from '../../../components/base/checkbox/checkbox';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -264,7 +265,7 @@ export default function ProductsPage() {
   const thead = (
     <thead>
       <tr>
-        <th className="pst-select-col"><input type="checkbox" checked={allOnPageSelected} onChange={togglePage} disabled={deletingSelected || !visibleItems.length} aria-label="Select all products on this page" /></th>
+        <th className="pst-select-col"><Checkbox size="sm" isSelected={allOnPageSelected} isIndeterminate={selectedOnPage > 0 && !allOnPageSelected} onChange={togglePage} isDisabled={deletingSelected || !visibleItems.length} aria-label="Select all products on this page" /></th>
         <th className="pst-col-prod">Product</th>
         <th>Brand</th>
         <th className="r">Price</th>
@@ -360,10 +361,10 @@ export default function ProductsPage() {
           </div>
         ) : (
           <div className={`pst-scroll${loading ? ' is-busy' : ''}`} aria-busy={loading || undefined}>
-            <label className="ds-mobile-only pst-mobile-select">
-              <input type="checkbox" checked={allOnPageSelected} onChange={togglePage} disabled={deletingSelected} />
-              Select all products on this page
-            </label>
+            <div className="ds-mobile-only pst-mobile-select">
+              <Checkbox size="sm" isSelected={allOnPageSelected} isIndeterminate={selectedOnPage > 0 && !allOnPageSelected}
+                onChange={togglePage} isDisabled={deletingSelected}>Select all products on this page</Checkbox>
+            </div>
             <NativeTable withScroll={false} className="pst-table ds-mobile-rows" role="table">
               {thead}
               <tbody>
@@ -453,7 +454,7 @@ function ProductRow({ p, selected, selectDisabled, onSelect, onPatch, onSaved, o
   return (
     <>
       <tr className={open ? 'is-open' : ''}>
-        <td className="pst-select-col"><input type="checkbox" checked={selected} onChange={onSelect} disabled={selectDisabled} aria-label={`Select ${p.name}`} /></td>
+        <td className="pst-select-col"><Checkbox size="sm" isSelected={selected} onChange={onSelect} isDisabled={selectDisabled} aria-label={`Select ${p.name}`} /></td>
         <td className="pst-col-prod">
           <div className="pst-prod">
             <ProductThumbnail key={JSON.stringify(p.thumbnails || p.thumb)} product={p} />

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Button as BoardButton } from '../base/buttons/button';
+import { Spinner } from '../base/spinner/spinner';
 
 /**
  * Button — the admin's buttons.
@@ -48,7 +49,8 @@ const Button = ({
   return (
     <BoardButton
       variant={style === 'quiet' ? 'ghost' : style}
-      size={size === 'sm' ? 'small' : 'medium'}
+      size={size === 'xs' ? 'xs' : size === 'lg' || size === 'xl' ? 'medium' : 'small'}
+      data-boardui-button=""
       wrapLabel={false}
       className={cls}
       disabled={disabled || loading}
@@ -59,7 +61,7 @@ const Button = ({
       title={title || undefined}
       {...props}
     >
-      {loading && <span className="btn-loader" aria-hidden="true" />}
+      {loading && <Spinner size="xs" aria-hidden />}
       {!loading && icon && iconPosition === 'left' && <span className="btn-icon" aria-hidden="true">{icon}</span>}
       {loading && loadingText ? loadingText : children}
       {!loading && icon && iconPosition === 'right' && <span className="btn-icon" aria-hidden="true">{icon}</span>}

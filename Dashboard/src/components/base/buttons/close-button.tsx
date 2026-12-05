@@ -62,7 +62,7 @@ const GLYPH_INSET: Record<CloseButtonSize, number> = {
 
 const styles = sortCx({
   base: [
-    "inline-flex shrink-0 items-center justify-center rounded-full",
+    "inline-flex shrink-0 items-center justify-center rounded-full border-0 p-0",
     "bg-background-tertiary-default text-foreground-icon-secondary",
     "select-none cursor-pointer",
     "transition-colors duration-150 ease",
@@ -90,6 +90,7 @@ export function CloseButton({
 
   return (
     <button
+      data-boardui-component=""
       ref={ref}
       type={type}
       className={cx(styles.base, styles.container[size], className)}

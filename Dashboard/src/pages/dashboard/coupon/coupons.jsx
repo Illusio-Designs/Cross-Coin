@@ -1,3 +1,4 @@
+import { Checkbox } from '../../../components/base/checkbox/checkbox';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -516,7 +517,7 @@ function CouponPanel({ open, initial, brands, onClose, onSaved }) {
             <label htmlFor="cpn-end">Ends</label>
             <DateRangePicker id="cpn-end" label="" field single startDate={f.noEnd ? '' : f.endDate} disabled={f.noEnd} minDate={f.startDate}
               onStartChange={(value) => set('endDate', value)} onClear={() => set('endDate', '')} invalid={!!errors.endDate} />
-            <label className="cpn-check-row"><input type="checkbox" checked={f.noEnd} onChange={(e) => set('noEnd', e.target.checked)} /> No end date</label>
+            <Checkbox size="sm" className="cpn-check-row" isSelected={f.noEnd} onChange={checked => set('noEnd', checked)}>No end date</Checkbox>
             {fieldErr('endDate')}
           </div>
 
@@ -525,8 +526,8 @@ function CouponPanel({ open, initial, brands, onClose, onSaved }) {
             <Dropdown value={f.paymentModeRestriction} onChange={(v) => set('paymentModeRestriction', v)} options={PAY_OPTIONS} />
           </div>
           <div className="cpn-field cpn-field-checks">
-            <label className="cpn-check-row"><input type="checkbox" checked={f.firstOrderOnly} onChange={(e) => set('firstOrderOnly', e.target.checked)} /> First order only</label>
-            <label className="cpn-check-row"><input type="checkbox" checked={f.active} onChange={(e) => set('active', e.target.checked)} /> Switched on</label>
+            <Checkbox size="sm" className="cpn-check-row" isSelected={f.firstOrderOnly} onChange={checked => set('firstOrderOnly', checked)}>First order only</Checkbox>
+            <Checkbox size="sm" className="cpn-check-row" isSelected={f.active} onChange={checked => set('active', checked)}>Switched on</Checkbox>
           </div>
 
           <div className="cpn-field cpn-span">

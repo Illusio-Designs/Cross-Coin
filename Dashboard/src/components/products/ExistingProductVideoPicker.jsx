@@ -1,3 +1,4 @@
+import { Checkbox } from '../base/checkbox/checkbox';
 import { Button as BoardAction } from '../base/buttons/button';
 import { useEffect, useState } from 'react';
 import Dropdown from '../ui/Dropdown';
@@ -82,7 +83,10 @@ export default function ExistingProductVideoPicker({ productId, videos, onAdd, o
           const checked = selected.includes(video.url);
           return <div className="pst-video-card" key={`${video.url}-${index}`}>
             <video src={video.url} poster={video.poster || undefined} controls playsInline preload="none" aria-label={`Existing video ${index + 1}`} />
-            <label><input type="checkbox" checked={checked} disabled={disabled || alreadyAdded || (!checked && selected.length >= remaining)} onChange={event => setSelected(previous => event.target.checked ? [...previous, video.url] : previous.filter(url => url !== video.url))} /> {video.caption || `Video ${index + 1}`}{alreadyAdded ? ' — already added' : ''}</label>
+            <Checkbox size="sm" isSelected={checked} isDisabled={disabled || alreadyAdded || (!checked && selected.length >= remaining)}
+              onChange={chosen => setSelected(previous => chosen ? [...previous, video.url] : previous.filter(url => url !== video.url))}>
+              {video.caption || `Video ${index + 1}`}{alreadyAdded ? ' — already added' : ''}
+            </Checkbox>
           </div>;
         })}
       </div>

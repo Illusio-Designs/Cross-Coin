@@ -14,8 +14,6 @@
 .pst-bulkbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--ds-color-border); border-radius: 12px; background: var(--ds-color-surface-soft); color: var(--ds-color-text-muted); font-size: 13px; }
 .pst-bulkbar > span { margin-right: auto; }
 .pst-select-col { width: 38px; min-width: 38px; text-align: center !important; }
-.pst-select-col input { width: 16px; height: 16px; accent-color: var(--ds-color-brand); cursor: pointer; vertical-align: middle; }
-.pst-select-col input:disabled { cursor: not-allowed; }
 
 /* Buttons */
 .pst-btn {
@@ -232,8 +230,6 @@
 .pst-mini td { padding: 8px 10px; border-bottom: 1px solid var(--ds-color-border-soft); color: var(--ds-color-text); }
 .pst-mini .r { text-align: right; }
 .pst-mini tr.is-off td { color: var(--ds-color-text-muted); }
-.pst-check { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; font-size: 13px; color: var(--ds-color-text); }
-.pst-check input { width: 16px; height: 16px; accent-color: var(--ds-color-brand); }
 .pst-note-box { margin: 0; padding: 10px 12px; border-radius: 10px; font-size: 12.5px; background: var(--ds-color-info-bg); border: 1px solid var(--ds-color-info-bd); color: var(--ds-color-text); }
 
 /* Badge */

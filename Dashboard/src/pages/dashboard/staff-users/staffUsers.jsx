@@ -1,3 +1,4 @@
+import { Checkbox } from '../../../components/base/checkbox/checkbox';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import { useState } from "react";
@@ -148,10 +149,10 @@ function StaffForm({ editing, me, onDone }) {
       <fieldset className={`oss-roles${errors.roles ? " is-bad" : ""}`}>
         <legend>Role{form.roles.length > 1 ? "s" : ""}</legend>
         {STAFF_ROLES.map((r) => (
-          <label key={r} className={`oss-role${form.roles.includes(r) ? " is-on" : ""}`}>
-            <input type="checkbox" checked={form.roles.includes(r)} onChange={() => toggleRole(r)} />
-            <span><b>{ROLE_LABELS[r]}</b><small>{ROLE_HELP[r]}</small></span>
-          </label>
+          <Checkbox size="sm" key={r} className={`oss-role${form.roles.includes(r) ? " is-on" : ""}`}
+            isSelected={form.roles.includes(r)} onChange={() => toggleRole(r)}>
+            <b>{ROLE_LABELS[r]}</b><small>{ROLE_HELP[r]}</small>
+          </Checkbox>
         ))}
         {errors.roles && <small className="oss-bad">{errors.roles}</small>}
       </fieldset>

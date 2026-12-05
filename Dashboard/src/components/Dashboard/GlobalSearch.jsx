@@ -323,7 +323,9 @@ export default function GlobalSearch({ compact = false }) {
         header={visibleGroups.length > 1 && (
           <div className="gs-board-filters">
             <FilterChips ariaLabel="Filter results" value={filter} onChange={setFilter}
-              items={[{ value: 'all', label: 'All', count: total }, ...visibleGroups.map(({ key, label }) => ({ value: key, label, count: counts[key] }))]} />
+              items={[{ value: 'all', label: 'All', count: hasResults ? total : undefined }, ...visibleGroups.map(({ key, label }) => ({
+                value: key, label, count: hasResults ? counts[key] : undefined,
+              }))]} />
           </div>
         )}
         status={loading && hasResults && <div className="gs-board-status" role="status"><Spinner aria-hidden="true" size="xs" /> Searching…</div>}

@@ -1,3 +1,4 @@
+import { Checkbox } from '../../../components/base/checkbox/checkbox';
 import { TextareaBase } from '../../../components/base/textarea/textarea';
 import FileChooser from '../../../components/ui/FileChooser';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
@@ -514,10 +515,9 @@ function ItemPanel({ item, onChanged, onOpenOrder }) {
             )}
             {open === 'receive' && (
               <>
-                <label className="exc-check">
-                  <input type="checkbox" checked={restock} onChange={(e) => setRestock(e.target.checked)} />
+                <Checkbox size="sm" className="exc-check" isSelected={restock} onChange={setRestock}>
                   Put the items back in stock (untick if damaged)
-                </label>
+                </Checkbox>
                 <ConfirmRow busy={busy} label="Mark received" onCancel={() => setOpen(null)}
                   onConfirm={() => run(() => returnService.receive(item.refId, restock), 'Received.')} />
               </>

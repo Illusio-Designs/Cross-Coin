@@ -65,21 +65,6 @@ html[data-boardui-admin] .sb-sublink.is-active {
   box-shadow: none;
 }
 
-html[data-boardui-admin] :is(.btn-primary:not(.btn-loading), .ds-btn--primary) {
-  background: var(--gradient-button-primary-default);
-  color: white;
-}
-
-html[data-boardui-admin] :is(.btn-primary:not(.btn-loading), .ds-btn--primary):hover:not(:disabled) {
-  background: var(--gradient-button-primary-active);
-}
-
-html[data-boardui-admin] :is(.btn, .sb-link, .sel-toggle, .sw-input):focus-visible {
-  outline-color: var(--color-border-focus-ring);
-}
-
-html[data-boardui-admin] .btn-loading { background-image: none; }
-
 html[data-boardui-admin] :is(.input-field:not([type="file"]), .sel-trigger) {
   border-radius: var(--ds-control-radius);
 }
@@ -90,14 +75,6 @@ html[data-boardui-admin] .sel-trigger-open:not(.sel-trigger-error) {
   box-shadow: 0 0 0 3px var(--color-button-ghost-background);
 }
 
-html[data-boardui-admin] .ui-pill { border-radius: var(--radius-md); }
-html[data-boardui-admin] .ui-pill--done { --ui-pill-bg: var(--color-status-lime-background); --ui-pill-fg: var(--color-status-lime-text); }
-html[data-boardui-admin] .ui-pill--progress { --ui-pill-bg: var(--color-status-blue-background); --ui-pill-fg: var(--color-status-blue-text); }
-html[data-boardui-admin] .ui-pill--needs { --ui-pill-bg: var(--color-status-yellow-background); --ui-pill-fg: var(--color-status-yellow-text); }
-html[data-boardui-admin] .ui-pill--problem { --ui-pill-bg: var(--color-status-rose-background); --ui-pill-fg: var(--color-status-rose-text); }
-html[data-boardui-admin] .ui-pill--marketing { --ui-pill-bg: var(--color-status-purple-background); --ui-pill-fg: var(--color-status-purple-text); }
-html[data-boardui-admin] .ui-pill--neutral { --ui-pill-bg: var(--color-background-tertiary-default); --ui-pill-fg: var(--color-text-secondary); }
-
 html[data-boardui-admin] .ds-stat { border-radius: var(--radius-2xl); }
 
 :where(.boardui-signin, .boardui-preview) :is(h1, h2, h3, p) {
@@ -106,8 +83,8 @@ html[data-boardui-admin] .ds-stat { border-radius: var(--radius-2xl); }
   line-height: inherit;
 }
 
-:where(.boardui-signin, .boardui-preview) :is(button, input),
-:where(.hm-board-panel .hm-card) button {
+:where(.boardui-signin, .boardui-preview) :is(button, input):not([data-boardui-component]),
+:where(.hm-board-panel .hm-card) button:not([data-boardui-component]) {
   border: 0 solid transparent;
   font-family: inherit;
 }
@@ -244,8 +221,8 @@ html[data-boardui-admin] .ds-stat { border-radius: var(--radius-2xl); }
 .hm-board-metrics .boardui-stat-value { font-size: clamp(22px, 2.4vw, 30px); line-height: 1.2; }
 .hm-board-metrics p { margin: 0; }
 .hm-mix-status { font-size: 13px; line-height: 1.3; color: var(--ds-color-text-muted); }
-.hm-board-metrics .hm-payment-mix-bar { margin-top: 8px; background: var(--color-chart-5-active); }
-.hm-board-metrics .hm-payment-mix-bar span { background: var(--color-chart-6-active); }
+.hm-payment-mix-bar { margin-top: 8px; background: var(--color-chart-5-active); }
+.hm-payment-mix-bar span { background: var(--color-chart-6-active); }
 
 .obz-home .panel.hm-board-panel {
   background: var(--color-background-secondary-default);
@@ -495,8 +472,7 @@ html[data-boardui-admin] .boardui-search-select-menu {
   gap: 12px;
 }
 
-.gs-board-palette { border: 1px solid var(--color-border-button-default); }
-.gs-board-filters { padding: 8px 10px 4px; min-width: 0; }
+.gs-board-filters { padding: 6px 10px 2px; min-width: 0; }
 .gs-board-status { display: flex; align-items: center; gap: 6px; padding: 4px 12px; color: var(--color-text-secondary); font-size: 12px; }
 .gs-board-result .gs-main { min-width: 0; }
 
@@ -555,3 +531,90 @@ html[data-boardui-admin] .boardui-search-select-menu {
   transition: opacity var(--stagger-dur) var(--stagger-ease);
 }
 .boardui-upload-dropzone .t-stagger:not(.is-shown) { opacity: 0; visibility: hidden; }
+
+.rp-profit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ds-space-4);
+  min-width: 0;
+}
+.rp-profit .ds-pageheader a { text-decoration: none; }
+.rp-profit #rp-report-detail { min-width: 0; }
+.rp-profit .rp-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-3);
+  border: 1px solid var(--color-border-button-default);
+  border-radius: var(--radius-xl);
+  background: var(--color-background-primary-default);
+}
+.rp-profit .rp-filters .drp { padding: 0; }
+.rp-profit .rp-filters .dropdown-trigger { min-height: var(--ds-control-height); }
+.rp-profit .rp-overview-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ds-space-3);
+}
+.rp-profit .rp-overview-grid .boardui-stat-value {
+  font-size: clamp(22px, 2.2vw, 30px);
+  line-height: 1.2;
+}
+.rp-profit .rp-overview-grid p { margin: 0; }
+.rp-profit .rp-overview-grid p.truncate { white-space: normal; }
+.rp-profit .rp-detail-panel { border-radius: var(--radius-2xl); }
+.rp-profit .rp-breakdown {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  margin: 0;
+  border: 1px solid var(--color-border-button-default);
+  border-radius: var(--radius-xl);
+  background: var(--color-border-button-default);
+}
+.rp-profit .rp-breakdown > div {
+  padding: var(--ds-space-3);
+  background: var(--color-background-inner-default);
+}
+.rp-profit .rp-breakdown dt {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+.rp-profit .rp-breakdown dd {
+  margin: 4px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.rp-profit .rp-ad-input { display: grid; gap: 2px; min-width: 100px; }
+.rp-profit .rp-ad-input input { text-align: end; }
+
+@media (max-width: 1100px) {
+  .rp-profit .rp-overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .rp-profit { gap: var(--ds-space-3); }
+  .rp-profit .rp-overview-grid > :last-child { grid-column: 1 / -1; }
+  .rp-profit .rp-breakdown { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rp-profit .rp-breakdown > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .rp-profit .rp-filters > * { min-width: 0; max-width: 100%; flex: 1 1 100%; }
+}
+
+
+/* The workspace does not use Tailwind's preflight reset. Normalize the
+   command input locally so it follows the palette's own focus treatment. */
+html[data-boardui-admin] [data-boardui-command-overlay] input[type="search"] {
+  appearance: none;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  font-family: inherit;
+}
+html[data-boardui-admin] [data-boardui-command-overlay] [role="search"]:focus-within {
+  border-color: var(--color-border-focus-ring);
+}

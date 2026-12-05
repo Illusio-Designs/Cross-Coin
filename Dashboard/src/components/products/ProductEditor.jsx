@@ -1,3 +1,4 @@
+import { Checkbox } from '../base/checkbox/checkbox';
 import UploadProgress, { uploadPercent } from '../ui/UploadProgress';
 import FileChooser from '../ui/FileChooser';
 import { Button as BoardAction } from '../base/buttons/button';
@@ -758,16 +759,15 @@ export default function ProductEditor({ productId, focusCosts, onClose, onSaved,
                     {brandRows.map((b) => (
                       <tr key={b.id} className={b.selected ? '' : 'is-off'}>
                         <td>
-                          <label className="pst-check">
-                            <input type="checkbox" checked={b.selected} onChange={(e) => setBrand(b.id, { selected: e.target.checked })} />
+                          <Checkbox size="sm" isSelected={Boolean(b.selected)} onChange={selected => setBrand(b.id, { selected })}>
                             {b.name}
-                          </label>
+                          </Checkbox>
                         </td>
                         <td>
-                          <label className="pst-check">
-                            <input type="checkbox" disabled={!b.selected} checked={b.status === 'active'} onChange={(e) => setBrand(b.id, { status: e.target.checked ? 'active' : 'inactive' })} />
+                          <Checkbox size="sm" isDisabled={!b.selected} isSelected={b.status === 'active'}
+                            onChange={checked => setBrand(b.id, { status: checked ? 'active' : 'inactive' })}>
                             {b.status === 'active' ? 'Shown' : 'Hidden'}
-                          </label>
+                          </Checkbox>
                         </td>
                         <td className="r">
                           <input className="pst-qty pst-qty--wide" type="text" inputMode="decimal" disabled={!b.selected} value={b.price_override}
