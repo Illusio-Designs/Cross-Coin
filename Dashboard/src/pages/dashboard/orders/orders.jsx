@@ -1,3 +1,5 @@
+import InfoPopover from '../../../components/ui/InfoPopover';
+import { NativeInput } from '../../../components/base/input/input';
 import { Checkbox } from '../../../components/base/checkbox/checkbox';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import ActionMenu from '../../../components/ui/ActionMenu';
@@ -1092,7 +1094,6 @@ const Orders = ({ initialTab } = {}) => {
                     </div>
                 );
             },
-            width: '150px',
         },
         {
             header: 'Customer',
@@ -1123,7 +1124,6 @@ const Orders = ({ initialTab } = {}) => {
                     )}
                 </div>
             ),
-            width: '160px',
         },
         {
             header: 'Payment',
@@ -1142,108 +1142,43 @@ const Orders = ({ initialTab } = {}) => {
                     </div>
                 );
             },
-            width: '110px',
         },
         {
-            header: 'Stage',
-            cell: (row) => (
-                <div className="ord-stage">
-                    <OrderStatusBadge status={displayedStage(row)} />
-                    {row.rto_receipt_verified_at && <Pill tone="ok" title={shortWhen(row.rto_receipt_verified_at)}>Receipt verified</Pill>}
-                </div>
-            ),
-            width: '130px',
-        },
-        {
-            header: 'Shipment & label',
+            header: 'Fulfilment',
             cell: (row) => {
-                const s = rowState(row);
+                const state = rowState(row);
                 const courier = row.Shipment?.courier_name || row.courier_name;
-                if (!s.waybill && !s.pendingSync && !s.canConfirm) return <span style={muted}>—</span>;
-                if (s.canConfirm) return <span style={muted}>Books when confirmed</span>;
-                if (!s.waybill) {
-                    return s.syncError
-                        ? <div style={{ display: 'grid', gap: 3, justifyItems: 'start' }}>
-                            <Pill tone={isPincodeServiceabilityIssue(s.syncError) ? 'warn' : 'bad'}>
-                                {isPincodeServiceabilityIssue(s.syncError) ? 'Not serviceable' : 'Booking failed'}
-                            </Pill>
-                            {!isPincodeServiceabilityIssue(s.syncError) && <span style={{ ...muted, maxWidth: 180 }}>{s.syncError}</span>}
-                        </div>
-                        : <div style={{ display: 'grid', gap: 3, justifyItems: 'start' }}><ShipmentStatusBadge status={row.Shipment?.sync_status || row.shipping_sync_status || 'pending'} syncError={s.syncError} /><span style={muted}>Not booked yet</span></div>;
-                }
-                return (
-                    <div style={{ display: 'grid', gap: 2, justifyItems: 'start' }}>
-                        <span style={{ fontFamily: 'var(--ds-font-mono)', fontSize: '.76rem', whiteSpace: 'nowrap' }}>{s.waybill}</span>
-                        {courier && <span style={muted}>{courier}</span>}
-                        {row.shipping_label_url ? (
-                            <BoardButton variant="secondary" wrapLabel={false} type="button" className="order-sync-main-btn order-sync-main-btn--ghost" style={{ padding: '3px 8px', fontSize: '.74rem', marginTop: 3 }}
-                                onClick={(e) => { e.stopPropagation(); handleLabelDownload(row.id, row.shipping_label_url); }}
-                                title={row.label_downloaded ? 'Label already downloaded — download again' : 'Download the shipping label'}>
-                                <HugeiconsIcon icon={Download04Icon} size={13} strokeWidth={2} /> Label{row.label_downloaded ? ' ✓' : ''}
-                            </BoardButton>
-                        ) : !['delivered', 'cancelled', 'order cancelled'].includes(s.st) && (
-                            <BoardButton variant="secondary" wrapLabel={false} type="button" className="order-sync-main-btn order-sync-main-btn--ghost" style={{ padding: '3px 8px', fontSize: '.74rem', marginTop: 3 }}
-                                disabled={generatingLabel.has(row.id)}
-                                onClick={(e) => { e.stopPropagation(); generateLabelForOrder(row.id); }}>
-                                {generatingLabel.has(row.id) ? 'Getting…' : 'Get label'}
-                            </BoardButton>
-                        )}
-                    </div>
-                );
-            },
-            width: '150px',
-        },
-        {
-            header: 'Last WhatsApp',
-            cell: (row) => {
-                const wa = row.last_whatsapp;
-                if (!wa) return <span style={muted}>No chat yet</span>;
-                const inbound = wa.direction === 'inbound';
-                return (
-                    <button type="button" onClick={(e) => { e.stopPropagation(); openChat(wa.conversation_id); }}
-                        title="Open this chat" style={{ all: 'unset', cursor: 'pointer', display: 'grid', gap: 2, maxWidth: 220 }}>
-                        <span style={{
-                            fontSize: '.76rem', padding: '4px 8px', borderRadius: 9, lineHeight: 1.35,
-                            background: inbound ? 'var(--ds-color-success-bg)' : 'var(--ds-color-surface-soft)',
-                            border: `1px solid ${inbound ? 'transparent' : 'var(--ds-color-border)'}`, color: 'var(--ds-color-text)',
-                            overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
-                        }}>
-                            {inbound ? '↩ ' : ''}{wa.text || `[${wa.type || 'message'}]`}
-                        </span>
-                        <span style={{ ...muted, fontSize: '.7rem', display: 'flex', gap: 5, alignItems: 'center' }}>
-                            {wa.unread > 0 && <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--ds-color-success)' }} />}
-                            {inbound ? 'Customer' : 'Sent'} · {shortWhen(wa.at)}
-                        </span>
-                    </button>
-                );
-            },
-            width: '200px',
-        },
-        {
-            header: 'Needs attention',
-            cell: (row) => {
-                const { issue } = rowState(row);
                 const call = row.latest_delivery_call;
-                if (!issue && !call) return <span style={muted}>—</span>;
+                const chat = row.last_whatsapp;
+                const issue = state.issue;
+                const issueText = issue?.tag !== 'Not serviceable' ? issue?.text : null;
                 return (
-                    <div style={{ display: 'grid', gap: 3, justifyItems: 'start', maxWidth: 210 }}>
-                        {issue && <Pill tone={issue.tone}>{issue.tag}</Pill>}
-                        {issue && issue.tag !== 'Not serviceable' && <span style={{ fontSize: '.78rem', lineHeight: 1.35 }}>{issue.text}</span>}
-                        {call && (
-                            <div style={{ display: 'grid', gap: 3 }}>
-                                <span style={muted}>Last call · {shortWhen(call.created_at)}</span>
-                                <span style={{ fontSize: '.78rem', lineHeight: 1.35, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                                    {call.reason || 'No reason recorded'}
-                                </span>
-                            </div>
-                        )}
+                    <div className="ord-fulfilment">
+                        <div className="ord-fulfilment-status">
+                            <OrderStatusBadge status={displayedStage(row)} />
+                            {issue && <Pill tone={issue.tone}>{issue.tag}</Pill>}
+                            {row.rto_receipt_verified_at && <Pill tone="ok" title={shortWhen(row.rto_receipt_verified_at)}>Receipt verified</Pill>}
+                            {(issueText || call || chat) && (
+                                <InfoPopover label={`More about order ${row.order_number}`}>
+                                    {issueText && <p>{issueText}</p>}
+                                    {call && <p><strong>Last call · {shortWhen(call.created_at)}</strong><br />{call.reason || 'No reason recorded'}</p>}
+                                    {chat && <p><strong>WhatsApp · {chat.direction === 'inbound' ? 'Customer' : 'Sent'} · {shortWhen(chat.at)}</strong><br />
+                                        {chat.text || `[${chat.type || 'message'}]`}</p>}
+                                </InfoPopover>
+                            )}
+                        </div>
+                        {state.waybill ? (
+                            <span className="ord-tracking-summary" style={muted}><span>{state.waybill}</span>{courier && ` · ${courier}`}</span>
+                        ) : !issue && state.pendingSync ? (
+                            <ShipmentStatusBadge status={row.Shipment?.sync_status || row.shipping_sync_status || 'pending'} syncError={state.syncError} />
+                        ) : state.canConfirm ? <span style={muted}>Books when confirmed</span> : null}
                     </div>
                 );
             },
-            width: '190px',
         },
         {
             header: 'Actions',
+            actions: true,
             cell: (row) => {
                 const s = rowState(row);
                 const menu = [
@@ -1257,7 +1192,17 @@ const Orders = ({ initialTab } = {}) => {
                         onClick: () => setBookingRetryPrompt(row),
                     }] : []),
                     ...(s.pendingSync ? [{ icon: <HugeiconsIcon icon={LinkSquare02Icon} size={16} strokeWidth={2} />, label: 'Enter AWB manually', onClick: () => handleAwbUpdate(row.id, s.waybill, row.Shipment?.courier_name || row.courier_name) }] : []),
-                    ...(s.waybill ? [{ icon: <HugeiconsIcon icon={File01Icon} size={16} strokeWidth={2} />, label: 'Regenerate label', onClick: () => generateLabelForOrder(row.id) }] : []),
+                    ...(s.waybill && row.shipping_label_url ? [{
+                        icon: <HugeiconsIcon icon={Download04Icon} size={16} strokeWidth={2} />,
+                        label: row.label_downloaded ? 'Download label again' : 'Download label',
+                        onClick: () => handleLabelDownload(row.id, row.shipping_label_url),
+                    }] : []),
+                    ...(s.waybill && (row.shipping_label_url || !['delivered', 'cancelled', 'order cancelled'].includes(s.st)) ? [{
+                        icon: <HugeiconsIcon icon={File01Icon} size={16} strokeWidth={2} />,
+                        label: row.shipping_label_url ? 'Regenerate label' : 'Get label',
+                        disabled: generatingLabel.has(row.id),
+                        onClick: () => generateLabelForOrder(row.id),
+                    }] : []),
                     ...(s.wa ? [{ icon: <HugeiconsIcon icon={WhatsappIcon} size={16} strokeWidth={2} />, label: 'Open WhatsApp chat', onClick: () => openChat(s.wa.conversation_id) }] : []),
                     ...(s.canRefund && s.primary.label !== 'Refund' && s.primary.label !== 'Retry refund' ? [{ icon: <HugeiconsIcon icon={RefreshIcon} size={16} strokeWidth={2} />, label: s.pmt === 'refund_pending' ? 'Retry refund' : 'Refund customer', onClick: () => refundOrder(row) }] : []),
                     { icon: <HugeiconsIcon icon={File01Icon} size={16} strokeWidth={2} />, label: 'Download invoice', onClick: () => downloadInvoice(row.id, row.order_number) },
@@ -1265,7 +1210,7 @@ const Orders = ({ initialTab } = {}) => {
                     { icon: <HugeiconsIcon icon={Delete02Icon} size={16} strokeWidth={2} />, label: 'Delete order', danger: true, onClick: () => deleteOrder(row.id, row.order_number) },
                 ];
                 return (
-                    <div className="sl-actions" style={{ flexWrap: 'nowrap' }}>
+                    <div className="boardui-row-actions">
                         <Button size="sm" variant={s.primary.label === 'View' ? 'secondary' : 'primary'}
                             disabled={s.primary.disabled} onClick={(e) => { e.stopPropagation(); s.primary.onClick(); }}>
                             {s.primary.label}
@@ -1466,7 +1411,7 @@ const Orders = ({ initialTab } = {}) => {
                     {statusFilter !== 'problems' && <div className="ord-toolbar" data-boardui-component="" role="group" aria-label="Order list filters">
                         <div className="sl-search-wrap">
                             <span className="sl-search-icon" aria-hidden="true"><HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={2} /></span>
-                            <input type="search" className="sl-search-input" placeholder="Order, customer, AWB, payment ID" aria-label="Search orders"
+                            <NativeInput type="search" className="sl-search-input" placeholder="Order, customer, AWB, payment ID" aria-label="Search orders"
                                 value={filterValue} onChange={handleSearchChange} />
                         </div>
                         <div className="ord-toolbar-right">
@@ -1593,8 +1538,8 @@ const Orders = ({ initialTab } = {}) => {
                                     columns={columns}
                                     data={currentItemsWithSN}
                                     loading={loading && orders.length === 0}
-                                    striped={false}
-                                    hoverable={true}
+                                    size="sm"
+                                    className="ord-compact-table"
                                     cardOnMobile
                                     selectable
                                     keepSelectionOnMobile

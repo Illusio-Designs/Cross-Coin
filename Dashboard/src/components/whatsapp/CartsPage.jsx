@@ -1,3 +1,5 @@
+import InfoPopover from '../ui/InfoPopover';
+import { NativeInput } from '../base/input/input';
 import { Button as BoardAction } from '../base/buttons/button';
 import { NativeTable } from '../base/table/table';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -243,10 +245,12 @@ export default function CartsPage({ brandId = '', brands = [], isAdmin = false, 
     <div className="wpb-page">
       <header className="wpb-head">
         <div className="wpb-head-text">
-          <h1 className="wpb-title">Abandoned carts</h1>
-          <p className="wpb-sub">
-            Shoppers who added items and left. They get one WhatsApp {rules ? `${waitLabel(rules.waitHours)} later` : 'a little later'} with a link that reopens the same cart.
-          </p>
+          <div className="boardui-heading-with-info">
+            <h1 className="wpb-title">Abandoned carts</h1>
+            <InfoPopover label="About Abandoned carts">
+              Shoppers who added items and left. They get one WhatsApp {rules ? `${waitLabel(rules.waitHours)} later` : 'a little later'} with a link that reopens the same cart.
+              </InfoPopover>
+          </div>
         </div>
         <div className="wpb-chips" role="group" aria-label="Period">
           {PERIODS.map((p) => (
@@ -351,25 +355,25 @@ export default function CartsPage({ brandId = '', brands = [], isAdmin = false, 
             <b>Change rules</b>
             <div className="wpb-form-grid">
               <label className="wpb-field">Wait before messaging (hours)
-                <input className="wpb-input" type="number" min="0" max="23" step="0.25" inputMode="decimal"
+                <NativeInput className="wpb-input" type="number" min="0" max="23" step="0.25" inputMode="decimal"
                   value={draft.waitHours} onChange={(e) => setDraft((d) => ({ ...d, waitHours: e.target.value }))} />
               </label>
               <label className="wpb-field">Don’t send from
-                <input className="wpb-input" type="time" value={draft.quietStart} onChange={(e) => setDraft((d) => ({ ...d, quietStart: e.target.value }))} />
+                <NativeInput className="wpb-input" type="time" value={draft.quietStart} onChange={(e) => setDraft((d) => ({ ...d, quietStart: e.target.value }))} />
               </label>
               <label className="wpb-field">…until
-                <input className="wpb-input" type="time" value={draft.quietEnd} onChange={(e) => setDraft((d) => ({ ...d, quietEnd: e.target.value }))} />
+                <NativeInput className="wpb-input" type="time" value={draft.quietEnd} onChange={(e) => setDraft((d) => ({ ...d, quietEnd: e.target.value }))} />
               </label>
               <label className="wpb-field">Discount code (optional)
-                <input className="wpb-input wpb-mono" value={draft.coupon} maxLength={30} placeholder="CART10"
+                <NativeInput className="wpb-input wpb-mono" value={draft.coupon} maxLength={30} placeholder="CART10"
                   onChange={(e) => setDraft((d) => ({ ...d, coupon: e.target.value.toUpperCase() }))} />
               </label>
               <label className="wpb-field">Win-back code — all stores
-                <input className="wpb-input wpb-mono" value={draft.winbackCoupon} maxLength={30} placeholder="CART10"
+                <NativeInput className="wpb-input wpb-mono" value={draft.winbackCoupon} maxLength={30} placeholder="CART10"
                   onChange={(e) => setDraft((d) => ({ ...d, winbackCoupon: e.target.value.toUpperCase() }))} />
               </label>
               <label className="wpb-field">Skip carts under (₹)
-                <input className="wpb-input" type="number" min="0" step="1" inputMode="numeric"
+                <NativeInput className="wpb-input" type="number" min="0" step="1" inputMode="numeric"
                   value={draft.minValue} onChange={(e) => setDraft((d) => ({ ...d, minValue: e.target.value }))} />
               </label>
             </div>

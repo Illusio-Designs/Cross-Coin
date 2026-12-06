@@ -1,3 +1,5 @@
+import InfoPopover from '../../../components/ui/InfoPopover';
+import { NativeInput } from '../../../components/base/input/input';
 /*
  * Attributes — the choices shoppers pick on a product (colour, size, pack) and
  * the "Shop by …" filters in each store's menu.
@@ -84,8 +86,10 @@ export default function Attributes() {
     <div className="dashboard-sections web attr">
       <header className="web-head">
         <div className="web-head-text">
-          <h1 className="web-title">Attributes</h1>
-          <p className="web-sub">The choices shoppers pick on a product (colour, size, pack) and the filters in the store’s menu. Shared by every store; counts are for the store you pick.</p>
+          <div className="boardui-heading-with-info">
+            <h1 className="web-title">Attributes</h1>
+            <InfoPopover label="About Attributes">The choices shoppers pick on a product (colour, size, pack) and the filters in the store’s menu. Shared by every store; counts are for the store you pick.</InfoPopover>
+          </div>
         </div>
         <div className="attr-head-actions">
           {brands.length > 0 && <div className="web-dd" aria-label="Store"><Dropdown value={brandId} onChange={pickBrand} options={brands.map((b) => ({ value: String(b.id), label: brandLabel(b) }))} /></div>}
@@ -114,8 +118,8 @@ export default function Attributes() {
               <span>{q ? `${plural(shown.length, 'match', 'matches')}` : 'Drag to change the order on product pages and in the menu.'}</span>
               <label className="web-search">
                 <HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={2} />
-                <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search attributes or values" aria-label="Search" />
-                {search && <button type="button" className="web-search-x" aria-label="Clear search" onClick={() => setSearch('')}><HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={2} /></button>}
+                <NativeInput type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search attributes or values" aria-label="Search" />
+                {search && <BoardAction variant="ghost" size="xs" wrapLabel={false} type="button" className="web-search-x" aria-label="Clear search" onClick={() => setSearch('')}><HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={2} /></BoardAction>}
               </label>
             </div>
             {load.loading && !attrs.length ? <SkeletonList rows={6} label="Loading attributes…" />
@@ -292,7 +296,7 @@ function Editor({ attr, isNew, storeName, onClose, onSaved, onDeleted, setAttr }
       {open && (
         <>
           <WebField label="Name" htmlFor="at-name" hint={!isNew && attr?.variations ? `Renaming also updates the ${plural(attr.variations, 'product variation')} that use it, so the menu filters keep working.` : null}>
-            <input id="at-name" className="web-input" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} placeholder="Color" />
+            <NativeInput id="at-name" className="web-input" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} placeholder="Color" />
           </WebField>
 
           <div className="attr-type-row">
@@ -324,7 +328,7 @@ function Editor({ attr, isNew, storeName, onClose, onSaved, onDeleted, setAttr }
                         >
                           {values.length > 1 && <span className="attr-grip" aria-hidden="true"><HugeiconsIcon icon={DragDropVerticalIcon} size={14} strokeWidth={2} /></span>}
                           {editing?.id === v.id ? (
-                            <input
+                            <NativeInput
                               className="web-input attr-vinput" autoFocus value={editing.value} aria-label="Rename choice"
                               onChange={(e) => setEditing({ id: v.id, value: e.target.value })}
                               onBlur={renameValue}
@@ -354,7 +358,7 @@ function Editor({ attr, isNew, storeName, onClose, onSaved, onDeleted, setAttr }
                 </>
               )}
               <div className="attr-add">
-                <input
+                <NativeInput
                   className="web-input" value={newValues} onChange={(e) => setNewValues(e.target.value)}
                   placeholder={isNew ? 'Choices, separated by commas: Black, White, Navy' : 'Add a choice and press Enter (or paste a list)'}
                   aria-label="Add choices"

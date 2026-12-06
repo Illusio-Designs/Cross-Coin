@@ -1,3 +1,4 @@
+import InfoPopover from '../ui/InfoPopover';
 import { Button as BoardAction } from '../base/buttons/button';
 import { NativeTable } from '../base/table/table';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -147,8 +148,10 @@ export default function AnalyticsPage({ brandId = '', brands = [], isAdmin = fal
     <div className="wpb-page">
       <header className="wpb-head">
         <div className="wpb-head-text">
-          <h1 className="wpb-title">WhatsApp analytics</h1>
-          <p className="wpb-sub">How fast the team answers, whether messages get read, and what WhatsApp earns.</p>
+          <div className="boardui-heading-with-info">
+            <h1 className="wpb-title">WhatsApp analytics</h1>
+            <InfoPopover label="About WhatsApp analytics">How fast the team answers, whether messages get read, and what WhatsApp earns.</InfoPopover>
+          </div>
         </div>
         <div className="wpb-head-tools">
           {brands.length > 1 && (

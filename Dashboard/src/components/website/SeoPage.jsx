@@ -1,3 +1,5 @@
+import InfoPopover from '../ui/InfoPopover';
+import { NativeInput } from '../base/input/input';
 import { TextareaBase } from '../base/textarea/textarea';
 import FileChooser from '../ui/FileChooser';
 import Input from '../ui/Input';
@@ -88,8 +90,10 @@ export default function SeoPage({ initialTab = 'fix' }) {
       <div className="dashboard-sections web seo">
         <header className="web-head">
           <div className="web-head-text">
-            <h1 className="web-title">SEO</h1>
-            <p className="web-sub">How each store shows up on Google. Fix what’s missing, write the FAQs, and fill in the store’s details once.</p>
+            <div className="boardui-heading-with-info">
+              <h1 className="web-title">SEO</h1>
+              <InfoPopover label="About SEO">How each store shows up on Google. Fix what’s missing, write the FAQs, and fill in the store’s details once.</InfoPopover>
+            </div>
           </div>
         </header>
         <ScoreSkeleton />
@@ -112,8 +116,10 @@ export default function SeoPage({ initialTab = 'fix' }) {
     <div className="dashboard-sections web seo">
       <header className="web-head">
         <div className="web-head-text">
-          <h1 className="web-title">SEO</h1>
-          <p className="web-sub">How each store shows up on Google. Fix what’s missing, write the FAQs, and fill in the store’s details once.</p>
+          <div className="boardui-heading-with-info">
+            <h1 className="web-title">SEO</h1>
+            <InfoPopover label="About SEO">How each store shows up on Google. Fix what’s missing, write the FAQs, and fill in the store’s details once.</InfoPopover>
+          </div>
         </div>
         <div className="seo-head-actions">
           {brands.length > 0 && <div className="web-dd" aria-label="Store"><Dropdown value={brandId} onChange={pickBrand} options={brands.map((b) => ({ value: String(b.id), label: brandLabel(b) }))} /></div>}
@@ -131,8 +137,8 @@ export default function SeoPage({ initialTab = 'fix' }) {
         {current.search && (
           <label className="web-search">
             <HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={2} />
-            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={current.search} aria-label="Search" />
-            {search && <button type="button" className="web-search-x" aria-label="Clear search" onClick={() => setSearch('')}><HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={2} /></button>}
+            <NativeInput type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={current.search} aria-label="Search" />
+            {search && <BoardAction variant="ghost" size="xs" wrapLabel={false} type="button" className="web-search-x" aria-label="Clear search" onClick={() => setSearch('')}><HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={2} /></BoardAction>}
           </label>
         )}
       </div>
@@ -621,7 +627,7 @@ function Faqs({ brand, brandId, q, onChanged }) {
       {form && (
         <>
           <WebField label="Question" htmlFor="fq-q">
-            <input id="fq-q" className="web-input" maxLength={500} value={form.question} onChange={(e) => set('question', e.target.value)} placeholder="Do the socks shrink after washing?" />
+            <NativeInput id="fq-q" className="web-input" maxLength={500} value={form.question} onChange={(e) => set('question', e.target.value)} placeholder="Do the socks shrink after washing?" />
           </WebField>
           <WebField label="Answer">
             <Editor allowImages={false} value={form.answer} onChange={(v) => set('answer', v)} placeholder="Type the answer. Lists and links are fine." headingBase={3} />
@@ -646,12 +652,12 @@ function Faqs({ brand, brandId, q, onChanged }) {
             <WebField label="Category">
               {categoryOptions.length
                 ? <Select searchable value={form.attached_to_id ? String(form.attached_to_id) : null} onChange={(v) => set('attached_to_id', v)} options={categoryOptions} placeholder="Pick a category…" />
-                : <input className="web-input" type="number" value={form.attached_to_id} onChange={(e) => set('attached_to_id', e.target.value)} placeholder="Category number" />}
+                : <NativeInput className="web-input" type="number" value={form.attached_to_id} onChange={(e) => set('attached_to_id', e.target.value)} placeholder="Category number" />}
             </WebField>
           )}
           {form.attached_to_type === 'page' && (
             <WebField label="Page" htmlFor="fq-page">
-              <input id="fq-page" className="web-input" value={form.attached_to_slug} onChange={(e) => set('attached_to_slug', e.target.value)} placeholder="about" />
+              <NativeInput id="fq-page" className="web-input" value={form.attached_to_slug} onChange={(e) => set('attached_to_slug', e.target.value)} placeholder="about" />
             </WebField>
           )}
           <Toggle label="Show on the site" checked={form.is_active} onChange={(v) => set('is_active', v)} />
@@ -819,7 +825,7 @@ function StoreDetails({ brand, brandId }) {
               <span className="seo-sec-why">{s.why}</span>
               {s.keys.map((f) => (
                 <WebField key={f.key} label={<>{f.label}{v(f.key) !== (originals[f.key] || '') && <span className="web-dirty"> · not saved</span>}</>} htmlFor={`ss-${f.key}`} hint={f.hint}>
-                  <input id={`ss-${f.key}`} type={f.type || 'text'} className="web-input" value={v(f.key)} placeholder={f.placeholder} onChange={(e) => setValues((x) => ({ ...x, [f.key]: e.target.value }))} />
+                  <NativeInput id={`ss-${f.key}`} type={f.type || 'text'} className="web-input" value={v(f.key)} placeholder={f.placeholder} onChange={(e) => setValues((x) => ({ ...x, [f.key]: e.target.value }))} />
                 </WebField>
               ))}
             </div>

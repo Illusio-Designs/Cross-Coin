@@ -42,7 +42,7 @@ export default function AuditLog() {
 
   return (
     <div className="dashboard-sections obz-rep oss">
-      <PageHeader title="Audit Log" description="See who changed what and when. All times are IST."
+      <PageHeader title="Audit Log" info="See who changed what and when. All times are IST."
         actions={<BoardAction variant="secondary" wrapLabel={false} type="button" className="oss-btn" onClick={() => query.refetch()} disabled={query.isFetching}>Refresh</BoardAction>} />
 
       <section className="oss-card" aria-label="Audit log filters">

@@ -1,3 +1,5 @@
+import InfoPopover from '../../../components/ui/InfoPopover';
+import { NativeInput } from '../../../components/base/input/input';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import { browserCostRates } from "../../../lib/reportCostRates";
@@ -5,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import {
   Button, PageHeader, StatusPill, KpiTile, KpiGrid, FilterChips, ConfirmBar, EmptyState, ErrorState,
-  Skeleton, SkeletonKpis, SkeletonTableRows, DateRangePicker,
+  Skeleton, SkeletonKpis, DateRangePicker, Input, Modal, Table,
 } from "../../../components/ui";
 import FileChooser from '../../../components/ui/FileChooser';
 import Dropdown from "../../../components/ui/Dropdown";
@@ -168,9 +170,9 @@ function MissingRazorpayOrders({ brands }) {
 
   return (
     <section className="pl-card pl-rzp" id="razorpay-check" aria-labelledby="pl-rzp-title">
-      <header className="pl-rzp__heading">
+      <header className="boardui-heading-with-info">
         <h2 id="pl-rzp-title">Missing Razorpay orders</h2>
-        <p className="pl-faint pl-small">Check captured payments across all brands. Verified checkouts are confirmed automatically.</p>
+        <InfoPopover label="About missing razorpay orders">Check captured payments across all brands. Verified checkouts are confirmed automatically.</InfoPopover>
       </header>
       <form className="pl-rzp__form" onSubmit={(event) => { event.preventDefault(); scanForMissingOrders(); }}>
         <DateRangePicker label="Missing orders date (IST)" inline single showIcon={false} startDate={date}
@@ -247,7 +249,7 @@ function DesktopMismatches({ isAdmin }) {
 }
 
 const COD_REMITTANCE_LABEL = {
-  matched: "Matched", missing: "Order missing", conflict: "Conflicting records",
+  matched: "Remitted", manual_adjustment: "Manual adjustment", missing: "Order missing", conflict: "Conflicting records",
   not_cod: "Order is prepaid", amount_mismatch: "Amount mismatch",
   courier_amount_unavailable: "Courier amount unavailable", order_amount_unavailable: "Order amount unavailable",
   delivery_not_confirmed: "Delivery not confirmed",
@@ -266,6 +268,38 @@ function CodRemittance() {
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState(null);
   const [error, setError] = useState("");
+  const [review, setReview] = useState(null);
+  const [note, setNote] = useState("");
+  const [reviewError, setReviewError] = useState("");
+  const [savingReview, setSavingReview] = useState(false);
+
+  const closeReview = () => {
+    setReview(null);
+    setNote("");
+    setReviewError("");
+  };
+
+  const saveReview = async () => {
+    if (!review || !note.trim() || savingReview) return;
+    setSavingReview(true);
+    setReviewError("");
+    try {
+      const { adjustment } = await paymentService.recordCodAdjustment({
+        date, awb: review.awb, orderNumber: review.orderNumber, reason: note.trim(),
+      });
+      setReport((current) => ({
+        ...current,
+        rows: current.rows.map((row) => row.awb === review.awb
+          ? { ...row, adjustment, status: "manual_adjustment", reviewable: false }
+          : row),
+      }));
+      closeReview();
+    } catch (e) {
+      setReviewError(e.message);
+    } finally {
+      setSavingReview(false);
+    }
+  };
 
   const check = async (file) => {
     if (!date || busy) return;
@@ -290,24 +324,21 @@ function CodRemittance() {
 
   return (
     <section className="pl-card pl-rzp" aria-labelledby="cod-remittance-title">
-      <header className="pl-rzp__heading">
+      <header className="boardui-heading-with-info">
         <h2 id="cod-remittance-title">COD reconciliation</h2>
-        <p className="pl-faint pl-small">Check courier payouts by AWB across all brands. Orders shows COD collection and delivery status.</p>
+        <InfoPopover label="About cod reconciliation">Check courier payouts by AWB. Upload the iThink CSV for the selected payout date to fill missing amounts.</InfoPopover>
       </header>
-      <form className="pl-rzp__form" onSubmit={(event) => { event.preventDefault(); check(); }}>
+      <form className="pl-rzp__form pl-rzp__form--upload" onSubmit={(event) => { event.preventDefault(); check(); }}>
         <DateRangePicker label="Remittance date (IST)" className="pl-rzp__date" inline single showIcon={false}
           startDate={date} maxDate={istDay(Date.now())} disabled={busy}
           onStartChange={(value) => { if (value !== date) { setDate(value); setReport(null); setError(""); } }} />
-        <Button type="submit" variant="secondary" loading={busy} loadingText="Checking iThink…" disabled={!date}>Check remittance</Button>
-      </form>
-      {report?.rows?.some((row) => row.status === "courier_amount_unavailable") && (
-        <>
-          <FileChooser accept=".csv,text/csv" busy={busy} onFiles={([file]) => check(file)}>
-            Use iThink CSV
+        <div className="pl-remittance-actions">
+          <Button type="submit" size="sm" variant="secondary" loading={busy} loadingText="Checking iThink…" disabled={!date}>Check remittance</Button>
+          <FileChooser accept=".csv,text/csv" busy={busy} disabled={!date} onFiles={([file]) => check(file)}>
+            Upload iThink CSV
           </FileChooser>
-          <p className="pl-faint pl-small">Use the courier export to fill missing amounts for this date.</p>
-        </>
-      )}
+        </div>
+      </form>
       {error && <p role="alert" className="pl-rzp__error">{error}</p>}
       {report?.status === "not_configured" && <p role="status">Connect iThink credentials in Brand settings to check remittances.</p>}
       {report?.status === "unavailable" && <p role="alert">{codRemittanceIssue(report) || "iThink could not load this remittance. Try again."}</p>}
@@ -318,7 +349,9 @@ function CodRemittance() {
           </p>}
           <p className="pl-small" role="status">
             {report.shipmentsAvailable === false ? "Shipment details unavailable"
-              : `${plural(report.rows.length, "shipment")} · ${num(report.matched)} matched · ${num(report.rows.length - report.matched)} need review`}
+              : <>{plural(report.rows.length, "shipment")} · {num(report.matched)} remitted
+                {" · "}{num(report.rows.filter((row) => row.status === "manual_adjustment").length)} manually adjusted
+                {" · "}{num(report.rows.filter((row) => !["matched", "manual_adjustment"].includes(row.status)).length)} need review</>}
             {report.netRemittedPaise != null && ` · Net remitted ${rupees.format(report.netRemittedPaise / 100)}`}
           </p>
           {report.csvApplied != null && <p className="pl-small" role="status">
@@ -327,20 +360,28 @@ function CodRemittance() {
           {!report.rows.length && report.status === "ok" && <p className="pl-small">No shipments reported for this remittance date. Select the courier’s payout date.</p>}
           {report.rows.length > 0 && (
             <div className="pl-scroll pl-rzp__scan-table">
-              <NativeTable withScroll={false} className="pl-table" aria-label="iThink COD remittance">
-                <thead><tr><th>AWB</th><th>Website order</th><th>Remittance amount</th><th>Expected COD amount</th><th>Match status</th></tr></thead>
+              <NativeTable withScroll={false} className="pl-table ds-mobile-rows" role="table" aria-label="iThink COD remittance">
+                <thead><tr><th>AWB</th><th>Website order</th><th>Remittance amount</th><th>Expected COD amount</th><th>Status</th></tr></thead>
                 <tbody>{report.rows.map((row) => (
                   <tr key={row.awb}>
-                    <td><code>{row.awb}</code></td>
-                    <td>{row.orderNumber ? <Button size="sm" variant="quiet" onClick={() => openOrder(row.orderNumber)}>{row.orderNumber}</Button> : "—"}</td>
-                    <td>
+                    <td data-mobile-label="AWB"><code>{row.awb}</code></td>
+                    <td data-mobile-label="Website order">{row.orderNumber ? <Button size="sm" variant="quiet" onClick={() => openOrder(row.orderNumber)}>{row.orderNumber}</Button> : "—"}</td>
+                    <td data-mobile-label="Remittance amount">
                       {row.amountPaise == null ? "—" : rupees.format(row.amountPaise / 100)}
                       {row.amountSource === "csv" && <div className="pl-faint pl-small">iThink CSV</div>}
                     </td>
-                    <td>{row.expectedPaise == null ? "—" : inr(row.expectedPaise / 100)}</td>
-                    <td>{row.status === "amount_mismatch" && row.amountPaise == null
-                      ? COD_REMITTANCE_LABEL.courier_amount_unavailable
-                      : COD_REMITTANCE_LABEL[row.status]}</td>
+                    <td data-mobile-label="Expected COD">{row.expectedPaise == null ? "—" : inr(row.expectedPaise / 100)}</td>
+                    <td data-mobile-label="Status">
+                      <div className="boardui-heading-with-info">
+                        <StatusPill size="sm" tone={row.status === "matched" ? "done" : row.adjustment ? "neutral" : "needs"}>
+                          {row.status === "amount_mismatch" && row.amountPaise == null
+                            ? COD_REMITTANCE_LABEL.courier_amount_unavailable
+                            : COD_REMITTANCE_LABEL[row.status]}
+                        </StatusPill>
+                        {row.adjustment && <InfoPopover label={`Adjustment for ${row.awb}`}>{row.adjustment.reason}</InfoPopover>}
+                        {row.reviewable && <Button size="sm" variant="secondary" disabled={busy} onClick={() => setReview(row)}>Review</Button>}
+                      </div>
+                    </td>
                   </tr>
                 ))}</tbody>
               </NativeTable>
@@ -348,6 +389,19 @@ function CodRemittance() {
           )}
         </div>
       )}
+      <Modal isOpen={!!review} onClose={savingReview ? undefined : closeReview} size="sm" title="Review COD remittance"
+        footer={<>
+          <Button variant="secondary" onClick={closeReview} disabled={savingReview}>Cancel</Button>
+          <Button onClick={saveReview} loading={savingReview} disabled={!note.trim()}>Mark as manual adjustment</Button>
+        </>}>
+        {review && <div className="pl-adjustment-review">
+          <p><strong>{review.orderNumber}</strong> · AWB {review.awb}</p>
+          <p>{COD_REMITTANCE_LABEL[review.status]} · {date}</p>
+          <Input label="Review note" multiline rows={3} value={note} maxLength={500} required
+            disabled={savingReview} onChange={(event) => setNote(event.target.value)} />
+          {reviewError && <p className="pl-rzp__error" role="alert">{reviewError}</p>}
+        </div>}
+      </Modal>
     </section>
   );
 }
@@ -573,6 +627,36 @@ export default function Payments() {
   const nightly = s?.nightlyCheck;
   const brandOpts = [{ value: "", label: "All brands" }, ...brands.map((b) => ({ value: String(b.id), label: b.display_name || b.name }))];
 
+  const transactionColumns = [
+    { header: "Order", cell: (row) => <>
+      <b>{row.orderNumber || <span className="pl-faint">No order yet</span>}</b>
+      {row.ref && <div className="pl-mono pl-faint">{row.ref}</div>}
+    </> },
+    { header: "Customer", cell: (row) => <>
+      {row.customer || <span className="pl-faint">—</span>}
+      {row.brand && !brandId && <div className="pl-faint pl-small">{row.brand}</div>}
+    </> },
+    { header: "Payment", align: "right", cell: (row) => (
+      <div className={`pl-amt${row.amount < 0 ? " is-out" : ""}`}>
+        <b>{row.amount < 0 ? `−${inr(row.amount)}` : inr(row.amount)}</b>
+        <div className="pl-faint pl-small">{row.methodLabel}</div>
+      </div>
+    ) },
+    { header: "Status", cell: (row) => {
+      const [label, tone] = KIND[row.kind] || [row.kind, "neutral"];
+      return (
+        <div className="boardui-heading-with-info">
+          <StatusPill tone={tone} size="sm">{label}</StatusPill>
+          {row.why && <InfoPopover label={`About payment for ${row.orderNumber || row.ref || "this transaction"}`}>{row.why}</InfoPopover>}
+        </div>
+      );
+    } },
+    { header: "When", cell: (row) => <span className="pl-faint" title={fullDate(row.at)}>{when(row.at)}</span> },
+    { header: "Actions", cell: (row) => row.orderNumber
+      ? <Button size="sm" variant="secondary" onClick={() => openOrder(row.orderNumber)}>Open order</Button>
+      : null },
+  ];
+
   return (
     <div className="dashboard-sections pl-page">
       <PageHeader
@@ -608,58 +692,21 @@ export default function Payments() {
             <FilterChips ariaLabel="Payment status" items={TABS} value={tab} onChange={setTab} controls="pl-pay-list" />
             <label className="pl-search">
               {ic(Search01Icon)}
-              <input type="search" value={search} onChange={(e) => setSearch(e.target.value)}
+              <NativeInput type="search" value={search} onChange={(e) => setSearch(e.target.value)}
                 placeholder="Order, payment ID or phone" aria-label="Search payments" />
             </label>
           </div>
 
-          <section id="pl-pay-list" className="pl-card" aria-labelledby="pl-pay-title" aria-busy={list.isFetching || undefined}>
-            {list.isLoading ? (
-              <div className="pl-scroll" role="status" aria-busy="true">
-                <span className="ds-sr-only">Loading payments…</span>
-                <NativeTable withScroll={false} className="pl-table pl-table--pay ds-mobile-rows" aria-hidden="true">
-                  <thead>
-                    <tr><th>Order</th><th>Customer</th><th>Method</th><th className="r">Amount</th><th>Status</th><th>Why</th><th>When</th><th /></tr>
-                  </thead>
-                  <tbody><SkeletonTableRows rows={8} cols={8} /></tbody>
-                </NativeTable>
-              </div>
-            ) : list.error && !list.data ? (
+          <section id="pl-pay-list" aria-labelledby="pl-pay-title" aria-busy={list.isFetching || undefined}>
+            {list.error && !list.data ? (
               <ErrorState message={`Couldn’t load payments — ${list.error.message}`} onRetry={() => list.refetch()} retrying={list.isFetching} />
-            ) : rows.length === 0 ? (
+            ) : !list.isLoading && rows.length === 0 ? (
               <EmptyState compact icon={ic(CreditCardIcon, 22)}
                 title={q ? "No payments match your search" : "Nothing here"}
                 description={q ? "Try the full order number, a Razorpay payment ID (pay_…) or a 10-digit phone number." : EMPTY[tab]} />
             ) : (
-              <div className="pl-scroll" style={list.isFetching ? DIM : undefined}>
-                <NativeTable withScroll={false} className="pl-table pl-table--pay ds-mobile-rows" role="table">
-                  <thead>
-                    <tr><th>Order</th><th>Customer</th><th>Method</th><th className="r">Amount</th><th>Status</th><th>Why</th><th>When</th><th aria-label="Actions" /></tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((r) => {
-                      const [label, tone] = KIND[r.kind] || [r.kind, "neutral"];
-                      return (
-                        <tr key={r.key}>
-                          <td className="ds-mobile-span">
-                            <b>{r.orderNumber || <span className="pl-faint">No order yet</span>}</b>
-                            {r.ref && <div className="pl-mono pl-faint" title={r.ref}>{r.ref}</div>}
-                          </td>
-                          <td data-mobile-label="Customer">{r.customer || <span className="pl-faint">—</span>}{r.brand && !brandId && <div className="pl-faint pl-small">{r.brand}</div>}</td>
-                          <td data-mobile-label="Method" className="pl-nowrap">{r.methodLabel}</td>
-                          <td data-mobile-label="Amount" className={`r pl-nowrap pl-amt${r.amount < 0 ? " is-out" : ""}`}><b>{r.amount < 0 ? `−${inr(r.amount)}` : inr(r.amount)}</b></td>
-                          <td data-mobile-label="Status"><StatusPill tone={tone} size="sm">{label}</StatusPill></td>
-                          <td className="pl-why" data-mobile-label="Details">{r.why || <span className="pl-faint">—</span>}</td>
-                          <td className="pl-nowrap pl-faint" data-mobile-label="When" title={fullDate(r.at)}>{when(r.at)}</td>
-                          <td className="r ds-mobile-span ds-mobile-actions">
-                            {r.orderNumber && <Button size="sm" variant="secondary" onClick={() => openOrder(r.orderNumber)}>Open order</Button>}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </NativeTable>
-              </div>
+              <Table aria-label="Payment transactions" columns={transactionColumns} data={rows} rowKey="key"
+                size="sm" loading={list.isFetching} loadingLabel="Loading payments…" skeletonRows={8} />
             )}
             <div className="pl-foot">
               <span className="pl-faint">

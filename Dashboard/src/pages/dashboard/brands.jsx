@@ -1,3 +1,6 @@
+import InfoPopover from '../../components/ui/InfoPopover';
+import { Switch as BoardSwitch } from '../../components/base/switch/switch';
+import { NativeInput } from '../../components/base/input/input';
 import FileChooser from '../../components/ui/FileChooser';
 import { TextareaBase } from '../../components/base/textarea/textarea';
 // When accessed directly as a Next.js page, redirect to dashboard shell
@@ -81,20 +84,9 @@ const cleanHost = (d) => String(d || '').trim().replace(/^https?:\/\//i, '').rep
 const fmtWhen = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '');
 const brandLabel = (b) => b.display_name || b.name;
 
-// ⓘ next to a field label: "where do I find this?" (text from the backend).
-function GuideButton({ f, open, onToggle }) {
-  if (!f.guide) return null;
-  return (
-    <button type="button" className={`oss-info${open ? ' is-open' : ''}`} aria-expanded={open} aria-controls={`bf-${f.key}-guide`}
-      aria-label={`Where to find ${f.label}`} title="Where to find this" onClick={onToggle}>i</button>
-  );
-}
-const GuideText = ({ f, open }) => (f.guide && open ? <p id={`bf-${f.key}-guide`} className="oss-guide">{f.guide}</p> : null);
-
 // ── One input, by field type ───────────────────────────────────────────────
 function FieldInput({ f, value, onChange, secretState, onSecret, error, disabled }) {
   const id = `bf-${f.key}`;
-  const [guideOpen, setGuideOpen] = useState(false);
   const [fileError, setFileError] = useState('');
   const pendingFile = useRef(null);
   useEffect(() => () => { pendingFile.current = null; }, [secretState]);
@@ -113,16 +105,16 @@ function FieldInput({ f, value, onChange, secretState, onSecret, error, disabled
       if (pendingFile.current === file) setFileError('Could not read the key file. Choose it again.');
     }
   };
-  const toggleGuide = () => setGuideOpen((v) => !v);
   if (f.type === 'toggle') {
     const on = String(value) === 'true';
     return (
       <div className="oss-field oss-field--toggle">
-        <span id={`${id}-l`}>{f.label} <GuideButton f={f} open={guideOpen} onToggle={toggleGuide} /></span>
-        <button type="button" role="switch" aria-checked={on} aria-labelledby={`${id}-l`} className={`oss-switch${on ? ' is-on' : ''}`}
-          disabled={disabled} onClick={() => onChange(on ? 'false' : 'true')}><span /></button>
-        <GuideText f={f} open={guideOpen} />
-        {f.hint && <small>{f.hint}</small>}
+        <div className="boardui-heading-with-info">
+          <span id={`${id}-l`}>{f.label}</span>
+          <InfoPopover label={`About ${f.label}`}>{f.guide || f.hint}</InfoPopover>
+        </div>
+        <BoardSwitch data-boardui-component="" aria-labelledby={`${id}-l`} isSelected={on}
+          isDisabled={disabled} onChange={(checked) => onChange(String(checked))} />
       </div>
     );
   }
@@ -132,13 +124,13 @@ function FieldInput({ f, value, onChange, secretState, onSecret, error, disabled
       <span className="oss-inline">
         {f.type === 'secret-file'
           ? <FileChooser id={id} accept=".json,application/json" onFiles={selectSecretFile} aria-invalid={!!(error || fileError)} disabled={disabled}>Choose JSON key</FileChooser>
-          : <input id={id} type="password" autoComplete="new-password" value={value ?? ''} onChange={(e) => onChange(e.target.value)}
+          : <NativeInput id={id} type="password" autoComplete="new-password" value={value ?? ''} onChange={(e) => onChange(e.target.value)}
               placeholder="Paste the new value" aria-invalid={!!error} disabled={disabled} />}
         <BoardAction variant="ghost" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm oss-btn--quiet" onClick={() => { setFileError(''); onSecret(null); }}>Cancel</BoardAction>
       </span>
     ) : (
       <span className="oss-inline">
-        <input id={id} value={secretState === 'remove' ? 'Will be removed on save' : (f.isSet ? f.value : 'Not set')} readOnly className="oss-masked" />
+        <NativeInput id={id} value={secretState === 'remove' ? 'Will be removed on save' : (f.isSet ? f.value : 'Not set')} readOnly className="oss-masked" />
         <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm" disabled={disabled}
           onClick={() => { setFileError(''); onSecret('replace'); }}>{f.isSet ? 'Replace' : 'Add'}</BoardAction>
         {f.isSet && f.source === 'brand' && (secretState === 'remove'
@@ -147,7 +139,7 @@ function FieldInput({ f, value, onChange, secretState, onSecret, error, disabled
       </span>
     );
   } else if (f.readOnly) {
-    control = <input id={id} readOnly value={f.isSet ? f.value : 'Not set'} className="oss-masked" />;
+    control = <NativeInput id={id} readOnly value={f.isSet ? f.value : 'Not set'} className="oss-masked" />;
   } else if (f.type === 'select') {
     control = (
       <Select value={value ?? ''} onChange={(v) => onChange(v ?? '')} disabled={disabled} placeholder={f.default ? `Default (${f.default})` : 'Not set'} options={[
@@ -161,28 +153,31 @@ function FieldInput({ f, value, onChange, secretState, onSecret, error, disabled
     control = (
       <span className="oss-inline">
         <input type="color" aria-label={`${f.label} picker`} value={/^#[0-9a-f]{6}$/i.test(value || '') ? value : '#000000'} onChange={(e) => onChange(e.target.value)} disabled={disabled} />
-        <input id={id} value={value ?? ''} onChange={(e) => onChange(e.target.value)} placeholder="#1A2B3C" aria-invalid={!!error} disabled={disabled} />
+        <NativeInput id={id} value={value ?? ''} onChange={(e) => onChange(e.target.value)} placeholder="#1A2B3C" aria-invalid={!!error} disabled={disabled} />
       </span>
     );
   } else {
     control = (
-      <input id={id} value={value ?? ''} onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} disabled={disabled}
+      <NativeInput id={id} value={value ?? ''} onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} disabled={disabled}
         inputMode={f.type === 'number' || f.rule === 'digits' || f.rule === 'pincode' ? 'decimal' : undefined}
         placeholder={f.source === 'server' ? f.value : f.default ? `Default: ${f.default}` : undefined} />
     );
   }
   const invalidFile = secretState === 'replace' ? fileError : '';
-  const note = error || invalidFile
-    || (f.source === 'server' && !f.secret ? `Using the shared server value${f.hint ? ` · ${f.hint}` : ''}` : null)
-    || (f.secret && f.source === 'server' ? 'Using the shared server value (Cross Coin’s)' : null)
-    || (f.readOnly ? 'Managed on WhatsApp → Profile' : null)
-    || f.hint;
+  const guidance = f.source === 'server' && !f.secret ? 'Using the shared server value.'
+    : f.secret && f.source === 'server' ? 'Using the shared Cross Coin server value.'
+    : f.readOnly ? 'Managed on WhatsApp → Profile.' : null;
+  const issue = error || invalidFile;
   return (
-    <div className={`oss-field${error || invalidFile ? ' is-bad' : ''}${f.type === 'textarea' || f.type === 'secret-file' ? ' oss-field--wide' : ''}`}>
-      <span className="oss-label-row"><label htmlFor={id}>{f.label}</label><GuideButton f={f} open={guideOpen} onToggle={toggleGuide} /></span>
-      <GuideText f={f} open={guideOpen} />
+    <div className={`oss-field${issue ? ' is-bad' : ''}${f.type === 'textarea' || f.type === 'secret-file' ? ' oss-field--wide' : ''}`}>
+      <span className="oss-label-row">
+        <label htmlFor={id}>{f.label}</label>
+        <InfoPopover label={`About ${f.label}`}>
+          {(f.guide || guidance || f.hint) && [f.guide, guidance, f.hint].filter(Boolean).map((text, index) => <p key={index}>{text}</p>)}
+        </InfoPopover>
+      </span>
       {control}
-      {note && <small>{note}</small>}
+      {issue && <small role="alert">{issue}</small>}
     </div>
   );
 }
@@ -275,9 +270,9 @@ function OtherSettings({ form, draft, setDraft, removed, setRemoved, errors }) {
           <div key={o.key} className={`oss-field${errors[o.key] ? ' is-bad' : ''}`}>
             <label htmlFor={`of-${o.key}`}>{o.label || <span className="oss-mono">{o.key}</span>}</label>
             {o.secret ? (
-              <input id={`of-${o.key}`} readOnly value={o.value} className="oss-masked" />
+              <NativeInput id={`of-${o.key}`} readOnly value={o.value} className="oss-masked" />
             ) : (
-              <input id={`of-${o.key}`} value={draft[o.key] ?? o.value} onChange={(e) => setDraft((d) => ({ ...d, [o.key]: e.target.value }))} disabled={removed.has(o.key)} />
+              <NativeInput id={`of-${o.key}`} value={draft[o.key] ?? o.value} onChange={(e) => setDraft((d) => ({ ...d, [o.key]: e.target.value }))} disabled={removed.has(o.key)} />
             )}
             <small>
               {errors[o.key] || (o.label ? <span className="oss-mono">{o.key}</span> : o.description) || ''}
@@ -295,15 +290,15 @@ function OtherSettings({ form, draft, setDraft, removed, setRemoved, errors }) {
         {added.map((k) => (
           <div key={k} className="oss-field">
             <label><span className="oss-mono">{k.slice(4)}</span> <StatusPill tone="progress" size="sm">new</StatusPill></label>
-            <input value={draft[k]} onChange={(e) => setDraft((d) => ({ ...d, [k]: e.target.value }))} />
+            <NativeInput value={draft[k]} onChange={(e) => setDraft((d) => ({ ...d, [k]: e.target.value }))} />
             <small><BoardAction variant="ghost" wrapLabel={false} type="button" className="oss-link" onClick={() => setDraft((d) => { const n = { ...d }; delete n[k]; return n; })}>Don’t add</BoardAction></small>
           </div>
         ))}
       </div>
       {adding ? (
         <div className="oss-inline oss-add">
-          <input value={newKey} onChange={(e) => setNewKey(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, ''))} placeholder="KEY, e.g. GTM_ID" aria-label="New setting key" className="oss-mono" />
-          <input value={newVal} onChange={(e) => setNewVal(e.target.value)} placeholder="Value" aria-label="New setting value" />
+          <NativeInput value={newKey} onChange={(e) => setNewKey(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, ''))} placeholder="KEY, e.g. GTM_ID" aria-label="New setting key" className="oss-mono" />
+          <NativeInput value={newVal} onChange={(e) => setNewVal(e.target.value)} placeholder="Value" aria-label="New setting value" />
           <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm" disabled={!newKey || other.some((o) => o.key === newKey) || (form?.fields || []).some((f) => f.key === newKey)}
             onClick={() => { setDraft((d) => ({ ...d, [`new:${newKey}`]: newVal })); setNewKey(''); setNewVal(''); setAdding(false); }}>Add</BoardAction>
           <BoardAction variant="ghost" size="small" wrapLabel={false} type="button" className="oss-btn oss-btn--sm oss-btn--quiet" onClick={() => setAdding(false)}>Cancel</BoardAction>
@@ -414,7 +409,7 @@ function GeneralSettings({ onDirty }) {
       </div>
 
       <section className="oss-card oss-section" aria-label="WhatsApp">
-        <div className="oss-section-head"><b className="oss-h2">WhatsApp</b><span className="mut oss-small">One number for every store.</span></div>
+        <div className="boardui-heading-with-info"><b className="oss-h2">WhatsApp</b><InfoPopover label="About WhatsApp settings">One number for every store.</InfoPopover></div>
         <div className="oss-inline oss-general-row">
           <StatusPill tone={data?.whatsapp?.connected ? 'done' : 'warn'} dot>{data?.whatsapp?.connected ? 'Connected' : 'Not connected'}</StatusPill>
           <span className="mut oss-small">Number, token, profile and catalogue are managed on WhatsApp → Profile.</span>
@@ -426,7 +421,7 @@ function GeneralSettings({ onDirty }) {
 
       {groups.map((g) => (
         <section key={g.name} className="oss-card oss-section" aria-label={g.name}>
-          <div className="oss-section-head"><b className="oss-h2">{g.name}</b><span className="mut oss-small">Used by every store.</span></div>
+          <div className="boardui-heading-with-info"><b className="oss-h2">{g.name}</b><InfoPopover label={`About ${g.name}`}>Used by every store.</InfoPopover></div>
           <div className="oss-grid">
             {g.fields.map((f) => {
               const fv = { ...f, source: f.isSet ? 'brand' : 'none' };
@@ -671,7 +666,7 @@ export function BrandManager() {
     <div className="dashboard-sections obz-rep oss">
       <PageHeader
         title="Brands"
-        description="Each store’s name, contact, tax and keys — plain forms instead of key = value lists."
+        info="Each store’s name, contact, tax and keys — plain forms instead of key = value lists."
         actions={<BoardAction variant="secondary" wrapLabel={false} type="button" className="oss-btn oss-btn--main" onClick={() => setCreating((v) => !v)}>{creating ? 'Close' : '+ Add brand'}</BoardAction>}
       />
 
@@ -682,7 +677,7 @@ export function BrandManager() {
             {[['name', 'Brand name', 'e.g. Soxbae'], ['display_name', 'Store name shoppers see', 'Empty = brand name'], ['domain', 'Website address', 'e.g. soxbaesocks.com'], ['slug', 'Short code', 'Empty = made from the name. The storefront uses it to find its brand.']].map(([k, label, hint]) => (
               <div key={k} className={`oss-field${newErrors[k] ? ' is-bad' : ''}`}>
                 <label htmlFor={`nb-${k}`}>{label}</label>
-                <input id={`nb-${k}`} value={newBrand[k]} onChange={(e) => setNewBrand((b) => ({ ...b, [k]: e.target.value }))} />
+                <NativeInput id={`nb-${k}`} value={newBrand[k]} onChange={(e) => setNewBrand((b) => ({ ...b, [k]: e.target.value }))} />
                 <small>{newErrors[k] || hint}</small>
               </div>
             ))}
@@ -782,9 +777,9 @@ export function BrandManager() {
               })} />
 
             <section className="oss-card oss-section" aria-label={section.title}>
-              <div className="oss-section-head">
+              <div className="boardui-heading-with-info">
                 <b className="oss-h2">{section.title}</b>
-                <span className="mut oss-small">{section.help}</span>
+                <InfoPopover label={`About ${section.title}`}>{section.help}</InfoPopover>
               </div>
 
               {isAdmin && formQuery.isLoading ? (

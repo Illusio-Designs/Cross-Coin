@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import FileChooser from '../../../components/ui/FileChooser';
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Button, Input, Modal, Pagination, Select, Switch, Badge } from "../../../components/ui";
@@ -237,7 +238,7 @@ export default function Categories() {
       key: "actions", label: "Actions",
       render: ({ id }) => (
         <div className="sl-actions">
-          <button className="sl-btn-edit" title="Edit" disabled={editLoading} onClick={() => handleEdit(id)}>{IC.edit}</button>
+          <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="sl-btn-edit" title="Edit" disabled={editLoading} onClick={() => handleEdit(id)}>{IC.edit}</BoardAction>
           <Button variant="danger" size="sm" title="Delete category" icon={IC.trash} onClick={() => handleDelete(id)} />
         </div>
       )
@@ -262,9 +263,9 @@ export default function Categories() {
           title="Categories"
           subtitle={`${categories.length} categor${categories.length !== 1 ? 'ies' : 'y'} total`}
           actions={
-            <button className="ds-btn ds-btn--primary" onClick={() => { setFormData(EMPTY_FORM); setIsModalOpen(true); }}>
+            <BoardAction variant="primary" size="small" wrapLabel={false} type="button" className="ds-btn ds-btn--primary" onClick={() => { setFormData(EMPTY_FORM); setIsModalOpen(true); }}>
               {IC.add}Add Category
-            </button>
+            </BoardAction>
           }
         />
 

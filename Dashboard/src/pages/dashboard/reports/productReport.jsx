@@ -1,3 +1,4 @@
+import { NativeInput } from '../../../components/base/input/input';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import FilterChips from '../../../components/ui/FilterChips';
@@ -385,7 +386,7 @@ export default function ProductReport() {
               <div style={{ minWidth: 170 }}>
                 <Dropdown value={sort} onChange={(v) => setSort(String(v))} options={sortOptions} />
               </div>
-              <input
+              <NativeInput
                 type="search" value={search} onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search products or SKU" aria-label="Search products or SKU"
                 style={{ minHeight: 36, width: 220, maxWidth: '100%', boxSizing: 'border-box', padding: '0 12px', borderRadius: 10, border: '1px solid var(--ds-color-border)', background: 'var(--ds-color-surface)', color: 'var(--ds-color-text)', font: 'inherit', fontSize: 13 }}

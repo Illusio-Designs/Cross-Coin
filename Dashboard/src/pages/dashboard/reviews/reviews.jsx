@@ -1,3 +1,5 @@
+import { Checkbox } from '../../../components/base/checkbox/checkbox';
+import { NativeInput } from '../../../components/base/input/input';
 import { CloseButton } from '../../../components/base/buttons/close-button';
 import { TextareaBase } from '../../../components/base/textarea/textarea';
 import ActionMenu from '../../../components/ui/ActionMenu';
@@ -128,10 +130,7 @@ function ReviewCard({ r, checked, busy, onToggle, onAct, onOpenPhoto, onSaveNote
 
   return (
     <article className={`rvw-card${checked ? ' is-sel' : ''}${busy ? ' is-busy' : ''}`} aria-busy={busy || undefined}>
-      <button type="button" role="checkbox" aria-checked={checked} aria-label={`Select review by ${r.customerName}`}
-        className={`rvw-check${checked ? ' on' : ''}`} onClick={() => onToggle(r.id)}>
-        {checked ? '✓' : ''}
-      </button>
+      <Checkbox aria-label={`Select review by ${r.customerName}`} isSelected={checked} onChange={() => onToggle(r.id)} />
 
       <div className="rvw-main">
         <div className="rvw-line1">
@@ -519,7 +518,7 @@ export default function Reviews() {
     <div className="dashboard-sections rvw-page">
       <PageHeader
         title={`Reviews${brandName ? ` — ${brandName.display_name || brandName.name}` : ''}`}
-        subtitle="New reviews wait here until you approve them. One tap each, or select several."
+        info="New reviews wait here until you approve them. One tap each, or select several."
         actions={
           <div className="rvw-head-tools">
             <Dropdown
@@ -550,7 +549,7 @@ export default function Reviews() {
         <label className="rvw-search">
           <span className="rvw-sr">Search reviews</span>
           {IC.search}
-          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, email, product or words…" />
+          <NativeInput type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, email, product or words…" />
         </label>
       </div>
 
@@ -563,8 +562,8 @@ export default function Reviews() {
 
       {reviews.length > 0 && (
         <div className={`rvw-selbar${selIds.length ? ' active' : ''}`}>
-          <button type="button" role="checkbox" aria-checked={allOnPage} className={`rvw-check${allOnPage ? ' on' : ''}`} onClick={toggleAll}
-            aria-label="Select all on this page">{allOnPage ? '✓' : ''}</button>
+          <Checkbox aria-label="Select all on this page" isSelected={allOnPage}
+            isIndeterminate={!allOnPage && reviews.some((review) => selIds.includes(review.id))} onChange={toggleAll} />
           {selIds.length ? (
             <>
               <span className="rvw-selcount">{selIds.length} selected</span>

@@ -1,3 +1,4 @@
+import { NativeInput } from '../../../components/base/input/input';
 import { Checkbox } from '../../../components/base/checkbox/checkbox';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
@@ -131,17 +132,17 @@ function StaffForm({ editing, me, onDone }) {
       <div className="oss-grid">
         <div className={`oss-field${errors.username ? " is-bad" : ""}`}>
           <label htmlFor="sf-name">Name</label>
-          <input id="sf-name" value={form.username} onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))} />
+          <NativeInput id="sf-name" value={form.username} onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))} />
           {errors.username && <small>{errors.username}</small>}
         </div>
         <div className={`oss-field${errors.email ? " is-bad" : ""}`}>
           <label htmlFor="sf-email">Email (they sign in with this)</label>
-          <input id="sf-email" type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} />
+          <NativeInput id="sf-email" type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} />
           {errors.email && <small>{errors.email}</small>}
         </div>
         <div className={`oss-field${errors.password ? " is-bad" : ""}`}>
           <label htmlFor="sf-pw">{editing ? "New password" : "Password"}</label>
-          <input id="sf-pw" type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
+          <NativeInput id="sf-pw" type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
             placeholder={editing ? "Leave empty to keep it" : "At least 8 characters"} />
           <small>{errors.password || (editing ? "" : "Share it with them — they can change it after signing in.")}</small>
         </div>
@@ -205,7 +206,7 @@ export default function StaffUsers() {
     <div className="dashboard-sections obz-rep oss">
       <PageHeader
         title="Staff"
-        description="Who can sign in to the dashboard and what each role can open."
+        info="Who can sign in to the dashboard and what each role can open."
         actions={<BoardAction variant="secondary" wrapLabel={false} type="button" className="oss-btn oss-btn--main" onClick={() => setFormFor(formFor === "new" ? null : "new")}>{formFor === "new" ? "Close" : "+ Invite someone"}</BoardAction>}
       />
 

@@ -1,3 +1,5 @@
+import InfoPopover from '../../../components/ui/InfoPopover';
+import { NativeInput } from '../../../components/base/input/input';
 import { Checkbox } from '../../../components/base/checkbox/checkbox';
 import FileChooser from '../../../components/ui/FileChooser';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
@@ -130,7 +132,7 @@ function FeeCard({ b, onSaved }) {
     <label className={`oss-field${errors[k] ? " is-bad" : ""}`}>
       <span>{label}</span>
       <span className="oss-money"><span aria-hidden="true">₹</span>
-        <input inputMode="decimal" value={form[k]} onChange={set(k)} aria-invalid={!!errors[k]} />
+        <NativeInput inputMode="decimal" value={form[k]} onChange={set(k)} aria-invalid={!!errors[k]} />
       </span>
       {(errors[k] || hint) && <small>{errors[k] || hint}</small>}
     </label>
@@ -266,7 +268,7 @@ function CourierLog({ summary, brands, logRef }) {
           )}
           <label className="oss-search">
             <HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={2} />
-            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="AWB or order number" aria-label="Search by AWB or order number" />
+            <NativeInput type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="AWB or order number" aria-label="Search by AWB or order number" />
           </label>
         </div>
       </div>
@@ -467,8 +469,10 @@ function PincodePriorityCard() {
 
   return (
     <section className="oss-card" id="pincode-priority" aria-labelledby="pincode-priority-title">
-      <h2 className="oss-h2" id="pincode-priority-title">iThink pincode priority</h2>
-      <p className="oss-sub">Used across all stores. iThink still checks pickup, delivery, and payment eligibility before booking.</p>
+      <div className="boardui-heading-with-info">
+        <h2 className="oss-h2" id="pincode-priority-title">iThink pincode priority</h2>
+        <InfoPopover label="About iThink pincode priority">Used across all stores. iThink checks pickup, delivery, and payment eligibility before booking.</InfoPopover>
+      </div>
       {summary.isPending ? <p role="status">Loading the active workbook…</p> :
         summary.isError ? <ErrorState message="Couldn’t load the active workbook." onRetry={summary.refetch} /> :
         <p>Active month <b>{summary.data?.month}</b> · {num(summary.data?.count)} pincodes</p>}
@@ -517,8 +521,10 @@ function StaleShipments() {
   ];
   return (
     <section className="oss-card" aria-labelledby="stale-shipments">
-      <h2 id="stale-shipments" className="oss-h2">Shipments without a status change</h2>
-      <p className="oss-sub">Up to 50 active shipments with no status change for 48 hours. Open an order to check its AWB.</p>
+      <div className="boardui-heading-with-info">
+        <h2 id="stale-shipments" className="oss-h2">Shipments without a status change</h2>
+        <InfoPopover label="About unchanged shipments">Up to 50 active shipments with no status change for 48 hours. Open an order to check its AWB.</InfoPopover>
+      </div>
       {shipments.error ? <ErrorState message="Couldn’t load delayed shipments." onRetry={shipments.refetch} /> :
         <Table columns={columns} data={shipments.data?.rows || []} loading={shipments.isPending} cardOnMobile
           emptyMessage="No active shipments have been waiting more than 48 hours." />}

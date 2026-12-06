@@ -4,6 +4,7 @@ import {
   createContext,
   useContext,
   type ComponentType,
+  type InputHTMLAttributes,
   type ReactNode,
   type Ref,
 } from "react";
@@ -173,6 +174,15 @@ const inputStyles = sortCx({
  * (ComboBox's multiple variant wraps it after its tags).
  */
 export const inputElementClassName = inputStyles.input;
+
+/** Compact Board UI input for forms and toolbars that supply their own label and layout. */
+export function NativeInput({
+  className,
+  ref,
+  ...props
+}: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) {
+  return <input {...props} ref={ref} className={cx(inputElementClassName, className)} data-boardui-component="" data-boardui-native-input="" />;
+}
 
 /** The field shell's state for a render-prop className. */
 export interface InputFieldState {

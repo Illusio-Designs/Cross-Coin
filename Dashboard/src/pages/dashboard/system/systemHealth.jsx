@@ -259,14 +259,14 @@ export default function SystemHealth() {
     <div className="dashboard-sections obz-rep sh">
       <PageHeader
         title="System health"
-        subtitle="The jobs that run by themselves — did they run, and did they work? Admins only."
+        info="The jobs that run by themselves — did they run, and did they work? Admins only."
         actions={(
           <div className="sh-head-act">
             {dataUpdatedAt ? <span className="sh-small">Updated {clock(dataUpdatedAt)}</span> : null}
-            <button type="button" className="rep-chip" onClick={() => refetch()} disabled={isFetching}>
+            <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="rep-chip" onClick={() => refetch()} disabled={isFetching}>
               <HugeiconsIcon icon={RefreshIcon} size={14} strokeWidth={2} aria-hidden="true" />
               {isFetching ? 'Refreshing…' : 'Refresh'}
-            </button>
+            </BoardAction>
           </div>
         )}
       />

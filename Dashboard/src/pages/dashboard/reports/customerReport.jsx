@@ -320,7 +320,7 @@ export default function CustomerReport() {
       <Panel
         flush
         title="Customer list"
-        subtitle={LIST_NOTES[segment]}
+        info={LIST_NOTES[segment]}
         actions={<Button variant="secondary" onClick={doExport} disabled={exporting || !rows.length}>{exporting ? 'Exporting…' : 'Export CSV'}</Button>}
       >
         <div style={{ padding: '12px 20px 0', display: 'flex', flexDirection: 'column', gap: 8 }}>

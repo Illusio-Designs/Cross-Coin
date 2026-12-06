@@ -1,3 +1,5 @@
+import { NativeInput } from '../base/input/input';
+import InfoPopover from '../ui/InfoPopover';
 import { TextareaBase } from '../base/textarea/textarea';
 import { Button as BoardAction } from '../base/buttons/button';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -223,7 +225,7 @@ function NewTemplateForm({ initial, brandId, onCancel, onCreated }) {
         <div className="wpa-row">
           <div className="wpa-field">
             <label htmlFor="wpa-nt-name">Name</label>
-            <input id="wpa-nt-name" className="wpa-input" value={f.name} placeholder="e.g. festive_sale_offer"
+            <NativeInput id="wpa-nt-name" className="wpa-input" value={f.name} placeholder="e.g. festive_sale_offer"
               aria-invalid={show('name') ? 'true' : 'false'}
               onChange={(e) => set('name', slug(e.target.value))} />
             {show('name') ? <span className="wpa-error-text">{errs.name}</span> : <span className="wpa-hint">Lowercase letters, numbers and _ only. Customers never see it.</span>}
@@ -265,7 +267,7 @@ function NewTemplateForm({ initial, brandId, onCancel, onCreated }) {
               {nums.map((n) => (
                 <div className="wpa-field" key={n}>
                   <label htmlFor={`wpa-nt-ex${n}`}>{`{{${n}}}`}</label>
-                  <input id={`wpa-nt-ex${n}`} className="wpa-input" value={f.examples[n] || ''}
+                  <NativeInput id={`wpa-nt-ex${n}`} className="wpa-input" value={f.examples[n] || ''}
                     placeholder={n === 1 ? 'Riya' : 'example'}
                     onChange={(e) => setF((p) => ({ ...p, examples: { ...p.examples, [n]: e.target.value } }))} />
                 </div>
@@ -277,7 +279,7 @@ function NewTemplateForm({ initial, brandId, onCancel, onCreated }) {
 
         <div className="wpa-field">
           <label htmlFor="wpa-nt-foot">Small print at the bottom <span className="wpa-faint">(optional)</span></label>
-          <input id="wpa-nt-foot" className="wpa-input" value={f.footer} maxLength={80}
+          <NativeInput id="wpa-nt-foot" className="wpa-input" value={f.footer} maxLength={80}
             placeholder="Reply STOP to stop these messages"
             aria-invalid={show('footer') ? 'true' : 'false'}
             onChange={(e) => set('footer', e.target.value)} />
@@ -295,10 +297,10 @@ function NewTemplateForm({ initial, brandId, onCancel, onCreated }) {
                   { value: 'URL', label: 'Open a link' },
                   { value: 'PHONE_NUMBER', label: 'Call a number' },
                 ]} />
-                <input className="wpa-input" aria-label={`Button ${i + 1} text`} placeholder="Button text" maxLength={25}
+                <NativeInput className="wpa-input" aria-label={`Button ${i + 1} text`} placeholder="Button text" maxLength={25}
                   value={b.text} onChange={(e) => setBtn(i, 'text', e.target.value)} />
                 {b.type === 'QUICK_REPLY' ? <span className="wpa-hint">Sends this text back as the reply.</span> : (
-                  <input className="wpa-input" aria-label={`Button ${i + 1} ${b.type === 'URL' ? 'link' : 'phone number'}`}
+                  <NativeInput className="wpa-input" aria-label={`Button ${i + 1} ${b.type === 'URL' ? 'link' : 'phone number'}`}
                     placeholder={b.type === 'URL' ? 'https://…' : '10-digit number'}
                     inputMode={b.type === 'URL' ? 'url' : 'tel'}
                     value={b.value} onChange={(e) => setBtn(i, 'value', e.target.value)} />
@@ -496,8 +498,10 @@ export default function TemplatesPage({ brandId = '', brands = [], isAdmin = fal
       <div className="wpa-page">
         <header className="wpa-head">
           <div className="wpa-head-text">
-            <h1 className="wpa-title">Templates</h1>
-            <p className="wpa-sub">Write the message, then send it to WhatsApp for approval.</p>
+            <div className="boardui-heading-with-info">
+              <h1 className="wpa-title">Templates</h1>
+              <InfoPopover label="About Templates">Write the message, then send it to WhatsApp for approval.</InfoPopover>
+            </div>
           </div>
           <BoardAction variant="secondary" wrapLabel={false} type="button" className="wpa-back" onClick={() => { setMode('view'); setDraft(null); }}>← All templates</BoardAction>
         </header>
@@ -529,8 +533,10 @@ export default function TemplatesPage({ brandId = '', brands = [], isAdmin = fal
     <div className="wpa-page">
       <header className="wpa-head">
         <div className="wpa-head-text">
-          <h1 className="wpa-title">Templates</h1>
-          <p className="wpa-sub">Pre-approved messages. WhatsApp only lets you start a chat, or write after 24 hours of silence, with one of these.</p>
+          <div className="boardui-heading-with-info">
+            <h1 className="wpa-title">Templates</h1>
+            <InfoPopover label="About Templates">Pre-approved messages. WhatsApp only lets you start a chat, or write after 24 hours of silence, with one of these.</InfoPopover>
+          </div>
         </div>
         <div className="wpa-head-actions">
           <BoardAction variant="secondary" wrapLabel={false} type="button" className="wpa-btn" onClick={checkStatus} disabled={checking || loading}>
@@ -575,7 +581,7 @@ export default function TemplatesPage({ brandId = '', brands = [], isAdmin = fal
               items={TABS.map(({ key, label }) => ({ value: key, label, count: list ? counts[key] : undefined }))} />
             <div className="wpa-search">
               <HugeiconsIcon icon={Search01Icon} size={15} strokeWidth={2} />
-              <input type="search" className="wpa-input" placeholder="Search templates" aria-label="Search templates"
+              <NativeInput type="search" className="wpa-input" placeholder="Search templates" aria-label="Search templates"
                 value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
           </div>

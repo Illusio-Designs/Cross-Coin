@@ -13,12 +13,17 @@
  * components/ui.
  */
 
-export default function PageHeader({ title, description, subtitle, actions, children }) {
+import InfoPopover from '../../ui/InfoPopover';
+
+export default function PageHeader({ title, description, subtitle, info, actions, children }) {
   const line = description ?? subtitle;
   return (
     <header className="ds-pageheader">
       <div className="ds-pageheader__text">
-        <h1 className="ds-pageheader__title">{title}</h1>
+        <div className="boardui-heading-with-info">
+          <h1 className="ds-pageheader__title">{title}</h1>
+          <InfoPopover label={typeof title === 'string' ? `About ${title}` : 'About this page'}>{info}</InfoPopover>
+        </div>
         {line && <p className="ds-pageheader__subtitle">{line}</p>}
         {children}
       </div>

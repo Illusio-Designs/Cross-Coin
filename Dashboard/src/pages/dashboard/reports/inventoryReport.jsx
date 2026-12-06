@@ -244,7 +244,7 @@ export default function InventoryReport() {
       ) : null}
 
       {/* ── Stock list ── */}
-      <Panel flush title="Stock list" subtitle={`Days left = stock ÷ average units sold per day (last ${w} days). Most urgent first.`}>
+      <Panel flush title="Stock list" info={`Days left = stock ÷ average units sold per day (last ${w} days). Most urgent first.`}>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', padding: '12px 20px' }}>
           <FilterChips
             ariaLabel="Stock filter"

@@ -1,3 +1,4 @@
+import { NativeInput } from '../../../components/base/input/input';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import { useEffect, useRef, useState } from 'react';
@@ -136,7 +137,7 @@ function RulesCard({ data, brandId, brandName, isAdmin, expiryJob, onSaved }) {
           {RULE_FIELDS.map((f) => (
             <label key={f.key} className="pl-field">
               <span>{f.label}</span>
-              <input type="number" inputMode="numeric" min={f.min} max={f.max} step="1" value={form[f.key]}
+              <NativeInput type="number" inputMode="numeric" min={f.min} max={f.max} step="1" value={form[f.key]}
                 onChange={(e) => setForm((x) => ({ ...x, [f.key]: e.target.value }))} />
             </label>
           ))}
@@ -212,7 +213,7 @@ function GiveTake({ brandId, formRef, onDone }) {
       <form className="pl-form" onSubmit={submit} noValidate>
         {!picked ? (
           <div className="pl-picker">
-            <input ref={formRef} type="search" value={query} onChange={(e) => setQuery(e.target.value)}
+            <NativeInput ref={formRef} type="search" value={query} onChange={(e) => setQuery(e.target.value)}
               placeholder="Search customer by name or phone" aria-label="Customer" autoComplete="off" />
             {(searching || results) && (
               <ul className="pl-pick-list" aria-live="polite" aria-busy={searching || undefined}
@@ -250,9 +251,9 @@ function GiveTake({ brandId, formRef, onDone }) {
           </div>
         )}
         <div className="pl-row2">
-          <input value={points} onChange={(e) => setPoints(e.target.value.replace(/[−–]/g, '-'))} inputMode="numeric"
+          <NativeInput value={points} onChange={(e) => setPoints(e.target.value.replace(/[−–]/g, '-'))} inputMode="numeric"
             placeholder="+200 or −50" aria-label="Points (minus to take)" className="pl-pts" />
-          <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={250}
+          <NativeInput value={reason} onChange={(e) => setReason(e.target.value)} maxLength={250}
             placeholder="Reason, e.g. Sorry for the late delivery" aria-label="Reason" />
         </div>
         <span className="pl-small pl-faint">The reason is saved in the customer’s points history.</span>
@@ -316,7 +317,7 @@ export default function Loyalty() {
     <div className="dashboard-sections pl-page">
       <PageHeader
         title="Loyalty points"
-        description="Points customers earn on delivered orders."
+        info="Points customers earn on delivered orders."
         actions={(
           <div className="pl-head-tools">
             <Dropdown value={brandId} onChange={(v) => setBrandId(String(v))} options={brandOpts} className="pl-dd" />
@@ -346,7 +347,7 @@ export default function Loyalty() {
             <FilterChips ariaLabel="Type of change" items={TABS} value={tab} onChange={setTab} controls="pl-loy-list" />
             <label className="pl-search">
               {ic(Search01Icon)}
-              <input type="search" value={search} onChange={(e) => setSearch(e.target.value)}
+              <NativeInput type="search" value={search} onChange={(e) => setSearch(e.target.value)}
                 placeholder="Customer name, phone or order" aria-label="Search customer" />
             </label>
           </div>
@@ -354,7 +355,7 @@ export default function Loyalty() {
             {list.isLoading ? (
               <div className="pl-scroll" role="status" aria-busy="true">
                 <span className="ds-sr-only">Loading points history…</span>
-                <NativeTable withScroll={false} className="pl-table pl-table--loy" aria-hidden="true">
+                <NativeTable withScroll={false} className="pl-table pl-table--loy ds-mobile-rows" role="table" aria-hidden="true">
                   <thead>
                     <tr><th>Customer</th><th>What happened</th><th>Order</th><th className="r">Points</th><th className="r">Balance</th><th>When</th></tr>
                   </thead>
@@ -368,23 +369,23 @@ export default function Loyalty() {
                 description={q ? 'Try a full 10-digit phone number, a name or an order number.' : EMPTY[tab]} />
             ) : (
               <div className="pl-scroll">
-                <NativeTable withScroll={false} className="pl-table pl-table--loy">
+                <NativeTable withScroll={false} className="pl-table pl-table--loy ds-mobile-rows" role="table">
                   <thead>
                     <tr><th>Customer</th><th>What happened</th><th>Order</th><th className="r">Points</th><th className="r">Balance</th><th>When</th></tr>
                   </thead>
                   <tbody>
                     {rows.map((r) => (
                       <tr key={r.id}>
-                        <td><b>{r.customer}</b>{r.contact && <div className="pl-faint pl-small">{r.contact}</div>}</td>
-                        <td className="pl-why">{r.what}{r.reason ? <> — “{r.reason}”</> : null}</td>
-                        <td>
+                        <td className="ds-mobile-span"><b>{r.customer}</b>{r.contact && <div className="pl-faint pl-small">{r.contact}</div>}</td>
+                        <td className="pl-why ds-mobile-span" data-mobile-label="What happened">{r.what}{r.reason ? <> — “{r.reason}”</> : null}</td>
+                        <td data-mobile-label="Order">
                           {r.orderNumber
                             ? <BoardAction variant="ghost" wrapLabel={false} type="button" className="pl-link pl-mono" onClick={() => openOrder(r.orderNumber)} title="Open this order">{r.orderNumber}</BoardAction>
                             : <span className="pl-faint">—</span>}
                         </td>
-                        <td className={`r pl-pts-cell ${r.points >= 0 ? 'is-in' : 'is-out'}`}><b>{r.points >= 0 ? `+${num(r.points)}` : `−${num(-r.points)}`}</b></td>
-                        <td className="r pl-num">{num(r.balance)}</td>
-                        <td className="pl-nowrap pl-faint" title={fullDate(r.at)}>{when(r.at)}</td>
+                        <td data-mobile-label="Points" className={`r pl-pts-cell ${r.points >= 0 ? 'is-in' : 'is-out'}`}><b>{r.points >= 0 ? `+${num(r.points)}` : `−${num(-r.points)}`}</b></td>
+                        <td className="r pl-num" data-mobile-label="Balance">{num(r.balance)}</td>
+                        <td className="pl-nowrap pl-faint" data-mobile-label="When" title={fullDate(r.at)}>{when(r.at)}</td>
                       </tr>
                     ))}
                   </tbody>

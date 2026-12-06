@@ -87,12 +87,12 @@ const DateRangePicker = ({
     if (!onApply) setOpen(false);
   }
 
-  function handlePreset(getRange) {
+  function boundedPreset(getRange) {
     const range = getRange(today(TIME_ZONE));
-    commitRange({
+    return {
       start: constrain(range.start, min, max),
       end: constrain(range.end, min, max),
-    });
+    };
   }
 
   const handleApply = () => {
@@ -122,14 +122,13 @@ const DateRangePicker = ({
     >
       {label && (
         <div className="drp-label" id={labelId}>
-          {showIcon && <RiCalendarLine size={16} aria-hidden="true" />}
           <span>{label}</span>
         </div>
       )}
 
       <div className="drp-trigger-row">
         <PopoverTrigger isOpen={open && !disabled} onOpenChange={(next) => setOpen(next && !disabled)}>
-          <BoardButton variant="secondary" size="small" wrapLabel={false} className={`drp-trigger ${triggerButtonClassName}`} leadingIcon={RiCalendarLine}
+          <BoardButton variant="secondary" size="small" wrapLabel={false} className={`drp-trigger ${triggerButtonClassName}`} leadingIcon={showIcon ? RiCalendarLine : undefined}
             id={id} aria-invalid={invalid || undefined} disabled={disabled}
             aria-labelledby={label ? `${labelId} ${valueId}` : undefined}>
             <span className="drp-trigger-text" id={valueId}>
@@ -148,11 +147,16 @@ const DateRangePicker = ({
             dialogClassName="drp-board-content">
             {!single && (
               <div className="drp-presets" role="group" aria-label="Date presets">
-                {PRESETS.map(([name, getRange]) => (
-                  <BoardButton variant="ghost" size="small" key={name} className="drp-preset-btn" onClick={() => handlePreset(getRange)}>
-                    {name}
-                  </BoardButton>
-                ))}
+                {PRESETS.map(([name, getRange]) => {
+                  const range = boundedPreset(getRange);
+                  const selected = Boolean(start?.compare(range.start) === 0 && end?.compare(range.end) === 0);
+                  return (
+                    <BoardButton variant={selected ? 'secondary' : 'ghost'} size="small" key={name}
+                      aria-pressed={selected} className="drp-preset-btn" onClick={() => commitRange(range)}>
+                      {name}
+                    </BoardButton>
+                  );
+                })}
               </div>
             )}
 

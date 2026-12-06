@@ -1,3 +1,4 @@
+import InfoPopover from '../../../components/ui/InfoPopover';
 import { Checkbox } from '../../../components/base/checkbox/checkbox';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { Input, InputBase } from '../../../components/base/input/input';
@@ -296,8 +297,10 @@ export default function ProductsPage() {
       />
       <header className="pst-head">
         <div>
-          <h1 className="pst-title">Products</h1>
-          <p className="pst-sub">Stock first: see what’s running out, fix quantities right in the list, open a product only to edit its details.</p>
+          <div className="boardui-heading-with-info">
+            <h1 className="pst-title">Products</h1>
+            <InfoPopover label="About Products">Stock first: see what’s running out, fix quantities right in the list, open a product only to edit its details.</InfoPopover>
+          </div>
         </div>
         <div className="pst-head-actions">
           {canAccessView?.('pack-pricing') && (

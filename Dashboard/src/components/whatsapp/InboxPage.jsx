@@ -1,3 +1,4 @@
+import { NativeInput } from '../base/input/input';
 import { messageActionPreview } from './messageAction';
 // WhatsApp studio → Inbox.
 // Chat list (server-side search + filter chips), the open conversation, and the
@@ -1182,7 +1183,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
           <div className="wib-search">
             <HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={2} aria-hidden="true" />
             <label htmlFor="wib-q" className="wib-sr">Search all chats</label>
-            <input
+            <NativeInput
               id="wib-q" type="search" value={q} onChange={(e) => setQ(e.target.value)}
               placeholder="Search name, phone, message or order"
               autoComplete="off"
@@ -1434,7 +1435,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
                                 {tplPick.params.map((p, i) => (
                                   <label key={i} className="wib-field">
                                     <span>{p.label || `Blank ${i + 1}`}</span>
-                                    <input value={tplValues[i] ?? ''} onChange={(e) => setTplValues((v) => { const n = [...v]; n[i] = e.target.value; return n; })} />
+                                    <NativeInput value={tplValues[i] ?? ''} onChange={(e) => setTplValues((v) => { const n = [...v]; n[i] = e.target.value; return n; })} />
                                   </label>
                                 ))}
                               </div>
@@ -1687,7 +1688,7 @@ export default function InboxPage({ brandId = '', brands = [], goTo, extra, onUn
           )}
           <label className="wib-field">
             <span>Search</span>
-            <input value={productSearch} onChange={(e) => setProductSearch(e.target.value)} placeholder="Product name" />
+            <NativeInput value={productSearch} onChange={(e) => setProductSearch(e.target.value)} placeholder="Product name" />
           </label>
           <div className={`wib-product-list${productBusy && productList.length ? ' is-stale' : ''}`} aria-busy={productBusy || undefined}>
             {productBusy && !productList.length ? <SkeletonList rows={5} meta={false} className="wib-product-sk" label="Loading products…" />

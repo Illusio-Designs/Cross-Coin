@@ -1,3 +1,4 @@
+import { NativeInput } from '../base/input/input';
 import { TextareaBase } from '../base/textarea/textarea';
 import { Button as BoardAction } from '../base/buttons/button';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -267,7 +268,7 @@ export default function QuickRepliesPage({ brandId = '', brands = [], isAdmin = 
             <label className="wpb-field">Shortcut
               <span className="wpb-prefix-input">
                 <span aria-hidden="true">/</span>
-                <input className="wpb-input wpb-mono" value={form.shortcut} onChange={set('shortcut')}
+                <NativeInput className="wpb-input wpb-mono" value={form.shortcut} onChange={set('shortcut')}
                   placeholder="where" aria-label="Shortcut" autoComplete="off" maxLength={40} />
               </span>
               {keyTaken && <span className="wpb-field-err">Another quick reply already uses /{key}.</span>}
@@ -275,7 +276,7 @@ export default function QuickRepliesPage({ brandId = '', brands = [], isAdmin = 
             </label>
 
             <label className="wpb-field">Title
-              <input className="wpb-input" value={form.title} onChange={set('title')} placeholder="Where is my order" maxLength={100} />
+              <NativeInput className="wpb-input" value={form.title} onChange={set('title')} placeholder="Where is my order" maxLength={100} />
             </label>
 
             <div className="wpb-field">

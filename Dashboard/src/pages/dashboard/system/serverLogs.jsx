@@ -1,3 +1,4 @@
+import { NativeInput } from '../../../components/base/input/input';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -442,12 +443,12 @@ function SettingsTab({ data, onSaved }) {
           <Switch checked={!!f.enabled} onChange={(v) => set('enabled', v)} label="Server Watch alerts on" description="Off: problems are still logged here, nothing is sent." />
           <label className="sl-field">
             <span className="sl-lbl">Email</span>
-            <input className="sl-input" value={f.emails} onChange={(e) => set('emails', e.target.value)} placeholder="info@yourcompany.com" />
+            <NativeInput className="sl-input" value={f.emails} onChange={(e) => set('emails', e.target.value)} placeholder="info@yourcompany.com" />
             {!data.email_ready && <span className="sl-help sl-bad">Email isn’t set up on the server yet (EMAIL_USER and EMAIL_APP_PASSWORD), so only WhatsApp will be sent.</span>}
           </label>
           <label className="sl-field">
             <span className="sl-lbl">WhatsApp numbers</span>
-            <input className="sl-input" value={f.whatsapp} onChange={(e) => set('whatsapp', e.target.value)} placeholder="98765 43210" />
+            <NativeInput className="sl-input" value={f.whatsapp} onChange={(e) => set('whatsapp', e.target.value)} placeholder="98765 43210" />
             <TemplateStatus t={data.wa_template} />
           </label>
           <div className="sl-row">
@@ -459,7 +460,7 @@ function SettingsTab({ data, onSaved }) {
               options={Array.from({ length: 24 }, (_, index) => ({ value: index + 1, label: hourLabel(index + 1) }))} />
             <label className="sl-field">
               <span className="sl-lbl">Remind every (minutes)</span>
-              <input className="sl-input" type="number" min="10" value={f.remindMinutes} onChange={(e) => set('remindMinutes', e.target.value)} />
+              <NativeInput className="sl-input" type="number" min="10" value={f.remindMinutes} onChange={(e) => set('remindMinutes', e.target.value)} />
             </label>
           </div>
           <span className="sl-help">{allDay ? 'All day, every day (India time).' : `Only ${hourLabel(f.hoursFrom)} to ${hourLabel(f.hoursTo)} India time. Problems outside these hours are sent when the hours start, if still open.`}</span>
@@ -473,7 +474,7 @@ function SettingsTab({ data, onSaved }) {
           {RULES.map((r) => (
             <label key={r.key} className="sl-field">
               <span className="sl-lbl">{r.label}</span>
-              <input className="sl-input" type="number" min="0" value={f.rules[r.key]} onChange={(e) => setRule(r.key, e.target.value)} />
+              <NativeInput className="sl-input" type="number" min="0" value={f.rules[r.key]} onChange={(e) => setRule(r.key, e.target.value)} />
               <span className="sl-help">{r.help}</span>
             </label>
           ))}
@@ -522,14 +523,14 @@ export default function ServerLogs() {
     <div className="dashboard-sections obz-rep sh sl">
       <PageHeader
         title="Server logs"
-        subtitle="What each live server is doing and what went wrong. Problems are sent to you by email and WhatsApp."
+        info="What each live server is doing and what went wrong. Problems are sent to you by email and WhatsApp."
         actions={(
           <div className="sh-head-act">
             {dataUpdatedAt ? <span className="sh-small">Updated {clock(dataUpdatedAt)}</span> : null}
-            <button type="button" className="rep-chip" onClick={() => refetch()} disabled={isFetching}>
+            <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="rep-chip" onClick={() => refetch()} disabled={isFetching}>
               <HugeiconsIcon icon={RefreshIcon} size={14} strokeWidth={2} aria-hidden="true" />
               {isFetching ? 'Refreshing…' : 'Refresh'}
-            </button>
+            </BoardAction>
           </div>
         )}
       />
@@ -567,7 +568,7 @@ export default function ServerLogs() {
           {isStore && <div className="sl-range" role="group" aria-label="Store">
             <span className="sl-lbl">Store</span>
             {[{ slug: '', name: 'All stores' }, ...data.brands, { slug: '-', name: 'No store (webhooks, other)' }].map((b) => (
-              <button key={b.slug || 'all'} type="button" className={`rep-chip${brand === b.slug ? ' is-active' : ''}`} aria-pressed={brand === b.slug} onClick={() => setBrand(b.slug)}>{b.name}</button>
+              <BoardAction variant="secondary" size="small" wrapLabel={false} key={b.slug || 'all'} type="button" className={`rep-chip${brand === b.slug ? ' is-active' : ''}`} aria-pressed={brand === b.slug} onClick={() => setBrand(b.slug)}>{b.name}</BoardAction>
             ))}
           </div>}
 
@@ -578,7 +579,7 @@ export default function ServerLogs() {
 
           <div className="sl-range" role="group" aria-label="Time range">
             {RANGES.map((r) => (
-              <button key={r.h} type="button" className={`rep-chip${hours === r.h ? ' is-active' : ''}`} aria-pressed={hours === r.h} onClick={() => setHours(r.h)}>{r.label}</button>
+              <BoardAction variant="secondary" size="small" wrapLabel={false} key={r.h} type="button" className={`rep-chip${hours === r.h ? ' is-active' : ''}`} aria-pressed={hours === r.h} onClick={() => setHours(r.h)}>{r.label}</BoardAction>
             ))}
             <span className="sh-small">
               {num(data.kpis.window.requests)} requests · {num(data.kpis.window.fail5xx)} server errors · {num(data.kpis.window.rl429 + data.kpis.window.cors)} blocked
@@ -603,9 +604,9 @@ export default function ServerLogs() {
               <h3>Logged problems</h3>
               <div className="sl-filters">
                 {[['', 'All'], ['error', 'Errors'], ['warn', 'Blocked'], ['info', 'Restarts']].map(([v, l]) => (
-                  <button key={v || 'all'} type="button" className={`rep-chip${level === v ? ' is-active' : ''}`} aria-pressed={level === v} onClick={() => setLevel(v)}>{l}</button>
+                  <BoardAction variant="secondary" size="small" wrapLabel={false} key={v || 'all'} type="button" className={`rep-chip${level === v ? ' is-active' : ''}`} aria-pressed={level === v} onClick={() => setLevel(v)}>{l}</BoardAction>
                 ))}
-                <input className="sl-input sl-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={isStore ? 'Search message, path, brand' : 'Search message, path'} aria-label="Search logged problems" />
+                <NativeInput className="sl-input sl-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={isStore ? 'Search message, path, brand' : 'Search message, path'} aria-label="Search logged problems" />
               </div>
             </div>
             <EventsTable events={data.events} />

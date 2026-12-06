@@ -1,9 +1,10 @@
+import InfoPopover from '../../../components/ui/InfoPopover';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { adminApi, reportPagesService, brandService } from '../../../services';
-import { DateRangePicker, SkeletonKpis } from '../../../components/ui';
+import { DateRangePicker, Pagination, SkeletonKpis } from '../../../components/ui';
 import Dropdown from '../../../components/ui/Dropdown';
 import { PageHeader } from '../../../components/Dashboard/primitives';
 import { istDate, useReportState } from '../../../lib/reportFilters';
@@ -49,12 +50,13 @@ export default function MarketingOrdersReport() {
   const s=data?.summary;
   return <div className="dashboard-sections obz-rep">
     <PageHeader title="Marketing Orders"
+      info="Totals include all orders. One pack counts as one unit. Costs cover Meta ads. Orders use IST and spend follows Meta’s reporting day."
       actions={<div className="obz-rep-head"><Dropdown value={brandId||'all'} onChange={v=>setBrandId(v==='all'?'':v)} options={[{value:'all',label:'All brands'},...brands.map(b=>({value:b.id,label:b.display_name||b.name}))]} className="bset-brand-select"/>
         <DateRangePicker label="" inline startDate={from} endDate={to} onStartChange={setFrom} onEndChange={setTo} maxDate={istDate()}/>
         <BoardAction variant="secondary" wrapLabel={false} type="button" className="order-sync-main-btn" onClick={exportOrders} disabled={exporting||!data}>{exporting?'Exporting…':'Export orders'}</BoardAction>
         <BoardAction variant="secondary" wrapLabel={false} type="button" className="order-sync-main-btn" onClick={()=>refetch()} disabled={isFetching}>Refresh</BoardAction></div>}/>
     {exportError?<p role="alert">{exportError}</p>:null}
-    {isLoading?<SkeletonKpis count={4} label="Loading marketing orders…"/>:error?<div className="rep-state" role="alert">Could not load the report: {error.message}<button type="button" onClick={()=>refetch()}>Try again</button></div>:null}
+    {isLoading?<SkeletonKpis count={4} label="Loading marketing orders…"/>:error?<div className="rep-state" role="alert">Could not load the report: {error.message}<BoardAction variant="secondary" size="small" onClick={()=>refetch()}>Try again</BoardAction></div>:null}
     {data&&s?<>
       <div className="rep-kpis" aria-busy={isFetching||undefined}>
         {[
@@ -69,17 +71,18 @@ export default function MarketingOrdersReport() {
         {s.currencies.some(c=>c!=='INR')?<p role="status">Spend includes {s.currencies.join(', ')}. Currency amounts are not combined or converted; INR ad costs are unavailable for mixed or non-INR accounts.</p>:null}
         {!s.spendRows?<p>No Meta spend was imported for this period. A dash means unavailable, not zero cost. Use Marketing reports → Ads to check account links and sync spend.</p>:null}
       </div> : null}
-      <details className="rep-notes">
-        <summary>How Marketing Orders figures are calculated</summary>
-        <p>Totals include all orders. One pack counts as one unit. Costs cover Meta ads. Orders use IST and spend follows Meta’s reporting day.</p>
-      </details>
       <Breakdown title="By store" rows={data.brands}/><Breakdown title="By order day and store" rows={data.daily} daily/>
       <section className="rep-panel rep-panel--flush" aria-label="All marketing orders" style={{padding:0}}>
         <div className="obz-rep-head" style={{padding:16}}><h2 style={{margin:0,fontSize:16}}>Orders</h2><span>{count(data.filteredOrders)} total orders</span></div>
-        <div style={{overflow:'auto'}}><NativeTable withScroll={false} className="rep-table rep-marketing-list ds-mobile-rows" role="table"><thead><tr>{['Order','Store','Placed (IST)','Payment','Sold units','Order value','Source','Campaign'].map(label=><th key={label}>{label}</th>)}</tr></thead>
-          <tbody>{data.orders.map(order=><tr key={order.id}><td className="ds-mobile-span"><strong>{order.order_number}</strong></td><td data-mobile-label="Store">{order.brand}</td><td data-mobile-label="Placed (IST)">{dateTime(order.created_at)}</td><td data-mobile-label="Payment">{order.payment_type}</td><td data-mobile-label="Sold units">{count(order.units)}</td><td data-mobile-label="Order value">{money(order.final_amount)}</td><td data-mobile-label="Source">{order.source||'Untracked'}</td><td className="ds-mobile-span" data-mobile-label="Campaign">{order.campaign||'—'}</td></tr>)}
-            {!data.orders.length?<tr><td colSpan={8}>No orders match this period.</td></tr>:null}</tbody></NativeTable></div>
-        <div className="obz-rep-head" style={{padding:16}}><button type="button" onClick={()=>setPage(p=>p-1)} disabled={page<=1||isFetching}>Previous</button><span>Page {data.page} of {data.pages}</span><button type="button" onClick={()=>setPage(p=>p+1)} disabled={page>=data.pages||isFetching}>Next</button></div>
+        <div style={{overflow:'auto'}}><NativeTable withScroll={false} className="rep-table rep-marketing-list ds-mobile-rows" role="table"><thead><tr>{['Order','Store','Placed (IST)','Payment','Sold units','Order value','Source'].map(label=><th key={label}>{label}</th>)}</tr></thead>
+          <tbody>{data.orders.map(order=><tr key={order.id}><td className="ds-mobile-span"><strong>{order.order_number}</strong></td><td data-mobile-label="Store">{order.brand}</td><td data-mobile-label="Placed (IST)">{dateTime(order.created_at)}</td><td data-mobile-label="Payment">{order.payment_type}</td><td data-mobile-label="Sold units">{count(order.units)}</td><td data-mobile-label="Order value">{money(order.final_amount)}</td><td data-mobile-label="Source">
+            <div className="boardui-heading-with-info">
+              {order.source || 'Untracked'}
+              {order.campaign && <InfoPopover label={`Campaign for ${order.order_number}`}>{order.campaign}</InfoPopover>}
+            </div>
+          </td></tr>)}
+            {!data.orders.length?<tr><td colSpan={7}>No orders match this period.</td></tr>:null}</tbody></NativeTable></div>
+        <div className="obz-rep-head" style={{padding:16}}><Pagination currentPage={data.page} totalPages={data.pages} onPageChange={setPage} disabled={isFetching} /></div>
       </section>
     </>:null}
   </div>;

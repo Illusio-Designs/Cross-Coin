@@ -1,3 +1,5 @@
+import InfoPopover from '../ui/InfoPopover';
+import { NativeInput } from '../base/input/input';
 import { TextareaBase } from '../base/textarea/textarea';
 import FileChooser from '../ui/FileChooser';
 import { Button as BoardAction } from '../base/buttons/button';
@@ -506,8 +508,10 @@ export default function ProfilePage({ isAdmin = false, goTo, brands = [] }) {
     <div className="wpb-page wpp-page">
       <header className="wpb-head">
         <div className="wpb-head-text">
-          <h1 className="wpb-title">WhatsApp profile</h1>
-          <p className="wpb-sub">The one WhatsApp number {storesWord} share: what customers see, the keys that connect it, and whether messages get through. Admins only.</p>
+          <div className="boardui-heading-with-info">
+            <h1 className="wpb-title">WhatsApp profile</h1>
+            <InfoPopover label="About WhatsApp profile">The one WhatsApp number {storesWord} share: what customers see, the keys that connect it, and whether messages get through. Admins only.</InfoPopover>
+          </div>
         </div>
         <a className="wpb-btn wpb-btn--ghost" href={MANAGER_URL} target="_blank" rel="noopener noreferrer">
           Open WhatsApp Manager <HugeiconsIcon icon={LinkSquare02Icon} size={14} strokeWidth={2} />
@@ -626,7 +630,7 @@ export default function ProfilePage({ isAdmin = false, goTo, brands = [] }) {
                     <form className="wpp-name-form" onSubmit={sendName}>
                       <label className="wpb-field">
                         <span className="wpp-label-row"><span>New display name</span><Counter n={nameDraft.length} max={LIMITS.nameMax} /></span>
-                        <input className="wpb-input" value={nameDraft} maxLength={LIMITS.nameMax} autoFocus
+                        <NativeInput className="wpb-input" value={nameDraft} maxLength={LIMITS.nameMax} autoFocus
                           onChange={(e) => { setNameDraft(e.target.value); setNameErr(''); }} placeholder={displayName} />
                       </label>
                       <span className="wpp-small wpb-faint">
@@ -645,7 +649,7 @@ export default function ProfilePage({ isAdmin = false, goTo, brands = [] }) {
 
                 <label className="wpb-field">
                   <span className="wpp-label-row"><span>About</span><Counter n={p.about.length} max={LIMITS.about} /></span>
-                  <input className={`wpb-input${errs.about ? ' is-bad' : ''}`} value={p.about} maxLength={LIMITS.about} onChange={setField('about', LIMITS.about)} aria-invalid={!!errs.about} />
+                  <NativeInput className={`wpb-input${errs.about ? ' is-bad' : ''}`} value={p.about} maxLength={LIMITS.about} onChange={setField('about', LIMITS.about)} aria-invalid={!!errs.about} />
                   <span className={`wpp-small ${errs.about ? 't-danger' : 'wpb-faint'}`}>{errs.about || 'One short line under our name, like a status. Opening hours fit well here.'}</span>
                 </label>
 
@@ -657,12 +661,12 @@ export default function ProfilePage({ isAdmin = false, goTo, brands = [] }) {
 
                 <label className="wpb-field">
                   <span className="wpp-label-row"><span>Address</span><Counter n={p.address.length} max={LIMITS.address} /></span>
-                  <input className="wpb-input" value={p.address} maxLength={LIMITS.address} onChange={setField('address', LIMITS.address)} />
+                  <NativeInput className="wpb-input" value={p.address} maxLength={LIMITS.address} onChange={setField('address', LIMITS.address)} />
                 </label>
 
                 <div className="wpp-grid">
                   <label className="wpb-field">Email
-                    <input className={`wpb-input${errs.email ? ' is-bad' : ''}`} type="email" value={p.email} maxLength={LIMITS.email} onChange={setField('email', LIMITS.email)} aria-invalid={!!errs.email} />
+                    <NativeInput className={`wpb-input${errs.email ? ' is-bad' : ''}`} type="email" value={p.email} maxLength={LIMITS.email} onChange={setField('email', LIMITS.email)} aria-invalid={!!errs.email} />
                     <span className={`wpp-small ${errs.email ? 't-danger' : 'wpb-faint'}`}>{errs.email || 'Customers can tap it to write to us.'}</span>
                   </label>
                   <div className="wpb-field">
@@ -671,11 +675,11 @@ export default function ProfilePage({ isAdmin = false, goTo, brands = [] }) {
                     <span className="wpp-small wpb-faint">Shown under our name and used by WhatsApp search.</span>
                   </div>
                   <label className="wpb-field">Website 1
-                    <input className={`wpb-input${errs.web1 ? ' is-bad' : ''}`} value={p.web1} maxLength={LIMITS.website} onChange={setField('web1', LIMITS.website)} placeholder="https://" aria-invalid={!!errs.web1} />
+                    <NativeInput className={`wpb-input${errs.web1 ? ' is-bad' : ''}`} value={p.web1} maxLength={LIMITS.website} onChange={setField('web1', LIMITS.website)} placeholder="https://" aria-invalid={!!errs.web1} />
                     <span className={`wpp-small ${errs.web1 ? 't-danger' : 'wpb-faint'}`}>{errs.web1 || 'Usually the store homepage.'}</span>
                   </label>
                   <label className="wpb-field">Website 2
-                    <input className={`wpb-input${errs.web2 ? ' is-bad' : ''}`} value={p.web2} maxLength={LIMITS.website} onChange={setField('web2', LIMITS.website)} placeholder="https://" aria-invalid={!!errs.web2} />
+                    <NativeInput className={`wpb-input${errs.web2 ? ' is-bad' : ''}`} value={p.web2} maxLength={LIMITS.website} onChange={setField('web2', LIMITS.website)} placeholder="https://" aria-invalid={!!errs.web2} />
                     <span className={`wpp-small ${errs.web2 ? 't-danger' : 'wpb-faint'}`}>{errs.web2 || 'Optional: Instagram, or the group site.'}</span>
                   </label>
                 </div>
@@ -792,7 +796,7 @@ export default function ProfilePage({ isAdmin = false, goTo, brands = [] }) {
                     </div>
                     {isEditing && (
                       <form className="wpp-key-edit" onSubmit={(e) => { e.preventDefault(); if (keyDraft.trim() || k.optional) saveKey(k.field, keyDraft.trim()); }}>
-                        <input className="wpb-input wpb-mono wpp-grow" autoFocus
+                        <NativeInput className="wpb-input wpb-mono wpp-grow" autoFocus
                           type={isToken ? 'password' : 'text'} autoComplete={isToken ? 'new-password' : 'off'} inputMode={isToken ? undefined : 'numeric'}
                           placeholder={isToken ? 'Paste the new token (it starts with EAA…)' : 'Numbers only'} aria-label={`New ${k.label.toLowerCase()}`}
                           value={keyDraft} onChange={(e) => setKeyDraft(e.target.value)} />

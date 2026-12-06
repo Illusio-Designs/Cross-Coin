@@ -1,3 +1,5 @@
+import InfoPopover from '../../../components/ui/InfoPopover';
+import { NativeInput } from '../../../components/base/input/input';
 import { Checkbox } from '../../../components/base/checkbox/checkbox';
 import { TextareaBase } from '../../../components/base/textarea/textarea';
 import FileChooser from '../../../components/ui/FileChooser';
@@ -137,8 +139,10 @@ export default function ExceptionsDesk({ initialType = 'all', initialSearch = ''
     <div className="exc">
       <header className="exc-head">
         <div>
-          <h2 className="exc-h">Order problems</h2>
-          <p className="exc-sub">Cases that need action appear first, oldest to newest.</p>
+          <div className="boardui-heading-with-info">
+            <h2 className="exc-h">Order problems</h2>
+            <InfoPopover label="About Order problems">Cases that need action appear first, oldest to newest.</InfoPopover>
+          </div>
         </div>
         {brandFilter && <div className="exc-brand">{brandFilter}</div>}
       </header>
@@ -158,7 +162,7 @@ export default function ExceptionsDesk({ initialType = 'all', initialSearch = ''
         <section className="exc-list" aria-label="Queue">
           <div className="exc-search">
             <span className="exc-search-ic" aria-hidden="true">{ic(Search01Icon)}</span>
-            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)}
+            <NativeInput type="search" value={search} onChange={(e) => setSearch(e.target.value)}
               placeholder="Order, AWB, return no. or phone" aria-label="Search the queue" />
           </div>
           {list.isLoading ? (
@@ -486,7 +490,7 @@ function ItemPanel({ item, onChanged, onOpenOrder }) {
             {open === 'mark_done' && (
               <>
                 <label className="exc-field">What was done?
-                  <input type="text" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
+                  <NativeInput type="text" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
                 </label>
                 <ConfirmRow busy={busy} label="Mark done" onCancel={() => setOpen(null)}
                   onConfirm={() => run(() => ndrService.resolve(item.refId, note || 'Updated in iThink panel'), 'Marked done.')} />
@@ -614,7 +618,7 @@ function RefundBox({ item, amount, setAmount, amountOk, busy, setBusy, setMsg, o
   return (
     <div className="exc-refund">
       <label className="exc-field">Refund amount
-        <input type="number" inputMode="decimal" min={0.01} max={eligible} step="0.01" value={amount}
+        <NativeInput type="number" inputMode="decimal" min={0.01} max={eligible} step="0.01" value={amount}
           onChange={(e) => setAmount(e.target.value)} aria-invalid={!amountOk} className="exc-amount" />
       </label>
       <div className="exc-chips">
@@ -673,7 +677,7 @@ function ChargesEditor({ brandId, charges, onSaved }) {
   };
   const field = (k, l) => (
     <label className="exc-field exc-field--sm">{l}
-      <input type="number" min={0} step="1" value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} />
+      <NativeInput type="number" min={0} step="1" value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} />
     </label>
   );
   return (

@@ -364,7 +364,7 @@ export default function CouponReport() {
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
         <div style={{ flex: '999 1 620px', minWidth: 0, ...(dim || {}) }}>
-          <Panel flush title="Codes" subtitle="Click a code to see where its order value goes.">
+          <Panel flush title="Codes" info="Click a code to see where its order value goes.">
             <div style={{ overflowX: 'auto' }}>
               <Table
                 columns={columns}

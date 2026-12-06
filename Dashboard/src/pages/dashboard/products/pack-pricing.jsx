@@ -1,3 +1,4 @@
+import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { useEffect, useMemo, useState } from 'react';
 import { bundleService, brandService, productService } from '../../../services';
 import { showSuccess, showError } from '../../../utils/toastNotification';
@@ -148,7 +149,7 @@ export default function PackPricingManager() {
       cellStyle: { textAlign: 'right', whiteSpace: 'nowrap' },
       render: (t) => (
         <span style={dim(t)}>
-          <button onClick={() => openEdit(t)} style={btnSecondary}>Edit</button>{' '}
+          <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" onClick={() => openEdit(t)} style={btnSecondary}>Edit</BoardAction>{' '}
           <Button variant="danger" size="sm" onClick={() => setDeletePack(t)}>Delete</Button>
         </span>
       ),
@@ -162,7 +163,7 @@ export default function PackPricingManager() {
         onConfirm={() => remove(deletePack.id)} onCancel={() => setDeletePack(null)} />
       <PageHeader
         title="Pack pricing"
-        subtitle="Set buy-more-save-more packs for each product. 1 pair stays the product's own price; you set the exact total price for 2-pair, 3-pair packs, etc. A product shows the pack picker on the storefront only when it has an active pack."
+        info="Set buy-more-save-more packs for each product. 1 pair stays the product's own price; you set the exact total price for 2-pair, 3-pair packs, etc. A product shows the pack picker on the storefront only when it has an active pack."
         actions={
           <Select
             value={brandId}
@@ -242,8 +243,8 @@ export default function PackPricingManager() {
                 </>
               ) : null}
               <div style={{ flex: 1 }} />
-              {editing && <button type="button" onClick={() => { setEditing(null); setForm(emptyForm); }} className="cd-btn-ghost" style={{ padding: '8px 14px' }}>Cancel</button>}
-              <button type="submit" disabled={saving} className="cd-btn-primary" style={{ padding: '8px 16px' }}>{saving ? 'Saving…' : (editing ? 'Update pack' : 'Create pack')}</button>
+              {editing && <BoardAction variant="ghost" size="small" wrapLabel={false} type="button" onClick={() => { setEditing(null); setForm(emptyForm); }} className="cd-btn-ghost" style={{ padding: '8px 14px' }}>Cancel</BoardAction>}
+              <BoardAction variant="primary" size="small" wrapLabel={false} type="submit" disabled={saving} className="cd-btn-primary" style={{ padding: '8px 16px' }}>{saving ? 'Saving…' : (editing ? 'Update pack' : 'Create pack')}</BoardAction>
             </div>
           </form>
 
@@ -251,7 +252,7 @@ export default function PackPricingManager() {
           <Panel>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ds-color-text)' }}>Packs for this product</div>
-              {items.length > 0 && <button onClick={openCreate} className="ds-btn ds-btn--primary" style={{ padding: '6px 12px' }}>+ New pack</button>}
+              {items.length > 0 && <BoardAction variant="primary" size="small" wrapLabel={false} type="button" onClick={openCreate} className="ds-btn ds-btn--primary" style={{ padding: '6px 12px' }}>+ New pack</BoardAction>}
             </div>
             <ResponsiveTable
               columns={packColumns}
@@ -330,7 +331,7 @@ function BuildYourPackPanel({ brandId }) {
     { key: 'badge', label: 'Badge', render: (t) => <span style={dim(t)}>{t.badge || '—'}</span> },
     { key: 'active', label: 'Active', render: (t) => <Badge variant={t.is_active ? 'success' : 'default'}>{t.is_active ? 'Yes' : 'No'}</Badge> },
     { key: 'actions', label: '', headerStyle: { textAlign: 'right' }, cellStyle: { textAlign: 'right', whiteSpace: 'nowrap' },
-      render: (t) => (<span style={dim(t)}><button onClick={() => openEdit(t)} style={btnSecondary}>Edit</button>{' '}<Button variant="danger" size="sm" onClick={() => setDeleteTier(t)}>Delete</Button></span>) },
+      render: (t) => (<span style={dim(t)}><BoardAction variant="secondary" size="small" wrapLabel={false} type="button" onClick={() => openEdit(t)} style={btnSecondary}>Edit</BoardAction>{' '}<Button variant="danger" size="sm" onClick={() => setDeleteTier(t)}>Delete</Button></span>) },
   ];
 
   return (
@@ -361,8 +362,8 @@ function BuildYourPackPanel({ brandId }) {
         <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
           <Switch checked={!!form.is_active} onChange={(checked) => setForm({ ...form, is_active: checked })} label="Active" />
           <div style={{ flex: 1 }} />
-          {editing && <button type="button" onClick={() => { setEditing(null); setForm(emptyMix); }} className="cd-btn-ghost" style={{ padding: '8px 14px' }}>Cancel</button>}
-          <button type="submit" disabled={saving} className="cd-btn-primary" style={{ padding: '8px 16px' }}>{saving ? 'Saving…' : (editing ? 'Update tier' : 'Add tier')}</button>
+          {editing && <BoardAction variant="ghost" size="small" wrapLabel={false} type="button" onClick={() => { setEditing(null); setForm(emptyMix); }} className="cd-btn-ghost" style={{ padding: '8px 14px' }}>Cancel</BoardAction>}
+          <BoardAction variant="primary" size="small" wrapLabel={false} type="submit" disabled={saving} className="cd-btn-primary" style={{ padding: '8px 16px' }}>{saving ? 'Saving…' : (editing ? 'Update tier' : 'Add tier')}</BoardAction>
         </div>
       </form>
       <Panel>

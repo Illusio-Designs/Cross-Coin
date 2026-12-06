@@ -11,27 +11,34 @@
   font-size: 13px;
   font-weight: 600;
 }
-.drp-trigger-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.drp-trigger-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .drp--field { display: grid; gap: 6px; }
 .drp--field .drp-trigger { flex: 1; min-width: 0; justify-content: flex-start; }
 .drp-trigger[aria-invalid="true"] { border-color: var(--ds-color-danger); }
 
 .drp-board-popover[data-boardui-component] {
-  width: min(318px, calc(100vw - 20px));
+  width: min(340px, calc(100vw - 24px));
   z-index: 11020;
 }
-.drp-board-popover--range[data-boardui-component] { width: min(464px, calc(100vw - 20px)); }
+.drp-board-popover--range[data-boardui-component] { width: min(480px, calc(100vw - 24px)); }
 .drp-board-popover .drp-board-content {
   display: flex;
   flex-direction: row;
   align-items: flex-start;
-  gap: 10px;
-  padding: 8px;
-  max-height: min(68dvh, 480px);
+  gap: 12px;
+  padding: 10px;
+  max-height: min(76dvh, 500px);
   overflow-y: auto;
 }
-.drp-presets { display: flex; flex: 0 0 120px; flex-direction: column; gap: 4px; }
-.drp-presets .drp-preset-btn { justify-content: flex-start; }
+.drp-presets {
+  display: grid;
+  flex: 0 0 132px;
+  gap: 4px;
+  padding-inline-end: 10px;
+  border-inline-end: 1px solid var(--ds-color-border-soft);
+}
+.drp-presets .drp-preset-btn { width: 100%; justify-content: flex-start; }
+.drp-presets .drp-preset-btn[aria-pressed="true"] { font-weight: 650; }
 .drp-cal-wrap { flex: 1; min-width: 0; display: flex; justify-content: center; }
 .drp-board-calendar { max-width: 100%; }
 .drp-board-calendar .bui-month-panel { width: min(100%, 296px); }
@@ -39,7 +46,15 @@
 
 @media (max-width: 540px) {
   .drp-board-popover .drp-board-content { flex-direction: column; align-items: stretch; }
-  .drp-presets { flex: 0 0 auto; flex-direction: row; flex-wrap: wrap; }
-  .drp-board-popover--range[data-boardui-component] { width: min(338px, calc(100vw - 20px)); }
+  .drp-presets {
+    flex: 0 0 auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-inline-end: 0;
+    padding-block-end: 8px;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--ds-color-border-soft);
+  }
+  .drp-presets .drp-preset-btn { justify-content: center; }
+  .drp-board-popover--range[data-boardui-component] { width: min(340px, calc(100vw - 24px)); }
   .drp-board-calendar .bui-month-panel table { --bui-calendar-spacing: clamp(3px, 1.3vw, 6px); }
 }

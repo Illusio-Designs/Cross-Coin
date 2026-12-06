@@ -1,3 +1,5 @@
+import InfoPopover from '../ui/InfoPopover';
+import { NativeInput } from '../base/input/input';
 /*
  * Website — one layout for Sliders, Blog, Photos and Policies:
  * pick the store, search, see what's live as cards, edit in a side panel.
@@ -89,8 +91,10 @@ export default function WebsiteShell({ tab = 'sliders' }) {
       <div className="dashboard-sections web">
         <header className="web-head">
           <div className="web-head-text">
-            <h1 className="web-title">Website</h1>
-            <p className="web-sub">Sliders, blog, photos and policies in one place: pick the store, see what's live, edit in the side panel.</p>
+            <div className="boardui-heading-with-info">
+              <h1 className="web-title">Website</h1>
+              <InfoPopover label="About Website">Sliders, blog, photos and policies in one place: pick the store, see what's live, edit in the side panel.</InfoPopover>
+            </div>
           </div>
         </header>
         <WebGridSkeleton label="Loading website…" />
@@ -110,8 +114,10 @@ export default function WebsiteShell({ tab = 'sliders' }) {
     <div className="dashboard-sections web">
       <header className="web-head">
         <div className="web-head-text">
-          <h1 className="web-title">Website</h1>
-          <p className="web-sub">Sliders, blog, photos and policies in one place: pick the store, see what's live, edit in the side panel.</p>
+          <div className="boardui-heading-with-info">
+            <h1 className="web-title">Website</h1>
+            <InfoPopover label="About Website">Sliders, blog, photos and policies in one place: pick the store, see what's live, edit in the side panel.</InfoPopover>
+          </div>
         </div>
         {action && (action.htmlFor
           ? <label htmlFor={action.htmlFor} className={`web-btn web-btn--primary${action.busy ? ' is-busy' : ''}`} aria-disabled={action.busy || undefined}>{action.label}</label>
@@ -130,8 +136,8 @@ export default function WebsiteShell({ tab = 'sliders' }) {
           )}
           <label className="web-search">
             <HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={2} />
-            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" aria-label="Search" />
-            {search && <button type="button" className="web-search-x" aria-label="Clear search" onClick={() => setSearch('')}><HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={2} /></button>}
+            <NativeInput type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" aria-label="Search" />
+            {search && <BoardAction variant="ghost" size="xs" wrapLabel={false} type="button" className="web-search-x" aria-label="Clear search" onClick={() => setSearch('')}><HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={2} /></BoardAction>}
           </label>
         </div>
       </div>

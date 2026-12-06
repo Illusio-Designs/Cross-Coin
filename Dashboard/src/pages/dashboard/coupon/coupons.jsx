@@ -1,3 +1,4 @@
+import { NativeInput } from '../../../components/base/input/input';
 import { Checkbox } from '../../../components/base/checkbox/checkbox';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
@@ -280,7 +281,7 @@ function Picker({ kind, label, value, onChange, error }) {
         </div>
       )}
       <div className="cpn-pick">
-        <input id={id} type="search" value={q} autoComplete="off" placeholder={kind === 'category' ? 'Search categories…' : 'Search products…'}
+        <NativeInput id={id} type="search" value={q} autoComplete="off" placeholder={kind === 'category' ? 'Search categories…' : 'Search products…'}
           aria-invalid={!!error || undefined} aria-expanded={open} aria-controls={`${id}-list`}
           onFocus={() => setOpen(true)} onChange={(e) => { setQ(e.target.value); setOpen(true); }}
           onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); } }} />
@@ -325,12 +326,12 @@ function StepsEditor({ type, tiers, onChange, error }) {
         <div key={i} className="cpn-step">
           <label>
             <span>{isQty ? 'Buy' : 'Spend ₹'}</span>
-            <input type="number" inputMode="numeric" min="1" value={t.min} onChange={(e) => set(i, 'min', e.target.value)} aria-label={`Step ${i + 1}: ${isQty ? 'items' : 'cart amount'}`} />
+            <NativeInput type="number" inputMode="numeric" min="1" value={t.min} onChange={(e) => set(i, 'min', e.target.value)} aria-label={`Step ${i + 1}: ${isQty ? 'items' : 'cart amount'}`} />
             {isQty && <span>items or more</span>}
           </label>
           <label>
             <span>get ₹</span>
-            <input type="number" inputMode="numeric" min="1" value={t.discount} onChange={(e) => set(i, 'discount', e.target.value)} aria-label={`Step ${i + 1}: rupees off`} />
+            <NativeInput type="number" inputMode="numeric" min="1" value={t.discount} onChange={(e) => set(i, 'discount', e.target.value)} aria-label={`Step ${i + 1}: rupees off`} />
             <span>off</span>
           </label>
           {tiers.length > 1 && (
@@ -424,7 +425,7 @@ function CouponPanel({ open, initial, brands, onClose, onSaved }) {
         <div className="cpn-grid">
           <div className="cpn-field">
             <label htmlFor="cpn-code">Code</label>
-            <input id="cpn-code" className="cpn-mono" value={f.code} maxLength={32} aria-invalid={!!errors.code || undefined}
+            <NativeInput id="cpn-code" className="cpn-mono" value={f.code} maxLength={32} aria-invalid={!!errors.code || undefined}
               onChange={(e) => set('code', e.target.value.toUpperCase().replace(/\s+/g, ''))} placeholder="DIWALI30" />
             {fieldErr('code')}
           </div>
@@ -436,7 +437,7 @@ function CouponPanel({ open, initial, brands, onClose, onSaved }) {
           {(f.type === 'percentage' || f.type === 'fixed') && (
             <div className="cpn-field">
               <label htmlFor="cpn-value">{f.type === 'percentage' ? 'Percent off' : 'Rupees off'}</label>
-              <input id="cpn-value" type="number" inputMode="decimal" min="1" max={f.type === 'percentage' ? 100 : undefined}
+              <NativeInput id="cpn-value" type="number" inputMode="decimal" min="1" max={f.type === 'percentage' ? 100 : undefined}
                 value={f.value} onChange={(e) => set('value', e.target.value)} aria-invalid={!!errors.value || undefined} />
               {fieldErr('value')}
             </div>
@@ -444,7 +445,7 @@ function CouponPanel({ open, initial, brands, onClose, onSaved }) {
           {f.type === 'percentage' && (
             <div className="cpn-field">
               <label htmlFor="cpn-max">Most it can take off (₹)</label>
-              <input id="cpn-max" type="number" inputMode="numeric" min="1" value={f.maxDiscount} placeholder="No cap"
+              <NativeInput id="cpn-max" type="number" inputMode="numeric" min="1" value={f.maxDiscount} placeholder="No cap"
                 onChange={(e) => set('maxDiscount', e.target.value)} aria-invalid={!!errors.maxDiscount || undefined} />
               {fieldErr('maxDiscount')}
             </div>
@@ -455,7 +456,7 @@ function CouponPanel({ open, initial, brands, onClose, onSaved }) {
 
           <div className="cpn-field">
             <label htmlFor="cpn-min">Minimum order (₹)</label>
-            <input id="cpn-min" type="number" inputMode="numeric" min="0" value={f.minPurchase} placeholder="No minimum"
+            <NativeInput id="cpn-min" type="number" inputMode="numeric" min="0" value={f.minPurchase} placeholder="No minimum"
               onChange={(e) => set('minPurchase', e.target.value)} aria-invalid={!!errors.minPurchase || undefined} />
             {fieldErr('minPurchase')}
           </div>
@@ -495,13 +496,13 @@ function CouponPanel({ open, initial, brands, onClose, onSaved }) {
 
           <div className="cpn-field">
             <label htmlFor="cpn-per">Uses per customer</label>
-            <input id="cpn-per" type="number" inputMode="numeric" min="1" value={f.perUserLimit} placeholder="No limit"
+            <NativeInput id="cpn-per" type="number" inputMode="numeric" min="1" value={f.perUserLimit} placeholder="No limit"
               onChange={(e) => set('perUserLimit', e.target.value)} aria-invalid={!!errors.perUserLimit || undefined} />
             {fieldErr('perUserLimit')}
           </div>
           <div className="cpn-field">
             <label htmlFor="cpn-total">Total uses</label>
-            <input id="cpn-total" type="number" inputMode="numeric" min="1" value={f.usageLimit} placeholder="No limit"
+            <NativeInput id="cpn-total" type="number" inputMode="numeric" min="1" value={f.usageLimit} placeholder="No limit"
               onChange={(e) => set('usageLimit', e.target.value)} aria-invalid={!!errors.usageLimit || undefined} />
             {fieldErr('usageLimit')}
             {isEdit && f.usageCount > 0 && <span className="cpn-hint">Used {plural(f.usageCount, 'time')} so far.</span>}
@@ -532,7 +533,7 @@ function CouponPanel({ open, initial, brands, onClose, onSaved }) {
 
           <div className="cpn-field cpn-span">
             <label htmlFor="cpn-desc">Offer text in the store’s offers list (optional)</label>
-            <input id="cpn-desc" value={f.description} maxLength={500} onChange={(e) => set('description', e.target.value)} placeholder="e.g. Diwali sale — 30% off prepaid orders" />
+            <NativeInput id="cpn-desc" value={f.description} maxLength={500} onChange={(e) => set('description', e.target.value)} placeholder="e.g. Diwali sale — 30% off prepaid orders" />
           </div>
         </div>
         <div className="cpn-sees" aria-live="polite">Customer sees: <b>{customerSees(f, brands)}</b></div>
@@ -727,7 +728,7 @@ export default function Coupons() {
         <label className="cpn-search">
           <span className="ds-sr-only">Search code</span>
           {ic(Search01Icon)}
-          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search code or offer text" />
+          <NativeInput type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search code or offer text" />
         </label>
       </div>
 
@@ -735,7 +736,7 @@ export default function Coupons() {
         {list.isLoading ? (
           <div className="cpn-scroll" role="status" aria-busy="true">
             <span className="ds-sr-only">Loading coupons…</span>
-            <NativeTable withScroll={false} className="cpn-table" aria-hidden="true">
+            <NativeTable withScroll={false} className="cpn-table ds-mobile-rows" role="table" aria-hidden="true">
               {tableHead}
               <tbody><SkeletonTableRows rows={8} cols={9} /></tbody>
             </NativeTable>
@@ -749,22 +750,22 @@ export default function Coupons() {
             action={!debounced && (tab === 'all' || tab === 'live') ? <Button onClick={() => openNew()}>+ New coupon</Button> : null} />
         ) : (
           <div className="cpn-scroll" style={list.isFetching ? DIM : undefined}>
-            <NativeTable withScroll={false} className="cpn-table">
+            <NativeTable withScroll={false} className="cpn-table ds-mobile-rows" role="table">
               {tableHead}
               <tbody>
                 {coupons.map((c) => (
                   <tr key={c.id}>
-                    <td><b className="cpn-mono">{c.code}</b><div className="cpn-sub">{statePill(c)}</div></td>
-                    <td className="cpn-gives">{givesText(c)}<div className="cpn-sub cpn-faint">{ruleText(c)}</div></td>
-                    <td>{c.brands.length ? shortList(c.brands.map((b) => b.name)) : 'All stores'}</td>
-                    <td>{c.usedBy.length
+                    <td className="ds-mobile-span"><b className="cpn-mono">{c.code}</b><div className="cpn-sub">{statePill(c)}</div></td>
+                    <td className="cpn-gives" data-mobile-label="Offer">{givesText(c)}<div className="cpn-sub cpn-faint">{ruleText(c)}</div></td>
+                    <td data-mobile-label="Stores">{c.brands.length ? shortList(c.brands.map((b) => b.name)) : 'All stores'}</td>
+                    <td data-mobile-label="Used by">{c.usedBy.length
                       ? c.usedBy.map((u) => <div key={u.key + u.text} className={u.enabled ? '' : 'cpn-faint'}>{u.text}</div>)
                       : <span className="cpn-faint">—</span>}</td>
-                    <td className="r">{num(c.stats.used)}{c.usageCount > c.stats.used && <div className="cpn-sub cpn-faint">{num(c.usageCount)} all time</div>}</td>
-                    <td className="r">{c.stats.used ? inr(c.stats.discount) : <span className="cpn-faint">—</span>}</td>
-                    <td className="r"><b>{c.stats.used ? inr(c.stats.sales) : <span className="cpn-faint">—</span>}</b></td>
-                    <td className="cpn-faint cpn-nowrap">{endsText(c)}</td>
-                    <td className="r">
+                    <td className="r" data-mobile-label="Used">{num(c.stats.used)}{c.usageCount > c.stats.used && <div className="cpn-sub cpn-faint">{num(c.usageCount)} all time</div>}</td>
+                    <td className="r" data-mobile-label="Discount">{c.stats.used ? inr(c.stats.discount) : <span className="cpn-faint">—</span>}</td>
+                    <td className="r" data-mobile-label="Sales"><b>{c.stats.used ? inr(c.stats.sales) : <span className="cpn-faint">—</span>}</b></td>
+                    <td className="cpn-faint cpn-nowrap" data-mobile-label="Ends">{endsText(c)}</td>
+                    <td className="r ds-mobile-span ds-mobile-actions">
                       <Button size="sm" variant="secondary" onClick={() => openEdit(c.id, c)} loading={opening === c.id} aria-label={`Edit ${c.code}`}>Edit</Button>
                     </td>
                   </tr>

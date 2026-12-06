@@ -1,3 +1,4 @@
+import { NativeInput } from '../base/input/input';
 import { TextareaBase } from '../base/textarea/textarea';
 import FileChooser from '../ui/FileChooser';
 // Website → Blog: posts (and their categories) per store.
@@ -221,11 +222,11 @@ function Posts({ brands, brand, brandId, q, registerAction }) {
       {form && !form.loading && !loadingPost && (
         <>
           <WebField label="Title" htmlFor="bp-title">
-            <input id="bp-title" className="web-input" value={form.title} onChange={(e) => set('title', e.target.value)} placeholder="How to pick sports socks" />
+            <NativeInput id="bp-title" className="web-input" value={form.title} onChange={(e) => set('title', e.target.value)} placeholder="How to pick sports socks" />
           </WebField>
           <div className="web-2col">
             <WebField label="Written by" htmlFor="bp-author">
-              <input id="bp-author" className="web-input" value={form.author_name} onChange={(e) => set('author_name', e.target.value)} placeholder="Kiran" />
+              <NativeInput id="bp-author" className="web-input" value={form.author_name} onChange={(e) => set('author_name', e.target.value)} placeholder="Kiran" />
             </WebField>
             <WebField label="Status" htmlFor="bp-status">
               <Select value={form.status} onChange={(v) => set('status', v)} options={[
@@ -244,7 +245,7 @@ function Posts({ brands, brand, brandId, q, registerAction }) {
           </WebField>
           <WebField label="Tags" htmlFor="bp-tag">
             <div className="web-inline">
-              <input id="bp-tag" className="web-input" value={tagInput} onChange={(e) => setTagInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addTag(); } }} placeholder="Type a tag and press Enter" />
+              <NativeInput id="bp-tag" className="web-input" value={tagInput} onChange={(e) => setTagInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addTag(); } }} placeholder="Type a tag and press Enter" />
               <BoardAction variant="secondary" wrapLabel={false} type="button" className="web-btn" onClick={addTag}>Add</BoardAction>
             </div>
             {form.tags.length > 0 && (
@@ -277,7 +278,7 @@ function Posts({ brands, brand, brandId, q, registerAction }) {
                   <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-icon-btn" aria-label="Remove section" disabled={form.sections.length === 1} onClick={() => set('sections', form.sections.filter((_, j) => j !== i))}><HugeiconsIcon icon={Delete02Icon} size={15} strokeWidth={2} /></BoardAction>
                 </span>
               </div>
-              <input className="web-input" aria-label={`Section ${i + 1} heading`} value={sec.heading || ''} onChange={(e) => setSection(i, 'heading', e.target.value)} placeholder="Section heading" />
+              <NativeInput className="web-input" aria-label={`Section ${i + 1} heading`} value={sec.heading || ''} onChange={(e) => setSection(i, 'heading', e.target.value)} placeholder="Section heading" />
               <Editor value={sec.content || ''} onChange={(v) => setSection(i, 'content', v)} placeholder="Write this section…" headingBase={2} />
             </div>
           ))}
@@ -289,7 +290,7 @@ function Posts({ brands, brand, brandId, q, registerAction }) {
               <div className="web-fp-product">
                 <Select options={productOpts} value={fp.product_id} onChange={(v) => setFp(i, 'product_id', v)} searchable placeholder={products && products.length ? 'Pick a product' : 'Loading products…'} />
               </div>
-              <input className="web-input" aria-label="Short label" value={fp.lifestyle_tag} onChange={(e) => setFp(i, 'lifestyle_tag', e.target.value)} placeholder="Label, e.g. For runners" />
+              <NativeInput className="web-input" aria-label="Short label" value={fp.lifestyle_tag} onChange={(e) => setFp(i, 'lifestyle_tag', e.target.value)} placeholder="Label, e.g. For runners" />
               <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="web-icon-btn" aria-label="Remove product" onClick={() => set('featured_products', form.featured_products.filter((_, j) => j !== i))}><HugeiconsIcon icon={Delete02Icon} size={15} strokeWidth={2} /></BoardAction>
             </div>
           ))}
@@ -297,7 +298,7 @@ function Posts({ brands, brand, brandId, q, registerAction }) {
 
           <h3 className="web-h3">Google search</h3>
           <WebField label="Title in Google" htmlFor="bp-mt">
-            <input id="bp-mt" className="web-input" value={form.seo.meta_title} onChange={(e) => setSeo('meta_title', e.target.value)} placeholder={form.title || 'Defaults to the post title'} />
+            <NativeInput id="bp-mt" className="web-input" value={form.seo.meta_title} onChange={(e) => setSeo('meta_title', e.target.value)} placeholder={form.title || 'Defaults to the post title'} />
             <SeoLengthMeter value={form.seo.meta_title || ''} type="title" />
           </WebField>
           <WebField label="Description in Google" htmlFor="bp-md" error={form.status === 'published' && !form.seo.meta_description.trim() ? 'Missing — Google will pick random text from the post.' : null}>
@@ -308,7 +309,7 @@ function Posts({ brands, brand, brandId, q, registerAction }) {
             <summary>More search and sharing settings</summary>
             {SEO_FIELDS.map(([k, label]) => (
               <WebField key={k} label={label} htmlFor={`bp-${k}`}>
-                <input id={`bp-${k}`} className="web-input" value={form.seo[k]} onChange={(e) => setSeo(k, e.target.value)} />
+                <NativeInput id={`bp-${k}`} className="web-input" value={form.seo[k]} onChange={(e) => setSeo(k, e.target.value)} />
               </WebField>
             ))}
           </details>
@@ -415,7 +416,7 @@ function Categories({ q, registerAction }) {
       {form && (
         <>
           <WebField label="Name" htmlFor="bc-name">
-            <input id="bc-name" className="web-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Sock care" />
+            <NativeInput id="bc-name" className="web-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Sock care" />
           </WebField>
           <WebField label="Description" htmlFor="bc-desc">
             <TextareaBase id="bc-desc" rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />

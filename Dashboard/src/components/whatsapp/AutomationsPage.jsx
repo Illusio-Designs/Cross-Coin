@@ -1,3 +1,4 @@
+import InfoPopover from '../ui/InfoPopover';
 import { Button as BoardAction } from '../base/buttons/button';
 import { NativeTable } from '../base/table/table';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -183,11 +184,13 @@ export default function AutomationsPage({ brandId = '', brands = [], isAdmin = f
     <div className="wpa-page">
       <header className="wpa-head">
         <div className="wpa-head-text">
-          <h1 className="wpa-title">Automatic messages</h1>
-          <p className="wpa-sub">
-            Every message the stores send by themselves, whether WhatsApp has approved its template, and what it
-            achieved in the last {periodLabel}{brandName ? ` for ${brandName}` : ''}.
-          </p>
+          <div className="boardui-heading-with-info">
+            <h1 className="wpa-title">Automatic messages</h1>
+            <InfoPopover label="About Automatic messages">
+              Every message the stores send by themselves, whether WhatsApp has approved its template, and what it
+              achieved in the last {periodLabel}{brandName ? ` for ${brandName}` : ''}.
+              </InfoPopover>
+          </div>
         </div>
         <div className="wpa-head-actions">
           <div className="wpa-tabs" role="group" aria-label="Period">

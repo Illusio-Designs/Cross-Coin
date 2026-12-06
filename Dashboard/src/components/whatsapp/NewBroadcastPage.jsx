@@ -1,3 +1,5 @@
+import InfoPopover from '../ui/InfoPopover';
+import { NativeInput } from '../base/input/input';
 import { Button as BoardAction } from '../base/buttons/button';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Time } from '@internationalized/date';
@@ -251,8 +253,10 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
     <div className="wpa-page">
       <header className="wpa-head">
         <div className="wpa-head-text">
-          <h1 className="wpa-title">New broadcast</h1>
-          <p className="wpa-sub">Pick who gets it, the approved template, and when. Customers who replied STOP are always left out.</p>
+          <div className="boardui-heading-with-info">
+            <h1 className="wpa-title">New broadcast</h1>
+            <InfoPopover label="About New broadcast">Pick who gets it, the approved template, and when. Customers who replied STOP are always left out.</InfoPopover>
+          </div>
         </div>
         {typeof goTo === 'function' && (
           <BoardAction variant="secondary" wrapLabel={false} type="button" className="wpa-back" onClick={() => goTo('broadcasts')}>
@@ -310,7 +314,7 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
               {(templates || []).length > 8 && (
                 <div className="wpa-search">
                   <HugeiconsIcon icon={Search01Icon} size={15} strokeWidth={2} />
-                  <input type="search" className="wpa-input" placeholder="Search templates" aria-label="Search templates"
+                  <NativeInput type="search" className="wpa-input" placeholder="Search templates" aria-label="Search templates"
                     value={tplQuery} onChange={(e) => setTplQuery(e.target.value)} />
                 </div>
               )}
@@ -349,7 +353,7 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
             {tpl?.fields.map((field, index) => field.auto ? null : (
               <div key={index} className="wpa-field">
                 <label htmlFor={`wpa-nb-param-${index}`}>{field.label}</label>
-                <input id={`wpa-nb-param-${index}`} className="wpa-input" type={field.mediaType ? 'url' : 'text'} value={values[index] || ''}
+                <NativeInput id={`wpa-nb-param-${index}`} className="wpa-input" type={field.mediaType ? 'url' : 'text'} value={values[index] || ''}
                   onChange={(event) => {
                     const value = event.target.value;
                     setValues((current) => Object.assign([...current], { [index]: value }));
@@ -358,7 +362,7 @@ export default function NewBroadcastPage({ brandId = '', brands = [], isAdmin = 
             ))}
             <div className="wpa-field">
               <label htmlFor="wpa-nb-name">Broadcast name <span className="wpa-faint">(only your team sees this)</span></label>
-              <input id="wpa-nb-name" className="wpa-input" value={name} maxLength={120}
+              <NativeInput id="wpa-nb-name" className="wpa-input" value={name} maxLength={120}
                 placeholder="e.g. Diwali sale — 30% off"
                 onChange={(e) => { setName(e.target.value); setNameTouched(true); }} />
             </div>

@@ -14,11 +14,13 @@ function alignment(column) {
   return column.align ? `tbl-align-${column.align}` : '';
 }
 
+const isActionsColumn = (column) => column.actions || column.header === 'Actions';
+
 export default function Table({
   columns = [], data = [], onRowClick, sortable = false, selectable = false,
   selectedRows = [], onSelectionChange, loading = false, emptyMessage = 'No data available',
   className = '', size = 'md', variant = 'default', stickyHeader = false,
-  getRowStyle, getRowClassName, cardOnMobile = false, rowKey = 'id',
+  getRowStyle, getRowClassName, cardOnMobile = true, rowKey = 'id',
   skeletonRows = 6, loadingLabel = 'Loading…', keepSelectionOnMobile = false,
   selectionLabel = 'Select all rows', getSelectionLabel, ...props
 }) {
@@ -73,7 +75,7 @@ export default function Table({
             const canSort = sortable && column.sortable !== false && !firstLoad;
             return (
               <th key={id} scope="col" aria-sort={canSort ? direction || 'none' : undefined}
-                className={['tbl-header-cell', alignment(column), column.width && 'tbl-fixed-width'].filter(Boolean).join(' ')}
+                className={['tbl-header-cell', alignment(column), column.width && 'tbl-fixed-width', isActionsColumn(column) && 'tbl-actions-col'].filter(Boolean).join(' ')}
                 style={column.headerStyle || (column.width ? { width: column.width } : undefined)}>
                 {canSort ? (
                   <button type="button" className="tbl-header-content boardui-sort-column"
@@ -92,7 +94,7 @@ export default function Table({
             <tr key={`loading-${index}`} className="tbl-row sk-tr">
               {Boolean(selectable) && <td className="tbl-cell tbl-select-col"><Skeleton w={14} h={14} /></td>}
               {columns.map((column, columnIndex) => (
-                <td key={columnIndex} className={['tbl-cell', alignment(column)].join(' ')}>
+                  <td key={columnIndex} className={['tbl-cell', alignment(column), isActionsColumn(column) && 'tbl-actions-col'].filter(Boolean).join(' ')}>
                   <Skeleton h={12} w={SKELETON_WIDTHS[(index + columnIndex) % SKELETON_WIDTHS.length]} />
                 </td>
               ))}
@@ -119,7 +121,7 @@ export default function Table({
                   </td>
                 )}
                 {columns.map((column, columnIndex) => (
-                  <td key={columnIndex} className={['tbl-cell', alignment(column)].join(' ')}
+                  <td key={columnIndex} className={['tbl-cell', alignment(column), isActionsColumn(column) && 'tbl-actions-col'].filter(Boolean).join(' ')}
                     data-label={typeof column.header === 'string' ? column.header : undefined} style={column.cellStyle}>
                     {column.cell
                       ? column.cell({ ...row, rowIndex: index, value: columnValue(column, row) })

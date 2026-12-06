@@ -1,3 +1,4 @@
+import InfoPopover from '../ui/InfoPopover';
 import { Button as BoardAction } from '../base/buttons/button';
 import { NativeTable } from '../base/table/table';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -255,8 +256,10 @@ export default function BroadcastsPage({ brandId = '', brands = [], isAdmin = fa
     <div className="wpa-page">
       <header className="wpa-head">
         <div className="wpa-head-text">
-          <h1 className="wpa-title">Broadcasts</h1>
-          <p className="wpa-sub">One message to many customers. Each row shows who got it, who read it and what it sold.</p>
+          <div className="boardui-heading-with-info">
+            <h1 className="wpa-title">Broadcasts</h1>
+            <InfoPopover label="About Broadcasts">One message to many customers. Each row shows who got it, who read it and what it sold.</InfoPopover>
+          </div>
         </div>
         <div className="wpa-head-actions">
           <BoardAction variant="secondary" wrapLabel={false} type="button" className="wpa-btn" onClick={load} disabled={loading} aria-label="Refresh">
@@ -307,7 +310,7 @@ export default function BroadcastsPage({ brandId = '', brands = [], isAdmin = fa
         ) : first ? (
           <div className="wpa-scroll" role="status" aria-busy="true">
             <span className="ds-sr-only">Loading broadcasts…</span>
-            <NativeTable withScroll={false} className="wpa-tbl wpa-tbl--mid" style={{ minWidth: 960 }} aria-hidden="true">
+            <NativeTable withScroll={false} className="wpa-tbl wpa-tbl--mid ds-mobile-rows" role="table" aria-hidden="true">
               {TABLE_HEAD}
               <tbody><SkeletonTableRows rows={6} cols={8} /></tbody>
             </NativeTable>
@@ -328,7 +331,7 @@ export default function BroadcastsPage({ brandId = '', brands = [], isAdmin = fa
           </div>
         ) : (
           <div className="wpa-scroll">
-            <NativeTable withScroll={false} className="wpa-tbl wpa-tbl--mid" style={{ minWidth: 960 }}>
+            <NativeTable withScroll={false} className="wpa-tbl wpa-tbl--mid ds-mobile-rows" role="table">
               {TABLE_HEAD}
               <tbody>
                 {visible.map((b) => {
@@ -338,24 +341,24 @@ export default function BroadcastsPage({ brandId = '', brands = [], isAdmin = fa
                   const orders = toNum(b.orders);
                   return (
                     <tr key={b.id}>
-                      <td>
+                      <td className="ds-mobile-span">
                         <span className="wpa-cell-name">{b.name}</span>
                         <div className="wpa-cell-sub">{b.template_name} · {brandName(b.brand_id)}</div>
                       </td>
-                      <td className="wpa-cell-soft">
+                      <td className="wpa-cell-soft" data-mobile-label="Audience">
                         {audienceText(b)}{total ? ` · ${num(total)}` : ''}
                       </td>
-                      <td>
+                      <td data-mobile-label="Status">
                         <span className={`wpa-pill wpa-pill--${meta.cls}`}>{meta.label}</span>
                         <div className="wpa-cell-sub">{whenText(b, b._bucket)}</div>
                       </td>
-                      <td className="r">{notYet ? '—' : num(b.sent_count)}</td>
-                      <td className="r">{notYet ? '—' : num(b.delivered)}</td>
-                      <td className="r">{notYet ? '—' : num(b.read)}</td>
-                      <td className="r">
+                      <td className="r" data-mobile-label="Sent">{notYet ? '—' : num(b.sent_count)}</td>
+                      <td className="r" data-mobile-label="Delivered">{notYet ? '—' : num(b.delivered)}</td>
+                      <td className="r" data-mobile-label="Read">{notYet ? '—' : num(b.read)}</td>
+                      <td className="r" data-mobile-label="Orders and sales">
                         <b>{notYet || orders === null ? '—' : `${num(orders)} · ${inr(b.sales)}`}</b>
                       </td>
-                      <td className="r">{actionCell(b)}</td>
+                      <td className="r ds-mobile-span ds-mobile-actions">{actionCell(b)}</td>
                     </tr>
                   );
                 })}

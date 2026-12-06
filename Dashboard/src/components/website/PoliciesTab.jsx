@@ -1,3 +1,4 @@
+import { NativeInput } from '../base/input/input';
 // Website → Policies: returns, shipping, privacy, terms — shared by every
 // store or written for one. The returns policy is checked against the real
 // return window.
@@ -153,7 +154,7 @@ export default function PoliciesTab({ brands, brand, brandId, q, registerAction 
             </p>
           )}
           <WebField label="Title" htmlFor="po-title" hint="The page address comes from the title.">
-            <input id="po-title" className="web-input" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Returns & refunds" />
+            <NativeInput id="po-title" className="web-input" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Returns & refunds" />
           </WebField>
           {!form.id && (
             <WebField label="For" htmlFor="po-scope">
@@ -177,7 +178,7 @@ export default function PoliciesTab({ brands, brand, brandId, q, registerAction 
         <label htmlFor="po-gstin" className="web-label">Company GSTIN <span className="web-muted">— one value for every store, fills {'{{GSTIN}}'} in policies</span></label>
         <div className="web-inline">
           {gstinReady
-            ? <input id="po-gstin" className="web-input web-mono" value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} placeholder="24ABCDE1234F1Z5" maxLength={32} />
+            ? <NativeInput id="po-gstin" className="web-input web-mono" value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} placeholder="24ABCDE1234F1Z5" maxLength={32} />
             : <Skeleton className="web-gstin-sk" h={38} r={10} />}
           <BoardAction variant="secondary" wrapLabel={false} type="button" className="web-btn" onClick={saveGstin} disabled={!gstinReady || gstinBusy || gstin.trim() === gstinSaved}>{gstinBusy ? 'Saving…' : 'Save GSTIN'}</BoardAction>
         </div>

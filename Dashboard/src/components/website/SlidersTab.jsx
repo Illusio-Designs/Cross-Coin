@@ -1,3 +1,4 @@
+import { NativeInput } from '../base/input/input';
 import { TextareaBase } from '../base/textarea/textarea';
 import FileChooser from '../ui/FileChooser';
 // Website → Sliders: homepage slides per store, with schedule window and order.
@@ -176,14 +177,14 @@ export default function SlidersTab({ brands, brand, brandId, q, registerAction }
             {(form.image || form.imageUrl) ? <img src={imgUrl || form.imageUrl} alt="" /> : <span>Desktop picture</span>}
           </div>
           <WebField label="Title" htmlFor="sl-title">
-            <input id="sl-title" className="web-input" value={form.title} onChange={(e) => set('title', e.target.value)} placeholder="Diwali sale" />
+            <NativeInput id="sl-title" className="web-input" value={form.title} onChange={(e) => set('title', e.target.value)} placeholder="Diwali sale" />
           </WebField>
           <WebField label="Text under the title" htmlFor="sl-desc">
             <TextareaBase id="sl-desc" rows={3} value={form.description} onChange={(e) => set('description', e.target.value)} placeholder="Up to 30% off on every pack" />
           </WebField>
           <div className="web-2col">
             <WebField label="Button text" htmlFor="sl-btn">
-              <input id="sl-btn" className="web-input" value={form.buttonText} onChange={(e) => set('buttonText', e.target.value)} placeholder="Shop now" />
+              <NativeInput id="sl-btn" className="web-input" value={form.buttonText} onChange={(e) => set('buttonText', e.target.value)} placeholder="Shop now" />
             </WebField>
             <WebField label="Button opens" htmlFor="sl-cat" hint="A category page">
               <Select id="sl-cat" value={form.categoryId} onChange={(v) => set('categoryId', v ?? '')} searchable={categories.length > 8} placeholder="No link"

@@ -1,3 +1,5 @@
+import InfoPopover from '../ui/InfoPopover';
+import { NativeInput } from '../base/input/input';
 import { parseTime } from '@internationalized/date';
 import { TimeField } from '../base/time-field/time-field';
 import { TextareaBase } from '../base/textarea/textarea';
@@ -325,8 +327,10 @@ export default function SettingsPage({ brandId = '', brands = [], isAdmin = fals
     <div className="wpb-page wpb-page--narrow">
       <header className="wpb-head">
         <div className="wpb-head-text">
-          <h1 className="wpb-title">WhatsApp settings</h1>
-          <p className="wpb-sub">Is the number healthy, are messages coming in, and a quick way to test. Admins only.</p>
+          <div className="boardui-heading-with-info">
+            <h1 className="wpb-title">WhatsApp settings</h1>
+            <InfoPopover label="About WhatsApp settings">Is the number healthy, are messages coming in, and a quick way to test. Admins only.</InfoPopover>
+          </div>
         </div>
         <BoardAction variant="secondary" size="small" wrapLabel={false} type="button" className="wpb-btn wpb-btn--ghost wpb-btn--sm" onClick={loadHealth} disabled={healthLoading}>
           <HugeiconsIcon icon={RefreshIcon} size={14} strokeWidth={2} /> {healthLoading ? 'Checking…' : 'Check again'}
@@ -369,7 +373,7 @@ export default function SettingsPage({ brandId = '', brands = [], isAdmin = fals
               <label className="wpb-field wpb-grow">To
                 <span className="wpb-prefix-input">
                   <span aria-hidden="true">+91</span>
-                  <input className="wpb-input wpb-mono" value={testPhone} inputMode="numeric" maxLength={11} placeholder="98765 43210"
+                  <NativeInput className="wpb-input wpb-mono" value={testPhone} inputMode="numeric" maxLength={11} placeholder="98765 43210"
                     aria-label="Phone number" onChange={(e) => { setTestPhone(e.target.value.replace(/\D/g, '').slice(0, 10)); setTestResult(null); }} />
                 </span>
               </label>
@@ -514,7 +518,7 @@ export default function SettingsPage({ brandId = '', brands = [], isAdmin = fals
                   ))}
                 </div>
                 <form className="wpb-form-row wpb-form-row--tight" onSubmit={addWord}>
-                  <input className="wpb-input wpb-grow" value={wordInput} onChange={(e) => setWordInput(e.target.value)} placeholder="Add a word, e.g. BAND KARO" aria-label="New opt-out word" maxLength={40} />
+                  <NativeInput className="wpb-input wpb-grow" value={wordInput} onChange={(e) => setWordInput(e.target.value)} placeholder="Add a word, e.g. BAND KARO" aria-label="New opt-out word" maxLength={40} />
                   <BoardAction variant="secondary" wrapLabel={false} type="submit" className="wpb-btn wpb-btn--ghost" disabled={!wordInput.trim() || !!savingKey}>{savingKey === 'words' ? 'Saving…' : 'Add'}</BoardAction>
                 </form>
               </>

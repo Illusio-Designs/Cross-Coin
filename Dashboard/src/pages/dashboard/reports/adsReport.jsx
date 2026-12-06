@@ -309,7 +309,7 @@ function DiagnosisPanel({ diagnosis, showSpend }) {
   if (!diagnosis || !diagnosis.length) return null;
   const allOk = diagnosis.every((d) => d.step === 'ok');
   return (
-    <Panel title={allOk ? 'Orders match their ads' : 'Why orders don’t match'} subtitle="For each store: every step an order needs to be matched to Meta spend, counted on this period. The first step that shows 0 is what to fix.">
+    <Panel title={allOk ? 'Orders match their ads' : 'Why orders don’t match'} info="For each store: every step an order needs to be matched to Meta spend, counted on this period. The first step that shows 0 is what to fix.">
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {diagnosis.map((d) => (
           <div key={d.brandId} style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingBottom: 12, borderBottom: '1px solid var(--ds-color-border)' }}>
@@ -608,7 +608,7 @@ export default function AdsReport() {
             {section === 'overview' ? <>
               {platform === 'all' ? <h2 className={styles.platformHeading}>Meta</h2> : null}
               {summary}
-              <Panel title="Spend and delivered sales" subtitle="Spend by Meta reporting day. Sales by the date the order was placed.">
+              <Panel title="Spend and delivered sales" info="Spend by Meta reporting day. Sales by the date the order was placed.">
                 {chart}
               </Panel>
               <details className="rep-notes">
@@ -661,7 +661,7 @@ export default function AdsReport() {
             </> : null}
 
             {section === 'tracking' ? <>
-              <Panel title="Needs tracking tags" subtitle="Spend and orders that can’t be joined up yet.">
+              <Panel title="Needs tracking tags" info="Spend and orders that can’t be joined up yet.">
                 {first ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}><Skeleton w="70%" h={12} /><Skeleton w="90%" h={12} /><Skeleton w="60%" h={12} /></div>
                 ) : !untagged.length && !noSpend.length ? (

@@ -3331,7 +3331,6 @@
 .ord-toolbar .sl-search-input { width: 100%; }
 .ord-toolbar .drp { padding: 0; }
 .ord-results-count { padding: 9px 12px; margin: 0; color: var(--ds-color-text-muted); font-size: 12px; }
-.ord-stage { display: grid; gap: 4px; justify-items: start; }
 .ord-selection { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 @media (max-width: 640px) {
   .ord-toolbar .sl-search-wrap, .ord-toolbar-right { flex-basis: 100%; }

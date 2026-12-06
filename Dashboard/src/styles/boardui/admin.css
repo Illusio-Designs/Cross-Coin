@@ -305,10 +305,7 @@ html[data-boardui-admin] .ds-stat { border-radius: var(--radius-2xl); }
 .boardui-workspace-page {
   min-width: 0;
   min-height: calc(100dvh - var(--dh-h) - 28px);
-  padding: clamp(16px, 2.2vw, 32px);
-  border: 1px solid var(--ds-color-border);
-  border-radius: var(--radius-2xl);
-  background: var(--color-background-full);
+  padding: clamp(12px, 1.5vw, 24px);
 }
 
 html[data-boardui-admin] [data-boardui-component] .boardui-choice-trigger {
@@ -711,4 +708,69 @@ html[data-boardui-admin] [data-boardui-command-overlay] input[type="search"] {
 }
 html[data-boardui-admin] [data-boardui-command-overlay] [role="search"]:focus-within {
   border-color: var(--color-border-focus-ring);
+}
+.boardui-heading-with-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-width: 0;
+}
+
+.boardui-info-trigger { vertical-align: middle; }
+.boardui-info-content { color: var(--ds-color-text); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.boardui-info-content p { margin: 0; }
+
+.boardui-row-actions,
+.bui-table :is(.sl-actions, .cust-actions, .ds-mobile-actions) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  gap: var(--ds-space-2);
+  white-space: nowrap;
+}
+
+.boardui-row-actions > * { flex-shrink: 0; }
+.boardui-row-actions > span { display: inline-flex; align-items: center; }
+.boardui-row-actions button { height: 32px; min-height: 32px; }
+.tbl .tbl-actions-col { width: 1%; text-align: right; white-space: nowrap; }
+.tbl-actions-col .tbl-header-content { justify-content: flex-end; }
+.bui-table :is(th, td):not(.tbl-actions-col) { overflow-wrap: anywhere; }
+.bui-table.tbl th:not(.tbl-actions-col) { white-space: normal; }
+.bui-table[class] .tbl-header-cell { letter-spacing: .04em; }
+.ord-compact-table .tbl-cell { vertical-align: middle; }
+.ord-fulfilment { display: grid; gap: 4px; }
+.ord-fulfilment-status { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.ord-tracking-summary > span { font-family: var(--ds-font-mono); }
+
+@media (max-width: 768px) {
+  .tbl.tbl--auto tbody td.tbl-actions-col { width: auto; }
+}
+
+html[data-boardui-admin] input[data-boardui-native-input] {
+  box-sizing: border-box;
+  min-height: var(--ds-control-height);
+  border: 1px solid var(--color-border-button-default);
+  border-radius: var(--radius-2lg);
+  background: var(--color-background-tertiary-default);
+  color: var(--color-text-primary);
+}
+
+input[data-boardui-native-input] { padding-inline: 8px; }
+
+html[data-boardui-admin] :is(.web-search, .pl-search, .wpa-search, .wpb-search, .sl-search-wrap, .rvw-search, .cpn-search) input[data-boardui-native-input] {
+  min-height: 0;
+  border: 0;
+  background: transparent;
+}
+
+html[data-boardui-admin] input[data-boardui-native-input]:focus-visible {
+  outline: 2px solid var(--color-border-focus-ring);
+  outline-offset: 1px;
+}
+
+html[data-boardui-admin] input[data-boardui-native-input][aria-invalid="true"] {
+  border-color: var(--ds-color-danger);
+  background: var(--color-background-tertiary-error);
 }

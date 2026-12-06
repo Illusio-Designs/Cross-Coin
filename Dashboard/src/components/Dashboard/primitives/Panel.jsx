@@ -14,10 +14,12 @@
  */
 
 import clsx from './_clsx';
+import InfoPopover from '../../ui/InfoPopover';
 
 export default function Panel({
   title,
   subtitle,
+  info,
   actions,
   children,
   flush = false,
@@ -29,12 +31,15 @@ export default function Panel({
       className={clsx('ds-card', flush && 'ds-card--flush', className)}
       {...rest}
     >
-      {(title || actions) && (
+      {(title || actions || info) && (
         <header
           className="ds-card__header"
         >
           <div>
-            {title && <h2 className="ds-card__title">{title}</h2>}
+            <div className="boardui-heading-with-info">
+              {title && <h2 className="ds-card__title">{title}</h2>}
+              <InfoPopover label={typeof title === 'string' ? `About ${title}` : 'About this section'}>{info}</InfoPopover>
+            </div>
             {subtitle && <div className="ds-card__subtitle">{subtitle}</div>}
           </div>
           {actions && <div className="ds-card__actions">{actions}</div>}

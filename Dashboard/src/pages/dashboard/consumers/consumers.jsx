@@ -1,3 +1,4 @@
+import { NativeInput } from '../../../components/base/input/input';
 import { Button as BoardAction } from '../../../components/base/buttons/button';
 import { NativeTable } from '../../../components/base/table/table';
 import { useEffect, useState } from "react";
@@ -207,7 +208,7 @@ export default function Consumers() {
     <div className="dashboard-sections obz-rep cust">
       <PageHeader
         title="Customers"
-        subtitle="Everyone who bought or signed up — registered, guest and leads — with what they’re worth. Click a name for the full profile."
+        info="Everyone who bought or signed up — registered, guest and leads — with what they’re worth. Click a name for the full profile."
         actions={isAdmin ? (
           <BoardAction variant="secondary" wrapLabel={false} type="button" className="cust-btn" onClick={download} disabled={downloading || !total}>
             {IC.download}<span>{downloading ? "Preparing…" : "Download this list"}</span>
@@ -233,7 +234,7 @@ export default function Consumers() {
       <div className="cust-controls">
         <label className="cust-search">
           {IC.search}
-          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)}
+          <NativeInput type="search" value={search} onChange={(e) => setSearch(e.target.value)}
             placeholder="Name, phone, email or order number" aria-label="Search customers" />
         </label>
         <Dropdown
