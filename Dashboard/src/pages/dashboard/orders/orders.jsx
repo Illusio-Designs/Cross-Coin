@@ -77,7 +77,8 @@ function parseTab(v) {
 const orderWaybill = (row) => String(row.Shipment?.waybill || '').trim() || String(row.shipping_waybill || row.Shipment?.tracking_number || row.tracking_number || '').trim();
 
 const needsIThinkBookingReview = (error) => /partially saved|^iThink (?:did not confirm an AWB|issued AWB|booking retry )|^iThink returned no other eligible courier service/i.test(error || '');
-const isPincodeServiceabilityIssue = (error) => /pincode serviceability error|(?:not|non)[\s-]*serviceable|unserviceable|no eligible ithink courier|no eligible courier|no other eligible courier service/i.test(error || '');
+const recipientAddressUnavailable = /no shipping services available for (?:the )?recipient address/i;
+const isPincodeServiceabilityIssue = (error) => recipientAddressUnavailable.test(error || '') || /pincode serviceability error|(?:not|non)[\s-]*serviceable|unserviceable|no eligible ithink courier|no eligible courier|no other eligible courier service/i.test(error || '');
 const hasPincodeServiceabilityIssue = (order) => isPincodeServiceabilityIssue(order.shipping_sync_error || order.Shipment?.sync_error);
 
 function pincodeServiceabilityNotice(order) {
@@ -85,6 +86,9 @@ function pincodeServiceabilityNotice(order) {
     const pin = String(order.ShippingAddress?.pincode || '').trim();
     const pinText = /^\d{6}$/.test(pin) ? `Delivery pincode ${pin}` : 'Delivery pincode';
     const review = needsIThinkBookingReview(error);
+    if (recipientAddressUnavailable.test(error) && !review) {
+        return 'The selected courier had no shipping service for this address. Check available couriers to see which other services can take this shipment.';
+    }
     return `iThink reported ${pinText.toLowerCase()} as not serviceable. Open iThink to check serviceability for this route.${review ? ' Check for an existing AWB before custom booking.' : ' Use Custom booking to choose an available courier.'}`;
 }
 

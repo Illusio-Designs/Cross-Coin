@@ -25,6 +25,7 @@ const order = {
   ShippingAddress: { pincode: '422010' },
 };
 const rejected = { success: false, courierRejected: true, error: 'Route rejected by carrier' };
+const amazonNoService = 'Amazon Logistics Error : No shipping services available for recipient address. Please verify address or contact support. (A-306)';
 const matrix = {
   data: {
     422010: {
@@ -89,6 +90,32 @@ test('checks both pincodes and books a matrix courier when the selected courier 
     ['xpressbees', 'surface'], ['delhivery', 'surface'], ['delhivery', 'air'],
   ]);
   expect(result).toMatchObject({ success: true, courier: 'Delhivery Air', result: { waybill: 'AWB2' } });
+});
+
+test('uses the next eligible courier when a selected Amazon service rejects a prepaid address with A-306', async () => {
+  const delivery = { data: { 422010: {
+    Amazon: { mode: 'Surface', prepaid: 'Y' },
+    Xpressbees: { mode: 'Surface', prepaid: 'Y' },
+  } } };
+  const pickup = { data: { 363641: { Amazon: { pickup: 'Y' }, Xpressbees: { pickup: 'Y' } } } };
+  const provider = Object.assign(new IThinkService(), providerWith([], delivery, pickup));
+  jest.spyOn(provider, 'initialize').mockResolvedValue(undefined);
+  jest.spyOn(provider, 'validateOrderData').mockImplementation(() => {});
+  jest.spyOn(provider, 'formatOrderDataForIThink').mockReturnValue({ data: { shipments: [{ pin: '422010' }] } });
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  provider.axiosInstance = { post: jest.fn()
+    .mockResolvedValueOnce({ status: 200, data: { status: 'error', data: { 1: { status: 'error', remark: amazonNoService } } } })
+    .mockResolvedValueOnce({ status: 200, data: { status: 'success', data: { 1: { status: 'success', waybill: '1234567890' } } } }) };
+  const book = jest.spyOn(shipping, 'enhancedSyncSingleOrder').mockImplementation(
+    (candidate, _transaction, service, _providerName, logistics, s_type) => service.createForwardOrder({
+      orderId: candidate.order_number, customer_PinCode: candidate.ShippingAddress.pincode, logistics, s_type,
+    }),
+  );
+
+  const result = await shipping.autoSelectCourierWithFallback({ ...order, payment_type: 'prepaid' }, provider, null, { logistics: 'amazon' });
+
+  expect(result).toMatchObject({ success: true, result: { waybill: '1234567890' }, selection: { courier: 'xpressbees/surface' } });
+  expect(book.mock.calls.map((call) => call.slice(-2))).toEqual([['amazon', 'surface'], ['xpressbees', 'surface']]);
 });
 
 test('checks the matrix when the rate endpoint lists carriers that cannot carry this payment mode', async () => {
@@ -258,6 +285,7 @@ test('the actual queue processor runs manual selections through iThink fallback'
 test.each([
   { remark: '422010 is non-serviceable pincode', expected: { courierRejected: true, requiresReview: false } },
   { remark: '422010 is non serviceable pincode', expected: { courierRejected: true, requiresReview: false } },
+  { remark: `${amazonNoService} Shipment might have been partially saved.`, expected: { courierRejected: false, requiresReview: true } },
   {
     remark: "Delhivery Logistics Error : Crashing while saving package due to exception '422010 is non serviceable pincode'. Package might have been partially saved.",
     expected: { courierRejected: false, requiresReview: true },

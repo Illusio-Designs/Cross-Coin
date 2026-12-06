@@ -4,7 +4,7 @@ const { getCourierPriority } = require('./iThinkPincodePriority.js');
 
 const tokens = (raw) => String(raw || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
 const yes = (value) => ['yes', 'y', '1', 'true'].includes(String(value).trim().toLowerCase());
-const isCourierRouteRejection = (message) => /(?:not|non)[\s-]*(?:servic[e]?able|deliverable)|unserviceable|(?:route|pincode|courier|service|cod|prepaid)[^.;]{0,65}\b(?:not available|not supported)|does not (?:serve|support)/i.test(String(message || ''));
+const isCourierRouteRejection = (message) => /(?:not|non)[\s-]*(?:servic[e]?able|deliverable)|unserviceable|no shipping services available for (?:the )?recipient address|(?:route|pincode|courier|service|cod|prepaid)[^.;]{0,65}\b(?:not available|not supported)|does not (?:serve|support)/i.test(String(message || ''));
 const ITHINK_RECOVERY_ORDER_STATES = ['confirmed', 'processing'];
 const recoveryPattern = /^iThink booking retry (queued|running|failed) at ([^ ]+)\. Skipped service: ([\w /-]+)\. (.*)$/is;
 const recoveryState = (message) => String(message || '').match(recoveryPattern);
