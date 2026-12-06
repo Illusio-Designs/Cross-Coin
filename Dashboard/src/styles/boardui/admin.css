@@ -759,11 +759,13 @@ html[data-boardui-admin] input[data-boardui-native-input] {
 
 input[data-boardui-native-input] { padding-inline: 8px; }
 
-html[data-boardui-admin] :is(.web-search, .pl-search, .wpa-search, .wpb-search, .sl-search-wrap, .rvw-search, .cpn-search) input[data-boardui-native-input] {
+html[data-boardui-admin] :is(.web-search, .pl-search, .wpa-search, .wpb-search, .rvw-search, .cpn-search) input[data-boardui-native-input] {
   min-height: 0;
   border: 0;
   background: transparent;
 }
+
+.sl-search-wrap input[data-boardui-native-input] { padding-inline: 34px 12px; }
 
 html[data-boardui-admin] input[data-boardui-native-input]:focus-visible {
   outline: 2px solid var(--color-border-focus-ring);
