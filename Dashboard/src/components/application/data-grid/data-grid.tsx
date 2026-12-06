@@ -63,6 +63,13 @@ export interface DataGridProps<T extends object> {
   resultsLabel?: string;
   defaultCompact?: boolean;
   minScrollableWidth?: number;
+  searchValue?: string;
+  onSearchChange?: (value: string) => void;
+  searchPlaceholder?: string;
+  onOpenFilters?: () => void;
+  externalFilterCount?: number;
+  toolbarExtras?: ReactNode;
+  selectionActions?: ReactNode;
 }
 
 type Range = { anchor: GridCell; focus: GridCell };
@@ -185,6 +192,7 @@ export function DataGrid<T extends object>({
   selectedRowIds, onSelectedRowIdsChange, getSelectionLabel, getRowClassName, resultsLabel = "Total results",
   defaultCompact = false, minScrollableWidth = 96, exportFileName = "data-grid.csv",
   emptyState = "No matching rows. Try another search or clear your filters.",
+  searchValue, onSearchChange, searchPlaceholder, onOpenFilters, externalFilterCount = 0, toolbarExtras, selectionActions,
 }: DataGridProps<T>) {
   const direction = useDirection();
   const reducedMotion = useReducedMotion();
@@ -195,6 +203,7 @@ export function DataGrid<T extends object>({
   const summaryRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<Record<string, string>>({});
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [hidden, setHidden] = useState(() => new Set<string>(columns.filter((column) => column.hiddenByDefault).map((column) => column.key)));
   const [widths, setWidths] = useState<Record<string, number>>({});
   const [sort, setSort] = useState<{ key: string; descending: boolean } | null>(null);
@@ -485,8 +494,9 @@ export function DataGrid<T extends object>({
             <span className="text-body-medium text-text-primary">{visibleSelected.toLocaleString()} {visibleSelected === 1 ? "row selected" : "rows selected"}</span>
             <TooltipTrigger><Focusable><CloseButton size="2xs" aria-label="Clear row selection" onClick={() => setSelectedRows(new Set())} /></Focusable><Tooltip>Clear row selection</Tooltip></TooltipTrigger>
           </div>
-          <div className="ms-auto flex items-center gap-1.5">
-            <GridAction label="Delete selected rows" icon={RiDeleteBinLine} disabled={!onDataChange} onClick={deleteSelectedRows} />
+          <div className="ms-auto flex flex-wrap items-center gap-1.5">
+            {selectionActions}
+            {onDataChange && <GridAction label="Delete selected rows" icon={RiDeleteBinLine} onClick={deleteSelectedRows} />}
             <GridAction label="Copy selected rows" icon={RiFileCopyLine} disabled={!exportColumns.length} onClick={copySelectedRows} />
             <GridAction label="Export" icon={RiDownload2Line} disabled={!exportColumns.length} onClick={exportCsv} />
           </div>
@@ -496,12 +506,23 @@ export function DataGrid<T extends object>({
             <span data-grid-row-count className="whitespace-nowrap text-body-medium text-text-primary">{rows.length.toLocaleString()} {rows.length === 1 ? "row" : "rows"}</span>
           </div>
           <div className="order-3 ms-auto flex basis-full flex-wrap items-center justify-end gap-1.5 sm:order-2 sm:basis-auto sm:flex-1 sm:flex-nowrap">
-            <TooltipTrigger><Focusable><Button variant="secondary" size="small" iconOnly leadingIcon={RiArrowGoBackLine} aria-label="Undo edit" disabled={!history.undo.length || !onDataChange} onClick={() => travelHistory(true)} /></Focusable><Tooltip>Undo</Tooltip></TooltipTrigger>
-            <TooltipTrigger><Focusable><Button variant="secondary" size="small" iconOnly leadingIcon={RiArrowGoForwardLine} aria-label="Redo edit" disabled={!history.redo.length || !onDataChange} onClick={() => travelHistory(false)} /></Focusable><Tooltip>Redo</Tooltip></TooltipTrigger>
-            <div className="mx-1 h-5 w-px bg-separator-border" />
-            <Dropdown>
-              <GridMenuTrigger label="Filter" icon={RiFilter3Line} count={filterCount} />
+            {onDataChange && <>
+              <GridAction label="Undo edit" icon={RiArrowGoBackLine} disabled={!history.undo.length} onClick={() => travelHistory(true)} />
+              <GridAction label="Redo edit" icon={RiArrowGoForwardLine} disabled={!history.redo.length} onClick={() => travelHistory(false)} />
+              <div className="mx-1 h-5 w-px bg-separator-border" />
+            </>}
+            {toolbarExtras}
+            <Dropdown isOpen={filtersOpen} onOpenChange={setFiltersOpen}>
+              <GridMenuTrigger label="Filter" icon={RiFilter3Line} count={filterCount + externalFilterCount} />
               <DropdownPopover aria-label="Filter rows" className="w-72 p-1" dialogClassName="gap-0.5">
+                {onOpenFilters && (
+                  <DropdownGroup label="All orders">
+                    <DropdownItem className={compactMenuItem} onSelect={() => { setFiltersOpen(false); onOpenFilters(); }}>
+                      Order filters and sorting
+                    </DropdownItem>
+                  </DropdownGroup>
+                )}
+                {onOpenFilters && <div className="px-2 pt-1 text-body-2-regular text-text-secondary">Filter this page</div>}
                 <GridFilters columns={filterColumns} options={filterOptions} filters={filters} onChange={(next) => { setFilters(next); resetScroll(); }} />
               </DropdownPopover>
             </Dropdown>
@@ -523,7 +544,13 @@ export function DataGrid<T extends object>({
             </Dropdown>
             <TooltipTrigger><Focusable><Button variant="secondary" size="small" iconOnly leadingIcon={RiDownload2Line} aria-label="Export" disabled={!rows.length || !exportColumns.length} onClick={exportCsv} /></Focusable><Tooltip>Export</Tooltip></TooltipTrigger>
           </div>
-          <Input aria-label={`Search ${label} on this page`} placeholder="Search this page" leadingIcon={RiSearchLine} value={query} onChange={(value) => { setQuery(value); resetScroll(); }} className="order-2 ms-auto w-40 min-w-24 flex-1 sm:order-3 sm:w-56 sm:flex-none" fieldClassName="rounded-full bg-background-secondary-default ring-0" />
+          <Input aria-label={onSearchChange ? `Search ${label}` : `Search ${label} on this page`}
+            placeholder={searchPlaceholder ?? "Search this page"} leadingIcon={RiSearchLine} value={searchValue ?? query}
+            onChange={(value) => {
+              if (onSearchChange) onSearchChange(value); else setQuery(value);
+              resetScroll();
+            }} className="order-2 ms-auto w-40 min-w-24 flex-1 sm:order-3 sm:w-56 sm:flex-none"
+            fieldClassName="rounded-full bg-background-secondary-default ring-0" />
         </GridToolbarContent>}
         </AnimatePresence>
       </div>

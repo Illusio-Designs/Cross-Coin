@@ -1,6 +1,5 @@
 import { DataGrid } from '../../../components/application/data-grid/data-grid';
 import InfoPopover from '../../../components/ui/InfoPopover';
-import { NativeInput } from '../../../components/base/input/input';
 import { Checkbox } from '../../../components/base/checkbox/checkbox';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import ActionMenu from '../../../components/ui/ActionMenu';
@@ -30,7 +29,7 @@ import { PageHeader, StatGrid, StatTile, ResponsiveTable } from '../../../compon
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
     ViewIcon, Tick02Icon, RefreshIcon, Location01Icon, File01Icon,
-    Cancel01Icon, Delete02Icon, Search01Icon, FilterIcon, Download04Icon, Calendar03Icon,
+    Cancel01Icon, Delete02Icon, Download04Icon, Calendar03Icon,
     Package01Icon, UserIcon, PencilEdit02Icon, Calendar01Icon,
     DeliveryTruck01Icon, Alert02Icon, LinkSquare02Icon, WhatsappIcon, Add01Icon
 } from '@hugeicons/core-free-icons';
@@ -906,7 +905,6 @@ const Orders = ({ initialTab } = {}) => {
         return () => activeOrdersRequest.current?.abort();
     }, [fetchOrders, currentPage, statusFilter]);
 
-    const handleSearchChange = (e) => setFilterValue(e.target.value);
 
     const highlightRow = (orderId) => {
         setHighlightedRows(prev => new Set(prev).add(orderId));
@@ -1209,7 +1207,7 @@ const Orders = ({ initialTab } = {}) => {
                             disabled={s.primary.disabled} onClick={(e) => { e.stopPropagation(); s.primary.onClick(); }}>
                             {s.primary.label}
                         </Button>
-                        <ActionMenu label="More actions" menuLabel="Order actions" className="order-action-btn" contextMenu items={menu} />
+                        <ActionMenu label="More actions" menuLabel="Order actions" contextMenu items={menu} />
                     </div>
                 );
             },
@@ -1412,49 +1410,10 @@ const Orders = ({ initialTab } = {}) => {
                         ]} action={<Button size="sm" variant="secondary" onClick={() => openDesk('ndr')}>Review failed deliveries</Button>} />
                     )}
 
-                    {statusFilter !== 'problems' && <div className="ord-toolbar" data-boardui-component="" role="group" aria-label="Order list filters">
-                        <div className="sl-search-wrap">
-                            <span className="sl-search-icon" aria-hidden="true"><HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={2} /></span>
-                            <NativeInput type="search" className="sl-search-input" placeholder="Order, customer, AWB, payment ID" aria-label="Search orders"
-                                value={filterValue} onChange={handleSearchChange} />
-                        </div>
-                        <div className="ord-toolbar-right">
-                            <DateRangePicker label="" startDate={statsStartDate} endDate={statsEndDate}
-                                onStartChange={setStatsStartDate} onEndChange={setStatsEndDate}
-                                onClear={() => { setStatsStartDate(''); setStatsEndDate(''); }} inline />
-                            <Button variant="secondary"
-                                onClick={() => setLiveUpdates((v) => !v)}
-                                aria-pressed={liveUpdates} aria-label="Live updates"
-                                title={liveUpdates ? 'Live updates on — the table auto-refreshes' : 'Live updates paused — the table won’t move under you'}>
-                                <span style={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: liveUpdates ? 'var(--ds-color-success)' : 'var(--ds-color-text-faint)' }} />
-                                {liveUpdates ? 'Live' : 'Paused'}
-                            </Button>
-                            <Button variant="secondary" onClick={() => setFilterOpen(true)}
-                                icon={<HugeiconsIcon icon={FilterIcon} size={16} strokeWidth={2} />}>Filter</Button>
-                        </div>
-                        {selectedOrders.size > 0 && (
-                            <div className="ord-selection" role="group" aria-label="Selected order actions">
-                                <span style={{ fontSize: '.8rem', fontWeight: 600, color: 'var(--ds-color-text-muted)' }}>{selectedOrders.size} selected</span>
-                                <Button variant="secondary" onClick={handleBulkDownload}
-                                    loading={isDownloadingBulk} loadingText="Downloading…" disabled={!selectedWithLabel.length}
-                                    icon={<HugeiconsIcon icon={Download04Icon} size={16} strokeWidth={2} />}
-                                    title={selectedWithLabel.length ? 'One PDF with every selected label' : 'None of the selected orders has a label yet'}>
-                                    {`Labels (${selectedWithLabel.length})`}
-                                </Button>
-                                {selectedToConfirm.length > 0 && (
-                                    <Button onClick={handleBulkConfirm} loading={bulkConfirming} loadingText="Confirming…">
-                                        { `Confirm ${selectedToConfirm.length}` }
-                                    </Button>
-                                )}
-                                <Button variant="quiet" onClick={() => setSelectedOrders(new Set())}>Clear</Button>
-                            </div>
-                        )}
-                    </div>}
-
                 </div>{/* end orders-header-container */}
 
                 {/* ── Filters drawer (right aside panel) ── */}
-                <Modal isOpen={filterOpen} onClose={() => setFilterOpen(false)} title="Filters" size="sm"
+                <Modal isOpen={filterOpen} onClose={() => setFilterOpen(false)} title="Order filters" size="sm"
                     footer={
                         <>
                             <Button variant="secondary" onClick={() => {
@@ -1513,52 +1472,59 @@ const Orders = ({ initialTab } = {}) => {
                             options={[{ value: 'all', label: 'All brands' }, ...brands.map((b) => ({ value: String(b.id), label: b.display_name || b.name }))]} />}
                         onOpenOrder={(no) => { setStatusFilter('all'); setFilterValue(no); setCurrentPage(1); }} />
                 ) : (
-                /* Table Section */
-                <section className="sl-table-wrap" aria-label="Orders table">
-                    {!loading && totalOrders > 0 && (
-                        <p className="ord-results-count">{totalOrders.toLocaleString('en-IN')} matching {totalOrders === 1 ? 'order' : 'orders'}</p>
-                    )}
-                    {/* Keep the grid mounted during a page request so column and density settings survive. */}
-                    {!loading && orders.length === 0 ? (
-                        <div className="sl-empty" role="status" aria-label="No orders">
-                            <div className="sl-empty-icon" aria-hidden="true">
-                                <HugeiconsIcon icon={Package01Icon} size={40} strokeWidth={1.5} />
-                            </div>
-                            <p>No orders found.</p>
-                        </div>
-                    ) : (
-                        <>
-                            <div
-                                role="region"
-                                aria-label="Orders results"
-                                aria-live="polite"
-                                aria-busy={loading}
-                                className={loading && orders.length > 0 ? 'ord-table-busy' : undefined}
-                            >
-                                <DataGrid
-                                    aria-label="Orders"
-                                    className="ord-data-grid"
-                                    data={gridRows}
-                                    columns={columns}
-                                    getRowId={getOrderGridRowId}
-                                    height={Math.max(100, Math.min(440, gridRows.length * 44))}
-                                    minScrollableWidth={184}
-                                    selectedRowIds={new Set([...selectedOrders].map(String))}
-                                    onSelectedRowIdsChange={(ids) => setSelectedOrders(new Set(orders.filter((order) => ids.has(String(order.id))).map((order) => order.id)))}
-                                    getSelectionLabel={({ reference }) => `Select ${reference}`}
-                                    getRowClassName={({ order }) => highlightedRows.has(order.id) ? 'ord-grid-updated' : undefined}
-                                    resultsLabel="Results on this page"
-                                    exportFileName="orders-current-page.csv"
-                                    emptyState={loading ? 'Loading orders…' : undefined}
-                                />
-                            </div>
-                            {totalOrders > itemsPerPage && (
-                                <nav className="sl-pagination" aria-label="Orders table pagination">
-                                    <Pagination currentPage={currentPage} totalPages={totalPages}
-                                        onPageChange={(page) => setCurrentPage(page)} />
-                                </nav>
+                <section aria-label="Orders results and pagination" aria-busy={loading || undefined}>
+                    <DataGrid
+                        aria-label="Orders"
+                        className="ord-data-grid"
+                        data={gridRows}
+                        columns={columns}
+                        getRowId={getOrderGridRowId}
+                        height={Math.max(100, Math.min(440, gridRows.length * 44))}
+                        minScrollableWidth={184}
+                        selectedRowIds={new Set([...selectedOrders].map(String))}
+                        onSelectedRowIdsChange={(ids) => setSelectedOrders(new Set(orders.filter((order) => ids.has(String(order.id))).map((order) => order.id)))}
+                        getSelectionLabel={({ reference }) => `Select ${reference}`}
+                        getRowClassName={({ order }) => highlightedRows.has(order.id) ? 'ord-grid-updated' : undefined}
+                        resultsLabel={`${totalOrders.toLocaleString('en-IN')} matching ${totalOrders === 1 ? 'order' : 'orders'}`}
+                        searchValue={filterValue}
+                        onSearchChange={setFilterValue}
+                        searchPlaceholder="Order, customer, AWB or payment ID"
+                        onOpenFilters={() => setFilterOpen(true)}
+                        externalFilterCount={[
+                            paymentTypeFilter !== 'all', paymentStatusFilter !== 'all', brandFilter !== 'all',
+                            refundDueFilter, Boolean(statsStartDate || statsEndDate),
+                        ].filter(Boolean).length}
+                        toolbarExtras={<div className="ord-grid-controls">
+                            <DateRangePicker label="" startDate={statsStartDate} endDate={statsEndDate}
+                                onStartChange={setStatsStartDate} onEndChange={setStatsEndDate}
+                                onClear={() => { setStatsStartDate(''); setStatsEndDate(''); }} inline />
+                            <Button size="sm" variant="secondary" onClick={() => setLiveUpdates((value) => !value)}
+                                aria-pressed={liveUpdates} aria-label="Live updates"
+                                title={liveUpdates ? 'Live updates on' : 'Live updates paused'}>
+                                <span className="ord-grid-live-dot" data-live={liveUpdates} />
+                                {liveUpdates ? 'Live' : 'Paused'}
+                            </Button>
+                        </div>}
+                        selectionActions={<>
+                            <Button size="sm" variant="secondary" onClick={handleBulkDownload}
+                                loading={isDownloadingBulk} loadingText="Downloading…" disabled={!selectedWithLabel.length}
+                                icon={<HugeiconsIcon icon={Download04Icon} size={16} strokeWidth={2} />}
+                                title={selectedWithLabel.length ? 'One PDF with every selected label' : 'None of the selected orders has a label yet'}>
+                                {`Labels (${selectedWithLabel.length})`}
+                            </Button>
+                            {selectedToConfirm.length > 0 && (
+                                <Button size="sm" onClick={handleBulkConfirm} loading={bulkConfirming} loadingText="Confirming…">
+                                    {`Confirm ${selectedToConfirm.length}`}
+                                </Button>
                             )}
-                        </>
+                        </>}
+                        exportFileName="orders-current-page.csv"
+                        emptyState={loading ? 'Loading orders…' : undefined}
+                    />
+                    {totalOrders > itemsPerPage && (
+                        <nav className="sl-pagination" aria-label="Orders table pagination">
+                            <Pagination currentPage={currentPage} totalPages={totalPages} onPageChange={setCurrentPage} />
+                        </nav>
                     )}
                 </section>
                 )}

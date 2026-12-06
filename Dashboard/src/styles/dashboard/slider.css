@@ -17,11 +17,6 @@
 }
 .sl-search-input:focus { border-color: var(--ds-color-text); }
 
-.sl-table-wrap {
-  background: var(--ds-color-surface); border-radius: 6px;
-  border: 1px solid var(--ds-color-border); overflow: hidden;
-}
-
 .sl-na { color: var(--ds-color-text-faint); font-size: 13px; }
 
 .sl-actions { display: flex; gap: 6px; align-items: center; }

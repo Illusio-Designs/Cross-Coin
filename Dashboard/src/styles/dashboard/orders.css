@@ -3325,16 +3325,10 @@
   .orders-kpi-grid .ds-stat { padding: 7px 9px; }
   .orders-kpi-grid .ds-stat__value { font-size: 16px; overflow-wrap: anywhere; }
 }
-.ord-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.ord-toolbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.ord-toolbar .sl-search-wrap { flex: 1 1 240px; min-width: 0; }
-.ord-toolbar .sl-search-input { width: 100%; }
-.ord-toolbar .drp { padding: 0; }
-.ord-results-count { padding: 9px 12px; margin: 0; color: var(--ds-color-text-muted); font-size: 12px; }
-.ord-selection { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-@media (max-width: 640px) {
-  .ord-toolbar .sl-search-wrap, .ord-toolbar-right { flex-basis: 100%; }
-}
+.ord-grid-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ord-grid-controls .drp { padding: 0; }
+.ord-grid-live-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--ds-color-text-faint); }
+.ord-grid-live-dot[data-live="true"] { background: var(--ds-color-success); }
 
 /* Filters drawer body */
 .ord-filter-drawer { display: flex; flex-direction: column; gap: 6px; }
@@ -3383,7 +3377,6 @@
 
 /* Orders table refresh (page / tab / filter change): keep the current rows on
    screen, dimmed, until the new page lands — no skeleton flash. */
-.ord-table-busy { opacity: .6; transition: opacity .15s; }
 .ord-data-grid [role="columnheader"] > button { border: 0; background: transparent; text-align: start; }
 
 /* Manual order entry */

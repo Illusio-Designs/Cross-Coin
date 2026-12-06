@@ -188,9 +188,9 @@ body{
   background: #ffffff !important;
 }
 
-/* Hide all scrollbars site-wide */
-*::-webkit-scrollbar { display: none !important; }
-* { scrollbar-width: none !important; -ms-overflow-style: none !important; }
+/* Spreadsheet grids keep a visible scrollbar for horizontal navigation. */
+*:not([data-grid-scroll])::-webkit-scrollbar { display: none !important; }
+*:not([data-grid-scroll]) { scrollbar-width: none !important; -ms-overflow-style: none !important; }
 
 html, body {
   overflow-x: hidden;
