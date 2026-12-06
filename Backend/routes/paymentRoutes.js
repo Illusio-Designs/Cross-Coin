@@ -3,7 +3,7 @@ const {
     updateOrderPayment,
     razorpayWebhook, handlePaymentFailure,
     adminListPayments, adminPaymentsSummary, adminPaymentMismatches, adminFixPaymentMismatch,
-    adminLookupRazorpayPayment, adminMissingRazorpayOrders, adminCodRemittance,
+    adminLookupRazorpayPayment, adminMissingRazorpayOrders, adminCodRemittance, adminCodAdjustment,
 } = require('../controller/paymentController.js');
 const { isAuthenticated, isOrderManager, isAdmin } = require('../middleware/authMiddleware.js');
 
@@ -27,6 +27,7 @@ router.get('/admin/mismatches',   isAuthenticated, isOrderManager, adminPaymentM
 router.get('/admin/razorpay/missing-orders', isAuthenticated, isOrderManager, adminMissingRazorpayOrders);
 router.get('/admin/cod/remittance', isAuthenticated, isOrderManager, adminCodRemittance);
 router.post('/admin/cod/remittance', isAuthenticated, isOrderManager, adminCodRemittance);
+router.post('/admin/cod/remittance/adjustment', isAuthenticated, isOrderManager, adminCodAdjustment);
 router.get('/admin/razorpay/:paymentRef', isAuthenticated, isOrderManager, adminLookupRazorpayPayment);
 router.post('/admin/mismatches/fix', isAuthenticated, isAdmin, adminFixPaymentMismatch);
 

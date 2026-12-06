@@ -12,6 +12,27 @@ function parseRupees(value) {
 
 const awbOf = (value) => String(value ?? '').trim().toUpperCase();
 const orderNumberOf = (value) => String(value ?? '').trim().replace(/^#/, '').toUpperCase();
+const REVIEWABLE = new Set(['amount_mismatch', 'courier_amount_unavailable', 'order_amount_unavailable']);
+let adjustmentSchema;
+
+function ensureAdjustmentSchema() {
+  adjustmentSchema ||= sequelize.query(`CREATE TABLE IF NOT EXISTS cod_remittance_adjustments (
+    payout_date DATE NOT NULL, awb VARCHAR(100) NOT NULL, order_number VARCHAR(100) NOT NULL,
+    reason VARCHAR(500) NOT NULL, reviewed_by INT NOT NULL, reviewed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (payout_date, awb, order_number)
+  ) ENGINE=InnoDB`).catch(error => { adjustmentSchema = null; throw error; });
+  return adjustmentSchema;
+}
+
+async function readAdjustments(date) {
+  try {
+    return await sequelize.query(`SELECT awb, order_number, reason, reviewed_at FROM cod_remittance_adjustments
+      WHERE payout_date = :date`, { replacements: { date }, type: QueryTypes.SELECT });
+  } catch (error) {
+    if (error.original?.code === 'ER_NO_SUCH_TABLE') return [];
+    throw error;
+  }
+}
 
 function csvAmountsByAwb(rows) {
   const bad = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
@@ -132,8 +153,21 @@ async function reconcileCod(date, csvRows) {
       : !Number(order.delivery_confirmed) ? 'delivery_not_confirmed'
       : amountPaise === expectedPaise ? 'matched' : 'amount_mismatch';
     return { awb, amountPaise, status, orderNumber: order?.order_number || null, expectedPaise,
+      reviewable: REVIEWABLE.has(status) && Boolean(Number(order?.delivery_confirmed)),
       ...(fromCsv ? { amountSource: 'csv' } : {}) };
   });
+  if (rows.some((row) => row.reviewable)) {
+    const adjustments = new Map((await readAdjustments(date)).map((row) =>
+      [`${row.awb}:${orderNumberOf(row.order_number)}`, row]));
+    for (const row of rows) {
+      const adjustment = row.reviewable && adjustments.get(`${row.awb}:${orderNumberOf(row.orderNumber)}`);
+      if (adjustment) {
+        row.status = 'manual_adjustment';
+        row.adjustment = { reason: adjustment.reason, reviewedAt: adjustment.reviewed_at };
+        row.reviewable = false;
+      }
+    }
+  }
   const amounts = reports.flatMap((report) => (report.summary || []).map((entry) => parseRupees(entry?.cod_remitted)));
   const payoutUnknown = reports.some((report) => Array.isArray(report.summary) && !report.summary.length && report.shipments?.length)
     || amounts.some((value) => value == null);
@@ -147,4 +181,29 @@ async function reconcileCod(date, csvRows) {
     ...(csvByAwb ? { csvApplied: rows.filter((row) => row.amountSource === 'csv').length } : {}) };
 }
 
-module.exports = { reconcileCod, parseRupees };
+async function recordCodAdjustment(date, input, staffId) {
+  const awb = awbOf(input.awb);
+  const orderNumber = orderNumberOf(input.orderNumber);
+  const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+  if (!/^[A-Z0-9_-]{1,100}$/.test(awb) || !/^[A-Z0-9_-]{1,100}$/.test(orderNumber) ||
+      !reason || reason.length > 500 || !staffId) {
+    throw Object.assign(new Error('Provide a shipment, its order number, and a review note of up to 500 characters.'), { status: 400 });
+  }
+
+  const report = await reconcileCod(date);
+  const row = report.rows.find((item) => item.awb === awb && orderNumberOf(item.orderNumber) === orderNumber);
+  if (row?.adjustment) return row.adjustment;
+  if (!row?.reviewable) {
+    throw Object.assign(new Error('This shipment is no longer eligible for manual adjustment. Check the remittance again.'), { status: 409 });
+  }
+
+  await ensureAdjustmentSchema();
+  await sequelize.query(`INSERT INTO cod_remittance_adjustments (payout_date, awb, order_number, reason, reviewed_by)
+    VALUES (:date, :awb, :orderNumber, :reason, :staffId)
+    ON DUPLICATE KEY UPDATE payout_date = payout_date`,
+  { replacements: { date, awb, orderNumber, reason, staffId } });
+  const recorded = (await readAdjustments(date)).find((item) => item.awb === awb && item.order_number === orderNumber);
+  return { reason: recorded.reason, reviewedAt: recorded.reviewed_at };
+}
+
+module.exports = { reconcileCod, parseRupees, recordCodAdjustment };

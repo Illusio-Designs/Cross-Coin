@@ -65,6 +65,18 @@ module.exports.adminCodRemittance = async (req, res) => {
     }
 };
 
+module.exports.adminCodAdjustment = async (req, res) => {
+    const date = req.body?.date;
+    if (!istPaymentDay(date)) return res.status(400).json({ message: 'Choose one valid remittance date.' });
+    try {
+        const adjustment = await require('../services/codRemittanceService.js').recordCodAdjustment(date, req.body, req.user.id);
+        return res.json({ success: true, adjustment });
+    } catch (error) {
+        if ([400, 409].includes(error.status)) return res.status(error.status).json({ message: error.message });
+        return adminFail(res, error, 'the COD adjustment');
+    }
+};
+
 module.exports.adminLookupRazorpayPayment = async (req, res) => {
     const { paymentRef } = req.params;
     if (!/^pay_[a-zA-Z0-9]{6,64}$/.test(paymentRef)) return res.status(400).json({ message: 'Enter a valid Razorpay payment ID starting with pay_.' });

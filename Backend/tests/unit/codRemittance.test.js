@@ -5,7 +5,7 @@ jest.mock('../../services/shippingProviderFactory.js', () => ({ getShippingProvi
 const { sequelize } = require('../../config/db.js');
 const Brand = require('../../model/brandModel.js');
 const { getShippingProvider } = require('../../services/shippingProviderFactory.js');
-const { reconcileCod } = require('../../services/codRemittanceService.js');
+const { reconcileCod, recordCodAdjustment } = require('../../services/codRemittanceService.js');
 
 test('reconciles remittance AWBs across brands and reads a shared iThink account only once', async () => {
   Brand.findAll.mockResolvedValue([{ id: 1 }, { id: 2 }]);
@@ -28,7 +28,7 @@ test('reconciles remittance AWBs across brands and reads a shared iThink account
   expect(getCodRemittance).toHaveBeenCalledWith('2026-11-25');
   expect(result).toMatchObject({ status: 'ok', matched: 1, netRemittedPaise: 40000 });
   expect(result.rows.map(({ status }) => status)).toEqual(['matched', 'amount_mismatch', 'missing']);
-  expect(sequelize.query).toHaveBeenCalledTimes(1);
+  expect(sequelize.query).toHaveBeenCalledTimes(2);
 });
 
 test('keeps a provider failure separate from an empty remittance report', async () => {
@@ -88,7 +88,7 @@ test('distinguishes missing amounts from mismatches and only matches delivery-co
     ['courier_amount_unavailable', null], ['matched', 144910], ['delivery_not_confirmed', 49900],
     ['order_amount_unavailable', 49900], ['amount_mismatch', 0],
   ]);
-  expect(sequelize.query).toHaveBeenLastCalledWith(
+  expect(sequelize.query).toHaveBeenCalledWith(
     expect.stringContaining("h.order_id = o.id AND h.status = 'delivered'"), expect.anything(),
   );
 });
@@ -175,4 +175,31 @@ test('rejects conflicting amounts in the same export before contacting iThink', 
     { awb: 'AWB1', orderNumber: 'MX-1', price: '2.00' },
     { awb: ' awb1 ', orderNumber: 'MX-1', price: '3.00' },
   ])).rejects.toMatchObject({ status: 400, message: expect.stringContaining('conflicting') });
+});
+
+test('records a reviewed COD difference separately from a matched payout', async () => {
+  Brand.findAll.mockResolvedValue([{ id: 1 }]);
+  getShippingProvider.mockResolvedValue({
+    initialize: async () => {}, env: 'production', accessToken: 'fixture', secretKey: 'fixture',
+    getCodRemittance: async () => ({
+      summary: [{ cod_remitted: '450.00' }], shipments: [{ airway_bill_no: 'AWB1', price: '450.00' }],
+    }),
+  });
+  const date = '2026-11-03';
+  const details = { awb: 'AWB1', orderNumber: 'MX-1', reason: 'Confirmed courier deduction' };
+  const fixture = { waybill: 'AWB1', order_number: 'MX-1', payment_type: 'cod', delivery_confirmed: 1, final_amount: '499.00' };
+  const reviewedAt = new Date();
+  let adjustment;
+  sequelize.query.mockImplementation(async (sql) => {
+    if (sql.includes('FROM orders')) return [fixture];
+    if (sql.includes('INSERT INTO')) adjustment = { awb: 'AWB1', order_number: 'MX-1', reason: details.reason, reviewed_at: reviewedAt };
+    if (sql.includes('FROM cod_remittance_adjustments')) return adjustment ? [adjustment] : [];
+    return [];
+  });
+  await expect(recordCodAdjustment(date, { ...details, orderNumber: 'MX-2' }, 20)).rejects.toMatchObject({ status: 409 });
+  await expect(recordCodAdjustment(date, details, 20)).resolves.toEqual({ reason: details.reason, reviewedAt });
+  await expect(reconcileCod(date)).resolves.toMatchObject({ matched: 0, netRemittedPaise: 45000,
+    rows: [{ awb: 'AWB1', status: 'manual_adjustment', reviewable: false, adjustment: { reason: details.reason } }] });
+  await expect(recordCodAdjustment(date, { ...details, reason: 'Second attempt' }, 30)).resolves.toEqual({ reason: details.reason, reviewedAt });
+  expect(sequelize.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO cod_remittance_adjustments'))).toHaveLength(1);
 });
