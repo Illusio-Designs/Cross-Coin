@@ -131,7 +131,7 @@ export default function NotificationBell({ orderAlerts, notificationState, place
 
           <div className="notif-sound-setup">
             <span>Sound while the app is open</span>
-            <button type="button" className="notif-enable" onClick={previewNotificationSound}>
+            <button type="button" className="notif-enable" onClick={() => previewNotificationSound(orderAlerts ? 'order' : 'whatsapp')}>
               {soundReady ? 'Preview sound' : 'Enable sound'}
             </button>
           </div>

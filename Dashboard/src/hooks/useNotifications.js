@@ -48,18 +48,21 @@ export function useNotifications({ orderAlerts, whatsappAlerts }) {
     setNotifications(prev => [item, ...prev].slice(0, MAX_NOTIFICATIONS));
     setUnreadCount(c => c + 1);
     if (type === 'order') {
-      // Web Push is user-visible even with the installed app open. Polling
-      // still updates the bell and order views, but must not alert a second time.
+      // A push subscription doesn't guarantee an audible system notification.
+      // Play the dashboard chime while visible, even when push is enabled.
+      const visible = !document.hidden;
+      if (visible) playNotificationSound(type);
       if (await hasActiveOrderPush()) {
         flagHidden(type, data, false);
         return;
       }
       // A native fallback popup already plays the device's notification sound.
       if (flagHidden(type, data)) return;
+      if (!visible) playNotificationSound(type);
     } else {
       flagHidden(type, data);
+      playNotificationSound(type);
     }
-    playNotificationSound(type);
     notifyEvent(type, data); // gooey toast with a "View" action
   }, []);
 

@@ -124,10 +124,10 @@ export function clearPendingNotificationSound() {
   pendingTone = null;
 }
 
-export function previewNotificationSound() {
+export function previewNotificationSound(type) {
   // Use the interrupted live alert as the confirmation tone if there is one.
   if (!pendingTone || Date.now() - pendingTone.receivedAt > MAX_TONE_AGE_MS) {
-    pendingTone = { type: 'whatsapp', receivedAt: Date.now() };
+    pendingTone = { type, receivedAt: Date.now() };
   }
   unlockNotificationSound();
   playPendingTone();
