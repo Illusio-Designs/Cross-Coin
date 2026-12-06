@@ -216,23 +216,23 @@ export function MonthPanel({
             {showPrev ? (
               <RACButton
                 slot="previous"
-                className="flex size-4 cursor-pointer items-center justify-center rounded-[3px] text-text-secondary outline-none transition-colors duration-150 ease hover:bg-background-secondary-hover"
+                className="flex size-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-text-secondary outline-none transition-colors duration-150 ease hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <ChevronLeft16 />
               </RACButton>
             ) : (
-              <span className="size-4" aria-hidden />
+              <span className="size-6" aria-hidden />
             )}
             <span className="flex-1 text-center text-body-medium text-text-primary">{title}</span>
             {showNext ? (
               <RACButton
                 slot="next"
-                className="flex size-4 cursor-pointer items-center justify-center rounded-[3px] text-text-secondary outline-none transition-colors duration-150 ease hover:bg-background-secondary-hover"
+                className="flex size-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-text-secondary outline-none transition-colors duration-150 ease hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <ChevronRight16 />
               </RACButton>
             ) : (
-              <span className="size-4" aria-hidden />
+              <span className="size-6" aria-hidden />
             )}
           </div>
         )}

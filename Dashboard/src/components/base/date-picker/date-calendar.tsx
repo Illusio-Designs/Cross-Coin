@@ -30,13 +30,15 @@ import { cx } from "@/utils/cx";
 export interface DateCalendarProps<T extends DateValue> extends Omit<AriaCalendarProps<T>, "className" | "children" | "visibleDuration"> {
   /** Mark today with a dot. Default true. */
   showToday?: boolean;
+  /** Render the month inside a surface supplied by the caller. */
+  bare?: boolean;
   className?: string;
 }
 
-export function DateCalendar<T extends DateValue>({ showToday = true, className, ...props }: DateCalendarProps<T>) {
+export function DateCalendar<T extends DateValue>({ showToday = true, bare = false, className, ...props }: DateCalendarProps<T>) {
   return (
     <AriaCalendar {...props} className={cx("inline-flex outline-none", className)}>
-      <MonthPanel offset={0} showPrev showNext showToday={showToday} />
+      <MonthPanel offset={0} showPrev showNext showToday={showToday} bare={bare} />
     </AriaCalendar>
   );
 }
@@ -47,12 +49,15 @@ export interface DateRangeCalendarProps<T extends DateValue>
   visibleMonths?: 1 | 2;
   /** Mark today with a dot. Default true. */
   showToday?: boolean;
+  /** Render the months inside a surface supplied by the caller. */
+  bare?: boolean;
   className?: string;
 }
 
 export function DateRangeCalendar<T extends DateValue>({
   visibleMonths = 2,
   showToday = true,
+  bare = false,
   className,
   ...props
 }: DateRangeCalendarProps<T>) {
@@ -65,11 +70,11 @@ export function DateRangeCalendar<T extends DateValue>({
       <div className="flex flex-wrap justify-center gap-2">
         {visibleMonths === 2 ? (
           <>
-            <MonthPanel offset={0} showPrev showToday={showToday} />
-            <MonthPanel offset={1} showNext showToday={showToday} />
+            <MonthPanel offset={0} showPrev showToday={showToday} bare={bare} />
+            <MonthPanel offset={1} showNext showToday={showToday} bare={bare} />
           </>
         ) : (
-          <MonthPanel offset={0} showPrev showNext showToday={showToday} />
+          <MonthPanel offset={0} showPrev showNext showToday={showToday} bare={bare} />
         )}
       </div>
     </AriaRangeCalendar>

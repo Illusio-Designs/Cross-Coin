@@ -1,306 +1,45 @@
-/* ── DateRangePicker Container ── */
-.drp {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
-  background: var(--ds-color-surface);
-  border: 1.5px solid var(--ds-color-border);
-  border-radius: 12px;
-  flex-wrap: wrap;
-  position: relative;
-}
-
-.drp--inline {
-  padding: 0;
-  border: none;
-  background: transparent;
-  border-radius: 0;
-}
-
-.drp-label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ds-color-text-muted);
-  white-space: nowrap;
-}
-
-.drp-label svg {
-  color: var(--ds-color-text-muted);
-  flex-shrink: 0;
-}
-
-/* ── Trigger Row ── */
-.drp-trigger-row {
+/* Only layout rules. Button, popover and calendar surfaces come from Board UI. */
+.drp, .drp-trigger-row, .drp-label {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  min-width: 0;
 }
-
-.drp-trigger {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-height: var(--ds-control-height);
-  box-sizing: border-box;
-  padding: 0 12px;
-  background: var(--ds-color-surface);
-  border: 1px solid var(--ds-color-border);
-  border-radius: var(--ds-control-radius);
-  font-size: 12.5px;
-  font-family: inherit;
-  color: var(--ds-color-text);
-  cursor: pointer;
-  transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
-  white-space: nowrap;
-}
-
-.drp-trigger svg {
+.drp, .drp-trigger-row { flex-wrap: wrap; }
+.drp-label {
   color: var(--ds-color-text-muted);
-  flex-shrink: 0;
-}
-
-.drp-trigger:hover {
-  border-color: var(--ds-color-text-faint);
-  background: var(--ds-color-surface-soft);
-}
-
-.drp-trigger--active {
-  border-color: var(--ds-color-text);
-  box-shadow: 0 0 0 3px var(--ds-color-surface-soft);
-  background: var(--ds-color-surface);
-}
-
-.drp-trigger-text {
-  color: var(--ds-color-text);
-}
-
-/* ── Action Buttons ── */
-.drp-apply-btn {
-  height: 34px;
-  padding: 0 16px;
-  background: var(--ds-color-brand);
-  color: var(--ds-color-bg);
-  border: none;
-  border-radius: 8px;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.2s, transform 0.1s;
-  white-space: nowrap;
-}
-
-.drp-apply-btn:hover {
-  background: var(--ds-color-brand-strong);
-}
-
-.drp-apply-btn:active {
-  transform: scale(0.97);
-}
-
-.drp-clear-btn {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 34px;
-  padding: 0 12px;
-  background: var(--ds-color-bg);
-  color: var(--ds-color-text-muted);
-  border: 1.5px solid var(--ds-color-border);
-  border-radius: 8px;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.2s, border-color 0.2s;
-  white-space: nowrap;
-}
-
-.drp-clear-btn:hover {
-  background: var(--ds-color-border);
-  border-color: var(--ds-color-text-faint);
-}
-
-/* ── Dropdown ── */
-.drp-dropdown {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: 1000;
-  background: var(--ds-color-surface);
-  border: 1px solid var(--color-border-button-default);
-  border-radius: var(--radius-2xl);
-  box-shadow: var(--shadow-dropdown);
-  overflow: hidden;
-  animation: drpFadeIn 0.15s ease-out;
-}
-
-@keyframes drpFadeIn {
-  from { opacity: 0; transform: translateY(-4px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-/* Opens leftward when the trigger is close to the viewport's right edge,
-   so the calendar half is never clipped off-screen. */
-.drp-dropdown--right {
-  left: auto;
-  right: 0;
-}
-
-.drp-dropdown-body {
-  display: flex;
-}
-
-/* ── Presets Sidebar ── */
-.drp-presets {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 12px;
-  border-right: 1px solid var(--ds-color-border);
-  min-width: 140px;
-  background: var(--ds-color-surface-soft);
-}
-
-.drp-presets-title {
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--ds-color-text-faint);
-  padding: 4px 8px 8px;
-}
-
-.drp-preset-btn {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: 8px 10px;
   font-size: 13px;
-  font-family: inherit;
-  color: var(--ds-color-text-muted);
-  background: transparent;
-  border: none;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  font-weight: 600;
 }
-
-.drp-preset-btn:hover {
-  background: var(--ds-color-brand);
-  color: var(--ds-color-bg);
-}
-
-/* ── Calendar Wrapper ── */
-.drp-cal-wrap {
-  padding: 12px 16px 16px;
-  min-width: 280px;
-}
-
-/* The embedded BoardUI month fills narrow form drawers without clipping. */
-.drp-board-calendar { display: flex; justify-content: center; }
-.drp-board-calendar .bui-month-panel { width: min(100%, 326px); }
-.drp-board-calendar .bui-month-panel table { margin: 0 auto; --bui-calendar-spacing: clamp(3px, 1.6vw, 10px); }
-.drp--field .drp-board-calendar .bui-month-panel { padding: 8px; }
-
-@media (max-width: 440px) {
-  .drp-board-calendar .bui-month-panel { padding: 6px; }
-  .drp-board-calendar .bui-month-panel table { --bui-calendar-spacing: 4px; }
-}
-
-@media (max-width: 768px) {
-  .drp {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-    padding: 12px;
-  }
-
-  .drp-trigger-row {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .drp-trigger {
-    width: 100%;
-    justify-content: center;
-  }
-
-  /* On phones the calendar becomes a bottom sheet pinned to the viewport so it
-     never gets clipped by a narrow trigger container or the screen edge. */
-  .drp-dropdown,
-  .drp-dropdown--right {
-    position: fixed;
-    left: 12px;
-    right: 12px;
-    top: auto;
-    bottom: 12px;
-    width: auto;
-    max-height: 82vh;
-    overflow-y: auto;
-  }
-
-  .drp-dropdown-body {
-    flex-direction: column;
-  }
-
-  .drp-presets {
-    flex-direction: row;
-    flex-wrap: wrap;
-    border-right: none;
-    border-bottom: 1px solid var(--ds-color-border);
-    min-width: unset;
-    padding: 10px;
-    gap: 4px;
-  }
-
-  .drp-presets-title {
-    width: 100%;
-    padding: 2px 4px 6px;
-  }
-
-  .drp-preset-btn {
-    width: auto;
-    padding: 6px 12px;
-    font-size: 12px;
-    border: 1px solid var(--ds-color-border);
-    border-radius: 20px;
-  }
-
-  .drp-cal-wrap {
-    min-width: unset;
-    padding: 12px;
-  }
-
-
-  .drp-apply-btn,
-  .drp-clear-btn {
-    width: 100%;
-    justify-content: center;
-  }
-}
-
-@media (max-width: 480px) {
-  .drp-label {
-    font-size: 12px;
-  }
-
-  .drp-trigger {
-    font-size: 12px;
-    padding: 0 10px;
-  }
-
-
-}
-
-.drp.drp--field { display: grid; gap: 6px; padding: 0; min-width: 0; }
-.drp--field .drp-trigger-row { flex-direction: row; flex-wrap: nowrap; min-width: 0; }
+.drp-trigger-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.drp--field { display: grid; gap: 6px; }
 .drp--field .drp-trigger { flex: 1; min-width: 0; justify-content: flex-start; }
-.drp--field .drp-trigger[aria-invalid="true"] { border-color: var(--ds-color-danger); }
-.drp--field .drp-clear-btn { width: auto; }
-.drp--field .drp-dropdown { position: static; width: auto; max-height: none; box-shadow: none; }
-.drp--field .drp-cal-wrap { width: 100%; min-width: 0; padding: 10px; }
-.drp .drp-trigger:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.drp-trigger[aria-invalid="true"] { border-color: var(--ds-color-danger); }
+
+.drp-board-popover[data-boardui-component] {
+  width: min(318px, calc(100vw - 20px));
+  z-index: 11020;
+}
+.drp-board-popover--range[data-boardui-component] { width: min(464px, calc(100vw - 20px)); }
+.drp-board-popover .drp-board-content {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px;
+  max-height: min(68dvh, 480px);
+  overflow-y: auto;
+}
+.drp-presets { display: flex; flex: 0 0 120px; flex-direction: column; gap: 4px; }
+.drp-presets .drp-preset-btn { justify-content: flex-start; }
+.drp-cal-wrap { flex: 1; min-width: 0; display: flex; justify-content: center; }
+.drp-board-calendar { max-width: 100%; }
+.drp-board-calendar .bui-month-panel { width: min(100%, 296px); }
+.drp-board-calendar .bui-month-panel table { margin: 0 auto; --bui-calendar-spacing: 8px; }
+
+@media (max-width: 540px) {
+  .drp-board-popover .drp-board-content { flex-direction: column; align-items: stretch; }
+  .drp-presets { flex: 0 0 auto; flex-direction: row; flex-wrap: wrap; }
+  .drp-board-popover--range[data-boardui-component] { width: min(338px, calc(100vw - 20px)); }
+  .drp-board-calendar .bui-month-panel table { --bui-calendar-spacing: clamp(3px, 1.3vw, 6px); }
+}

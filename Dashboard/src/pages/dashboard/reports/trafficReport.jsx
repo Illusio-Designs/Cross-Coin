@@ -163,7 +163,7 @@ export default function TrafficReport() {
               <ChartCard span={4} title="Traffic sources">
                 {sources.length ? <Donut data={sources} sub="visits" /> : <Empty>No traffic sources in this period.</Empty>}
               </ChartCard>
-              <ChartCard span={6} title="Conversion funnel" hint="Tracked visits that reached each step">
+              <ChartCard span={6} title="Conversion funnel" hint="Counts and share of tracked store visits">
                 <SalesFunnel stages={funnel} />
               </ChartCard>
               <ChartCard span={6} title={channel === 'organic' ? 'Tagged campaigns' : 'Campaign visits'} hint="Visits by campaign tag">

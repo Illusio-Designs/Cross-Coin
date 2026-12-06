@@ -1,19 +1,10 @@
 import { Button as BoardButton } from '../base/buttons/button';
-import { useState, useRef, useEffect, useId } from 'react';
+import { Popover, PopoverTrigger } from '../base/popover/popover';
+import { RiCalendarLine, RiCloseLine } from '@remixicon/react';
+import { useState, useEffect, useId } from 'react';
 import { parseDate, startOfMonth, endOfMonth, today } from '@internationalized/date';
 import { DateCalendar, DateRangeCalendar } from '../base/date-picker/date-calendar';
-
-/* ── Icons ── */
-const CalendarIcon = () => (
-  <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-    <rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" />
-  </svg>
-);
-const ClearIcon = () => (
-  <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-  </svg>
-);
+import { popoverClassName, triggerButtonClassName } from '../base/date-picker/shared';
 
 const TIME_ZONE = 'Asia/Kolkata';
 
@@ -68,7 +59,7 @@ const DateRangePicker = ({
   label = 'Date Range',
   showIcon = true,
   inline = false,
-  field = false, // expand within a form so scroll containers cannot clip the calendar
+  field = false,
   id,
   invalid = false,
   single = false, // single-date mode: one click picks a date and closes
@@ -78,51 +69,22 @@ const DateRangePicker = ({
   className = '',
 }) => {
   const [open, setOpen] = useState(false);
-  const [alignRight, setAlignRight] = useState(false);
-  const ref = useRef(null);
-  const triggerRef = useRef(null);
-  const calendarId = useId();
+  const labelId = useId();
+  const valueId = useId();
   const start = calendarDate(startDate);
   const end = calendarDate(endDate);
   const min = calendarDate(minDate);
   const max = calendarDate(maxDate);
   const hasValue = start || end;
 
-  function closeAndFocus() {
-    setOpen(false);
-    triggerRef.current?.focus();
-  }
-
-  // Approx. dropdown width (presets sidebar + calendar). Used to decide which
-  // way to open so the calendar half never gets clipped off-screen.
-  const DROPDOWN_WIDTH = 480;
-
-  // Close on outside click
   useEffect(() => {
-    if (disabled) { setOpen(false); return; }
-    if (!open) return;
-    const handler = (event) => { if (!ref.current?.contains(event.target)) setOpen(false); };
-    document.addEventListener('pointerdown', handler);
-    return () => document.removeEventListener('pointerdown', handler);
-  }, [disabled, open]);
-
-  const handleToggle = () => {
-    if (!open) {
-      // If a left-anchored dropdown would spill past the right edge (e.g. the
-      // trigger sits at the top-right of the dashboard), open it rightward so
-      // the whole presets + calendar panel stays on-screen.
-      if (typeof window !== 'undefined' && ref.current) {
-        const rect = ref.current.getBoundingClientRect();
-        setAlignRight(rect.left + DROPDOWN_WIDTH > window.innerWidth);
-      }
-    }
-    setOpen(!open);
-  };
+    if (disabled) setOpen(false);
+  }, [disabled]);
 
   function commitRange(range) {
     onStartChange?.(range.start.toString());
     onEndChange?.(range.end.toString());
-    if (!onApply) closeAndFocus();
+    if (!onApply) setOpen(false);
   }
 
   function handlePreset(getRange) {
@@ -135,16 +97,18 @@ const DateRangePicker = ({
 
   const handleApply = () => {
     onApply?.();
-    closeAndFocus();
+    setOpen(false);
   };
 
   const handleClear = () => {
     onClear?.();
-    closeAndFocus();
+    setOpen(false);
   };
 
   const calendarProps = {
     className: 'drp-board-calendar',
+    bare: true,
+    autoFocus: true,
     'aria-label': label || (single ? 'Choose date' : 'Choose date range'),
     minValue: min,
     maxValue: max,
@@ -154,61 +118,38 @@ const DateRangePicker = ({
   return (
     <div
       data-boardui-component=""
-      ref={ref}
       className={['drp', (inline || field) && 'drp--inline', field && 'drp--field', className].filter(Boolean).join(' ')}
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape' || !open) return;
-        event.stopPropagation();
-        closeAndFocus();
-      }}
     >
       {label && (
-        <div className="drp-label">
-          {showIcon && <CalendarIcon />}
+        <div className="drp-label" id={labelId}>
+          {showIcon && <RiCalendarLine size={16} aria-hidden="true" />}
           <span>{label}</span>
         </div>
       )}
 
       <div className="drp-trigger-row">
-        <BoardButton variant="secondary" wrapLabel={false} type="button" className={`drp-trigger ${open ? 'drp-trigger--active' : ''}`} onClick={handleToggle}
-          id={id} ref={triggerRef} aria-invalid={invalid || undefined}
-          aria-controls={open && !disabled ? calendarId : undefined}
-          disabled={disabled} aria-expanded={open && !disabled}
-          aria-label={single && label ? `${label} ${start ? formatDisplay(start) : 'Select date'}` : undefined}>
-          <CalendarIcon />
-          <span className="drp-trigger-text">
-            {single
-              ? (start ? formatDisplay(start) : 'Select date')
-              : start && end
-                ? `${formatDisplay(start)}  —  ${formatDisplay(end)}`
-                : start
-                  ? `${formatDisplay(start)}  —  Select end`
-                  : 'Select dates'}
-          </span>
-        </BoardButton>
-
-        {onClear && hasValue && (
-          <BoardButton variant="secondary" wrapLabel={false} type="button" className="drp-clear-btn" onClick={handleClear} disabled={disabled}>
-            <ClearIcon /> Clear
+        <PopoverTrigger isOpen={open && !disabled} onOpenChange={(next) => setOpen(next && !disabled)}>
+          <BoardButton variant="secondary" size="small" wrapLabel={false} className={`drp-trigger ${triggerButtonClassName}`} leadingIcon={RiCalendarLine}
+            id={id} aria-invalid={invalid || undefined} disabled={disabled}
+            aria-labelledby={label ? `${labelId} ${valueId}` : undefined}>
+            <span className="drp-trigger-text" id={valueId}>
+              {single
+                ? (start ? formatDisplay(start) : 'Select date')
+                : start && end
+                  ? `${formatDisplay(start)}  —  ${formatDisplay(end)}`
+                  : start
+                    ? `${formatDisplay(start)}  —  Select end`
+                    : 'Select dates'}
+            </span>
           </BoardButton>
-        )}
-
-        {onApply && (
-          <BoardButton variant="primary" wrapLabel={false} type="button" className="drp-apply-btn" onClick={handleApply} disabled={disabled}>
-            Apply
-          </BoardButton>
-        )}
-      </div>
-
-      {open && !disabled && (
-        <div className={`drp-dropdown${alignRight ? ' drp-dropdown--right' : ''}`} id={calendarId}>
-          <div className="drp-dropdown-body">
-            {/* Presets — range mode only */}
+          <Popover placement="bottom start" containerPadding={10}
+            aria-label={label || (single ? 'Choose date' : 'Choose date range')}
+            className={`${popoverClassName} drp-board-popover${single ? '' : ' drp-board-popover--range'}`}
+            dialogClassName="drp-board-content">
             {!single && (
-              <div className="drp-presets">
-                <span className="drp-presets-title">Quick Select</span>
+              <div className="drp-presets" role="group" aria-label="Date presets">
                 {PRESETS.map(([name, getRange]) => (
-                  <BoardButton variant="secondary" wrapLabel={false} key={name} type="button" className="drp-preset-btn" onClick={() => handlePreset(getRange)}>
+                  <BoardButton variant="ghost" size="small" key={name} className="drp-preset-btn" onClick={() => handlePreset(getRange)}>
                     {name}
                   </BoardButton>
                 ))}
@@ -222,7 +163,7 @@ const DateRangePicker = ({
                   value={start ?? null}
                   onChange={(date) => {
                     onStartChange?.(date.toString());
-                    if (!onApply) closeAndFocus();
+                    if (!onApply) setOpen(false);
                   }}
                 />
               ) : (
@@ -234,9 +175,15 @@ const DateRangePicker = ({
                 />
               )}
             </div>
-          </div>
-        </div>
-      )}
+          </Popover>
+        </PopoverTrigger>
+        {onClear && hasValue && (
+          <BoardButton variant="secondary" size="small" leadingIcon={RiCloseLine} onClick={handleClear} disabled={disabled}>Clear</BoardButton>
+        )}
+        {onApply && (
+          <BoardButton variant="primary" size="small" onClick={handleApply} disabled={disabled}>Apply</BoardButton>
+        )}
+      </div>
     </div>
   );
 };

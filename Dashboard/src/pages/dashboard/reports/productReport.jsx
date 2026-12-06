@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { reportPagesService, brandService } from '../../../services';
 import { DateRangePicker, Skeleton, SkeletonKpis, SkeletonTableRows } from '../../../components/ui';
+import SalesFunnel from '../../../components/reports/SalesFunnel';
 import Dropdown from '../../../components/ui/Dropdown';
 import { PageHeader } from '../../../components/Dashboard/primitives';
 import { getImageUrl } from '../../../utils/imageHandler';
@@ -115,10 +116,10 @@ function DetailPanel({ detail, loading, error, fallbackName, funnelSince }) {
   }
   const f = detail.funnel;
   const steps = f ? [
-    ['Viewed the product', f.views],
-    ['Added to cart', f.carts],
-    ['Started checkout', f.checkouts],
-    ['Bought', f.bought],
+    { name: 'Viewed the product', value: f.views },
+    { name: 'Added to cart', value: f.carts },
+    { name: 'Started checkout', value: f.checkouts },
+    { name: 'Orders with this product', value: f.bought },
   ] : [];
   const maxU = Math.max(1, ...detail.variants.map((v) => v.units));
   const sub = [
@@ -139,28 +140,14 @@ function DetailPanel({ detail, loading, error, fallbackName, funnelSince }) {
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <span style={monoLabel}>Views to purchase · sessions</span>
+        <span style={monoLabel}>Views to purchase</span>
         {!f ? (
           <span style={{ fontSize: 13, color: 'var(--ds-color-text-muted)' }}>
             {funnelSince ? `Product views are tracked from ${niceDate(funnelSince)}. Pick a range after that to see this.` : 'Product views aren’t tracked yet. They will show here once shoppers visit product pages.'}
           </span>
-        ) : f.views === 0 && f.bought === 0 ? (
-          <span style={{ fontSize: 13, color: 'var(--ds-color-text-muted)' }}>No tracked product views in this period.</span>
-        ) : steps.map(([label, n], i) => {
-          const prevN = i ? steps[i - 1][1] : null;
-          const drop = i && prevN > 0 ? Math.round((1 - n / prevN) * 100) : null;
-          return (
-            <div key={label} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--ds-color-text)' }}>
-                <span>{label}</span>
-                <span className="num"><b>{num(n)}</b>{drop != null && drop > 0 ? <span style={{ marginLeft: 6, fontSize: 12, color: drop >= 60 ? 'var(--ds-color-danger)' : 'var(--ds-color-text-faint)' }}>−{drop}%</span> : null}</span>
-              </span>
-              <div className="rep-track" style={{ height: 10 }}>
-                <div className="rep-fill" style={{ width: `${f.views > 0 ? Math.min(100, Math.max(n > 0 ? 1 : 0, (n / f.views) * 100)) : 0}%`, background: 'var(--ds-color-info)' }} />
-              </div>
-            </div>
-          );
-        })}
+        ) : (
+          <SalesFunnel label="Product views to purchase" stages={steps} emptyMessage="No tracked product views or purchases in this period." />
+        )}
         {(detail.tips || []).map((t, i) => (
           <span key={i} style={{ fontSize: 12.5, lineHeight: 1.45, padding: '8px 10px', borderRadius: 10, background: TONE[t.tone]?.[0] || TONE.mute[0], color: TONE[t.tone]?.[1] || TONE.mute[1] }}>{t.text}</span>
         ))}

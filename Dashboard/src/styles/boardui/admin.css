@@ -170,24 +170,46 @@ html[data-boardui-admin] .ds-stat { border-radius: var(--radius-2xl); }
 }
 
 .boardui-funnel {
+  container-type: inline-size;
   margin: 0;
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 12px;
+  gap: 0;
 }
 
-.boardui-funnel-label { display: flex; align-items: baseline; gap: 8px; }
-.boardui-funnel-label strong { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
-.boardui-funnel-share { color: var(--ds-color-text-muted); min-width: 5ch; text-align: end; font-variant-numeric: tabular-nums; }
-.boardui-funnel-track {
-  height: 7px;
-  margin-top: 5px;
-  background: var(--color-chart-track);
-  border-radius: 99px;
-  overflow: hidden;
+.boardui-funnel-stage {
+  display: grid;
+  grid-template-columns: minmax(44px, 34%) minmax(0, 1fr);
+  align-items: stretch;
+  gap: clamp(8px, 1.5vw, 16px);
+  min-height: 44px;
 }
-.boardui-funnel-track > span { display: block; height: 100%; border-radius: inherit; background: var(--color-chart-6-active); }
+.boardui-funnel-shape {
+  margin-block-end: 2px;
+  background: var(--color-chart-6-active);
+  clip-path: polygon(var(--funnel-top) 0, calc(100% - var(--funnel-top)) 0,
+    calc(100% - var(--funnel-bottom)) 100%, var(--funnel-bottom) 100%);
+}
+.boardui-funnel-stage:nth-child(even) .boardui-funnel-shape {
+  background: color-mix(in srgb, var(--color-chart-6-active) 74%, var(--ds-color-surface));
+}
+.boardui-funnel-label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--ds-color-border-soft);
+  font-size: 12px;
+}
+.boardui-funnel-stage:last-child .boardui-funnel-label { border-bottom: 0; }
+.boardui-funnel-label strong, .boardui-funnel-share { font-variant-numeric: tabular-nums; }
+.boardui-funnel-share { color: var(--ds-color-text-muted); min-width: 5ch; text-align: end; }
+@container (max-width: 350px) {
+  .boardui-funnel-label { grid-template-columns: minmax(0, 1fr) auto; }
+  .boardui-funnel-label > span:first-child { grid-column: 1 / -1; }
+}
 
 @media (max-width: 840px) {
   .boardui-preview-grid { grid-template-columns: minmax(0, 1fr); }
