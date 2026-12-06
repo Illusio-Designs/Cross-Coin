@@ -3384,6 +3384,7 @@
 /* Orders table refresh (page / tab / filter change): keep the current rows on
    screen, dimmed, until the new page lands — no skeleton flash. */
 .ord-table-busy { opacity: .6; transition: opacity .15s; }
+.ord-data-grid [role="columnheader"] > button { border: 0; background: transparent; text-align: start; }
 
 /* Manual order entry */
 .manual-order { display: grid; gap: 16px; color: var(--ds-color-text); }

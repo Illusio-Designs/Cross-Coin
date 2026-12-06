@@ -1,3 +1,4 @@
+import { DataGrid } from '../../../components/application/data-grid/data-grid';
 import InfoPopover from '../../../components/ui/InfoPopover';
 import { NativeInput } from '../../../components/base/input/input';
 import { Checkbox } from '../../../components/base/checkbox/checkbox';
@@ -6,7 +7,7 @@ import ActionMenu from '../../../components/ui/ActionMenu';
 import { Button as BoardButton } from '../../../components/base/buttons/button';
 import { useQueryClient } from '@tanstack/react-query';
 import { orderService, brandService, trafficReportService, exceptionsService } from '../../../services';
-import { Table, Pagination, Modal, Button, Input, Select, DateRangePicker } from "../../../components/ui";
+import { Pagination, Modal, Button, Input, Select, DateRangePicker } from "../../../components/ui";
 import FilterChips from "../../../components/ui/FilterChips";
 import DeliverySummary from "../../../components/orders/DeliverySummary";
 import PickupScheduleModal from "../../../components/orders/PickupScheduleModal";
@@ -198,6 +199,8 @@ function linkedBrand() {
     const brandId = new URLSearchParams(window.location.search).get('brandId') || '';
     return /^[1-9]\d*$/.test(brandId) ? brandId : 'all';
 }
+
+const getOrderGridRowId = ({ order }) => String(order.id);
 
 const Orders = ({ initialTab } = {}) => {
     const queryClient = useQueryClient();
@@ -1079,12 +1082,12 @@ const Orders = ({ initialTab } = {}) => {
 
     const columns = [
         {
-            header: 'Order',
-            cell: (row) => {
+            key: 'reference', header: 'Order', width: 180,
+            renderCell: ({ order: row }) => {
                 const s = rowState(row);
                 const h = ageHours(row.createdAt);
                 return (
-                    <div style={{ display: 'grid', gap: 2 }}>
+                    <div className="ord-grid-stack">
                         <button type="button" className="ord-order-link" onClick={() => openOrderDetails(row)}
                             aria-label={`View order ${row.order_number}`}>{row.order_number}</button>
                         <span style={muted}>
@@ -1096,9 +1099,9 @@ const Orders = ({ initialTab } = {}) => {
             },
         },
         {
-            header: 'Customer',
-            cell: (row) => (
-                <div style={{ display: 'grid', gap: 2, alignItems: 'start' }}>
+            key: 'customer', header: 'Customer', width: 172,
+            renderCell: ({ order: row }) => (
+                <div className="ord-grid-stack">
                     <button type="button" title="Open customer profile"
                         onClick={(e) => {
                             e.stopPropagation();
@@ -1115,52 +1118,42 @@ const Orders = ({ initialTab } = {}) => {
                         {customerName(row)}
                     </button>
                     <span style={muted}>{[row.ShippingAddress?.phone || row.GuestUser?.phone, row.ShippingAddress?.city].filter(Boolean).join(' · ') || '—'}</span>
-                    {row.rto_risk_level && (
-                        <span className={`rto-badge rto-${row.rto_risk_level.toLowerCase()}`} style={{ justifySelf: 'start' }}>
-                            <span className="rto-dot" />
-                            <span className="rto-level">{row.rto_risk_level}</span>
-                            {row.rto_risk_score != null && <span className="rto-score">{row.rto_risk_score}</span>}
-                        </span>
-                    )}
                 </div>
             ),
         },
         {
-            header: 'Payment',
-            cell: (row) => {
+            key: 'total', header: 'Payment', width: 128, type: 'number', summary: 'sum', formatSummary: formatCurrency,
+            renderCell: ({ order: row }) => {
                 const label = formatPaymentType(row.payment_type);
                 return (
-                    <div style={{ display: 'grid', gap: 3, justifyItems: 'start' }}>
+                    <div className="ord-grid-stack">
                         <b style={{ whiteSpace: 'nowrap' }}>{formatCurrency(getOrderTotal(row))}</b>
                         <span style={muted}>{label} · {getPaymentStatusDisplay(row)}</span>
-                        {label === 'COD' && row.cod_address_confirmed && (
-                            <span title="Customer confirmed their address on WhatsApp"
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10, fontWeight: 700, color: 'var(--ds-color-success)', background: 'var(--ds-color-success-bg)', padding: '2px 7px', borderRadius: 20, whiteSpace: 'nowrap' }}>
-                                <HugeiconsIcon icon={WhatsappIcon} size={11} strokeWidth={2} /> address ok
-                            </span>
-                        )}
                     </div>
                 );
             },
         },
         {
-            header: 'Fulfilment',
-            cell: (row) => {
+            key: 'fulfilment', header: 'Fulfilment', width: 208, filterable: true,
+            renderCell: ({ order: row }) => {
                 const state = rowState(row);
                 const courier = row.Shipment?.courier_name || row.courier_name;
                 const call = row.latest_delivery_call;
                 const chat = row.last_whatsapp;
                 const issue = state.issue;
                 const issueText = issue?.tag !== 'Not serviceable' ? issue?.text : null;
+                const addressConfirmed = formatPaymentType(row.payment_type) === 'COD' && row.cod_address_confirmed;
                 return (
                     <div className="ord-fulfilment">
                         <div className="ord-fulfilment-status">
                             <OrderStatusBadge status={displayedStage(row)} />
                             {issue && <Pill tone={issue.tone}>{issue.tag}</Pill>}
                             {row.rto_receipt_verified_at && <Pill tone="ok" title={shortWhen(row.rto_receipt_verified_at)}>Receipt verified</Pill>}
-                            {(issueText || call || chat) && (
+                            {(issueText || call || chat || row.rto_risk_level || addressConfirmed) && (
                                 <InfoPopover label={`More about order ${row.order_number}`}>
                                     {issueText && <p>{issueText}</p>}
+                                    {row.rto_risk_level && <p>RTO risk · {row.rto_risk_level}{row.rto_risk_score != null && ` (${row.rto_risk_score})`}</p>}
+                                    {addressConfirmed && <p>Customer confirmed the address on WhatsApp.</p>}
                                     {call && <p><strong>Last call · {shortWhen(call.created_at)}</strong><br />{call.reason || 'No reason recorded'}</p>}
                                     {chat && <p><strong>WhatsApp · {chat.direction === 'inbound' ? 'Customer' : 'Sent'} · {shortWhen(chat.at)}</strong><br />
                                         {chat.text || `[${chat.type || 'message'}]`}</p>}
@@ -1176,10 +1169,11 @@ const Orders = ({ initialTab } = {}) => {
                 );
             },
         },
+        { key: 'brand', header: 'Brand', width: 132, filterable: true, hiddenByDefault: true },
+        { key: 'paymentType', header: 'Payment type', width: 142, filterable: true, hiddenByDefault: true },
         {
-            header: 'Actions',
-            actions: true,
-            cell: (row) => {
+            key: 'actions', header: 'Actions', width: 162, sortable: false, exportable: false,
+            renderCell: ({ order: row }) => {
                 const s = rowState(row);
                 const menu = [
                     { icon: <HugeiconsIcon icon={ViewIcon} size={16} strokeWidth={2} />, label: 'View full order', onClick: () => openOrderDetails(row) },
@@ -1219,9 +1213,19 @@ const Orders = ({ initialTab } = {}) => {
                     </div>
                 );
             },
-            width: '140px',
         },
     ];
+
+    const gridRows = currentItemsWithSN.map((order) => ({
+        order,
+        reference: order.order_number,
+        customer: customerName(order),
+        total: Number(getOrderTotal(order)) || 0,
+        fulfilment: displayedStage(order),
+        brand: order.Brand?.display_name || order.Brand?.name || '',
+        paymentType: formatPaymentType(order.payment_type),
+        actions: '',
+    }));
 
     // KPI tiles shimmer until the first summary arrives; later refreshes keep
     // the old numbers on screen.
@@ -1514,10 +1518,7 @@ const Orders = ({ initialTab } = {}) => {
                     {!loading && totalOrders > 0 && (
                         <p className="ord-results-count">{totalOrders.toLocaleString('en-IN')} matching {totalOrders === 1 ? 'order' : 'orders'}</p>
                     )}
-                    {/* First load (no rows yet): the shared Table draws the real
-                        column headers + shimmer rows. Page / tab / filter changes
-                        keep the current rows on screen, dimmed, until the new
-                        page arrives — no skeleton flash. */}
+                    {/* Keep the grid mounted during a page request so column and density settings survive. */}
                     {!loading && orders.length === 0 ? (
                         <div className="sl-empty" role="status" aria-label="No orders">
                             <div className="sl-empty-icon" aria-hidden="true">
@@ -1529,34 +1530,26 @@ const Orders = ({ initialTab } = {}) => {
                         <>
                             <div
                                 role="region"
-                                aria-label="Orders data table"
+                                aria-label="Orders results"
                                 aria-live="polite"
                                 aria-busy={loading}
                                 className={loading && orders.length > 0 ? 'ord-table-busy' : undefined}
                             >
-                                <Table
+                                <DataGrid
+                                    aria-label="Orders"
+                                    className="ord-data-grid"
+                                    data={gridRows}
                                     columns={columns}
-                                    data={currentItemsWithSN}
-                                    loading={loading && orders.length === 0}
-                                    size="sm"
-                                    className="ord-compact-table"
-                                    cardOnMobile
-                                    selectable
-                                    keepSelectionOnMobile
-                                    selectedRows={[...selectedOrders]}
-                                    onSelectionChange={(keys) => setSelectedOrders(new Set(keys))}
-                                    selectionLabel="Select every order on this page"
-                                    getSelectionLabel={(row) => `Select ${row.order_number}`}
-                                    getRowStyle={(row) => {
-                                        // Clean rows like the prototype — no per-row colour stripe
-                                        // (status is already shown by the pill). Keep only the
-                                        // transient "just updated" highlight.
-                                        const isHighlighted = highlightedRows.has(row.id);
-                                        return {
-                                            backgroundColor: isHighlighted ? 'var(--ds-color-info-bg)' : 'transparent',
-                                            transition: 'background-color 0.3s ease'
-                                        };
-                                    }}
+                                    getRowId={getOrderGridRowId}
+                                    height={Math.max(100, Math.min(440, gridRows.length * 44))}
+                                    minScrollableWidth={184}
+                                    selectedRowIds={new Set([...selectedOrders].map(String))}
+                                    onSelectedRowIdsChange={(ids) => setSelectedOrders(new Set(orders.filter((order) => ids.has(String(order.id))).map((order) => order.id)))}
+                                    getSelectionLabel={({ reference }) => `Select ${reference}`}
+                                    getRowClassName={({ order }) => highlightedRows.has(order.id) ? 'ord-grid-updated' : undefined}
+                                    resultsLabel="Results on this page"
+                                    exportFileName="orders-current-page.csv"
+                                    emptyState={loading ? 'Loading orders…' : undefined}
                                 />
                             </div>
                             {totalOrders > itemsPerPage && (

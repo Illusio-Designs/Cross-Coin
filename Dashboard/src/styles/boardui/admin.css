@@ -739,10 +739,19 @@ html[data-boardui-admin] [data-boardui-command-overlay] [role="search"]:focus-wi
 .bui-table :is(th, td):not(.tbl-actions-col) { overflow-wrap: anywhere; }
 .bui-table.tbl th:not(.tbl-actions-col) { white-space: normal; }
 .bui-table[class] .tbl-header-cell { letter-spacing: .04em; }
-.ord-compact-table .tbl-cell { vertical-align: middle; }
 .ord-fulfilment { display: grid; gap: 4px; }
 .ord-fulfilment-status { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .ord-tracking-summary > span { font-family: var(--ds-font-mono); }
+.ord-data-grid [data-grid-scroll] { scrollbar-width: thin !important; }
+.ord-data-grid [data-grid-scroll]::-webkit-scrollbar { display: block !important; height: 8px; width: 8px; }
+.ord-data-grid [data-grid-scroll]::-webkit-scrollbar-thumb { background: var(--ds-color-border); border-radius: 12px; }
+.ord-grid-stack { display: grid; min-width: 0; line-height: 1.2; gap: 1px; }
+.ord-grid-stack > :is(button, span) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ord-data-grid .ord-fulfilment { gap: 0; }
+.ord-data-grid .ord-fulfilment-status { flex-wrap: nowrap; }
+.ord-data-grid .ord-tracking-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ord-data-grid .boardui-info-trigger { width: 24px; height: 24px; }
+.ord-data-grid .ord-grid-updated > [role="gridcell"] { background: var(--ds-color-info-bg); }
 
 @media (max-width: 768px) {
   .tbl.tbl--auto tbody td.tbl-actions-col { width: auto; }
