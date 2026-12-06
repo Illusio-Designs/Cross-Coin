@@ -79,6 +79,7 @@ export default function ExceptionsDesk({ initialType = 'all', initialSearch = ''
   const [q, setQ] = useState((initialSearch || '').trim());
   const [page, setPage] = useState(1);
   const [picked, setPicked] = useState(null);
+  const rowsRef = useRef(null);
   const detailRef = useRef(null);
 
   useEffect(() => {
@@ -86,6 +87,8 @@ export default function ExceptionsDesk({ initialType = 'all', initialSearch = ''
     return () => clearTimeout(t);
   }, [search]);
   useEffect(() => { setPage(1); setPicked(null); }, [type, brandId]);
+  useEffect(() => { if (rowsRef.current) rowsRef.current.scrollTop = 0; }, [type, brandId, q, page]);
+  useEffect(() => { if (detailRef.current) detailRef.current.scrollTop = 0; }, [picked]);
 
   const list = useQuery({
     queryKey: ['exceptions', 'list', type, brandId || '', q, page],
@@ -117,8 +120,9 @@ export default function ExceptionsDesk({ initialType = 'all', initialSearch = ''
     setPicked(id);
     // Stacked layout (phones): bring the detail into view.
     const panel = detailRef.current;
-    if (panel && panel.offsetTop > panel.previousElementSibling.offsetTop) {
-      panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (panel && getComputedStyle(panel).position !== 'sticky') {
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      panel.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth', block: 'start' });
     }
   };
   const refresh = () => qc.invalidateQueries({ queryKey: ['exceptions'] });
@@ -172,7 +176,7 @@ export default function ExceptionsDesk({ initialType = 'all', initialSearch = ''
             </div>
           ) : (
             <>
-              <ul className={`exc-rows${list.isFetching ? ' is-fetching' : ''}`}>
+              <ul ref={rowsRef} className={`exc-rows${list.isFetching ? ' is-fetching' : ''}`}>
                 {items.map((r) => (
                   <li key={r.id}>
                     <button type="button" className={`exc-row${picked === r.id ? ' on' : ''}${r.needsYou ? '' : ' wait'}`}

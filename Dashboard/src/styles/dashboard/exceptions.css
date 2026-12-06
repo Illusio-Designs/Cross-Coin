@@ -1,7 +1,10 @@
 /* ── Orders → Problems: failed deliveries, returns, refunds due (exc-) ──
    Colours only via --ds-* tokens so light and dark themes both work. */
 
-.exc { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.exc { display: flex; flex-direction: column; gap: 16px; min-width: 0; container-type: inline-size; }
+
+/* Keep the document as the sticky pane's scroll container. */
+body:has(.exc), .dl:has(.exc), .dl-content:has(.exc) { overflow: clip visible; }
 
 .exc-head { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: flex-end; }
 .exc-h { margin: 0; font-size: 18px; font-weight: 700; color: var(--ds-color-text); letter-spacing: -0.01em; }
@@ -9,13 +12,30 @@
 .exc-brand { flex: 0 1 220px; min-width: 0; }
 @media (max-width: 560px) { .exc-brand { flex-basis: 100%; } }
 
-.exc-body { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.exc-body { display: grid; gap: 16px; align-items: start; }
 .exc-list {
-  flex: 1 1 380px; min-width: 0; background: var(--ds-color-surface);
+  min-width: 0; background: var(--ds-color-surface);
   border: 1px solid var(--ds-color-border); border-radius: var(--ds-radius-xl); overflow: hidden;
 }
-.exc-detail { flex: 1.4 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 14px; scroll-margin-top: 12px; }
-@media (max-width: 600px) { .exc-detail { flex-basis: 100%; } }
+.exc-detail { min-width: 0; display: flex; flex-direction: column; gap: 14px; scroll-margin-top: calc(var(--dh-h) + 12px); }
+
+@container (min-width: 760px) {
+  .exc-body {
+    --exc-sticky-top: calc(var(--dh-h) + 12px);
+    --exc-pane-height: max(240px, calc(100dvh - var(--exc-sticky-top) - 16px));
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  }
+  .exc-list { display: flex; flex-direction: column; max-height: var(--exc-pane-height); }
+  .exc-search, .exc-pager { flex: none; }
+  .exc-rows { min-height: 0; overflow-y: auto; }
+  .exc-detail {
+    position: sticky;
+    top: var(--exc-sticky-top);
+    max-height: max(240px, calc(var(--exc-pane-height) - 36px));
+    overflow-y: auto;
+  }
+  .exc-detail > * { flex-shrink: 0; }
+}
 
 .exc-search { position: relative; padding: 12px; border-bottom: 1px solid var(--ds-color-border); }
 .exc-search-ic { position: absolute; left: 24px; top: 50%; transform: translateY(-50%); color: var(--ds-color-text-faint); display: flex; }
