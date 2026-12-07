@@ -1,4 +1,5 @@
 import { displayReviewText } from '@/lib/reviewText';
+import ReviewDate from '../../components/common/ReviewDate';
 import SocksComparison from '../../components/test/SocksComparison';
 import Head from 'next/head';
 import { useEffect, useState } from 'react';
@@ -170,7 +171,7 @@ export default function TestHome({ preview = true, initialData = null }) {
                     <div className="rev" key={i}>
                       <div className="rev__top">
                         <div className="av" style={{ background: AVBG[(row + i) % AVBG.length] }}>{initials(r.name)}</div>
-                        <div className="who"><b>{r.name}</b>{r.loc ? <span>{r.loc}</span> : null}</div>
+                        <div className="who"><b>{r.name}</b>{r.loc ? <span>{r.loc}</span> : null}<ReviewDate value={r.date} /></div>
                         <span className="vbadge">VERIFIED</span>
                       </div>
                       <div className="stars">{'★★★★★'.slice(0, Math.max(1, Math.round(r.rating)))}</div>

@@ -1,3 +1,5 @@
+import ReviewDate from './ReviewDate';
+import { reviewTimestamp, mixReviewDates } from '@/lib/reviewDates';
 import { displayReviewText } from '@/lib/reviewText';
 import React from 'react';
 
@@ -9,36 +11,9 @@ const StarRating = ({ rating }) => (
   </div>
 );
 
-// Small deterministic string hash → non-negative integer.
-const hashString = (str) => {
-  let h = 0;
-  for (let i = 0; i < str.length; i++) {
-    h = (h * 31 + str.charCodeAt(i)) | 0;
-  }
-  return Math.abs(h);
-};
-
-// Reviews are usually imported in one batch, so every createdAt clusters on a
-// single day and all cards show the same date. Spread each review
-// deterministically across the ~6 months before its createdAt so the dates
-// look natural. Deterministic (no Math.random / Date.now) so the server-rendered
-// and client-hydrated markup match — otherwise React throws a hydration error.
-const getDisplayDate = (review) => {
-  const base = review.createdAt ? new Date(review.createdAt) : null;
-  if (!base || Number.isNaN(base.getTime())) return '';
-
-  const seed = String(review.id ?? review.reviewerName ?? review.review ?? '');
-  const offsetDays = seed ? hashString(seed) % 180 : 0; // 0–179 days back
-
-  const d = new Date(base);
-  d.setDate(d.getDate() - offsetDays);
-  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-};
-
 const ReviewCard = ({ review }) => {
   const name = review.reviewerName || review.User?.username || review.guestName || 'Anonymous';
   const text = displayReviewText(review.review);
-  const date = getDisplayDate(review);
   const photos = (Array.isArray(review.images) ? review.images : Array.isArray(review.photos) ? review.photos : [])
     .filter((src) => typeof src === 'string' && src.trim()).slice(0, 3);
 
@@ -50,14 +25,14 @@ const ReviewCard = ({ review }) => {
       {photos.length > 0 && <div className="irs-card-photos" aria-label={`Photos from ${name}'s review`} style={{ display: 'flex', gap: 6, marginTop: 8 }}>
         {photos.map((src, i) => <img key={`${src}-${i}`} src={src} alt={`Customer photo ${i + 1}`} loading="lazy" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 4 }} />)}
       </div>}
-      {date && <div className="irs-card-date">{date}</div>}
+      <ReviewDate value={reviewTimestamp(review)} className="irs-card-date" />
     </div>
   );
 };
 
 const InfiniteReviewsSlider = ({ reviews }) => {
   // Filter out any reviews without actual review text
-  const realReviews = (reviews || []).filter(r => r.review && r.review.trim().length > 0);
+  const realReviews = mixReviewDates((reviews || []).filter(r => r.review && r.review.trim().length > 0));
 
   if (realReviews.length === 0) {
     return <div className="irs-empty">No reviews yet.</div>;

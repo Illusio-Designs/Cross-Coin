@@ -1,6 +1,7 @@
 // Real-data layer for the /test preview — pulls actual Crosscoin catalogue from
 // the live public API and normalises each product into the shape the Mint UI
 // uses (real name, price, compare-at, images, variation colours & sizes).
+import { mixReviewDates, reviewTimestamp } from '@/lib/reviewDates';
 import axios from 'axios';
 import { getAllPublicProducts, getPublicCategories, getPublicProductBySlug, getAllPublicReviews, getPublicCoupons, getPublicBlogs, getPublicProductReviews, getPublicSliders, searchProducts, getPublicPolicyByName, getPublicBlogBySlug, trackOrderByOrderNumber, trackOrderByAWB, checkPincodeServiceability, getShippingFees, createPublicReview, captureAbandonedCart } from '../../services/publicApi';
 import { API_URL, addBrandHeader } from '../../services/api/config';
@@ -178,9 +179,10 @@ export async function fetchBundleTiers(productId) {
 // Real store reviews for the home "what shoppers say" section.
 export async function fetchReviews(limit = 6) {
   try {
-    const r = await getAllPublicReviews({ limit });
+    const r = await getAllPublicReviews({ limit: Math.max(limit, 100) });
     const list = r?.reviews || r?.data?.reviews || (Array.isArray(r) ? r : []);
-    return list.map((v) => ({
+    return mixReviewDates(list).map((v) => ({
+      date: reviewTimestamp(v),
       // Backend returns the reviewer name as `reviewerName` (= User.username or
       // guestName); fall back through the raw fields before the generic label.
       name: v.reviewerName || v.guestName || v.User?.username || v.name || v.customerName || v.customer_name || v.user?.name || 'Verified buyer',
@@ -189,7 +191,7 @@ export async function fetchReviews(limit = 6) {
       images: (v.ReviewImages || v.images || []).map((image) => typeof image === 'string' ? image : (image.url || image.image_url || image.imageUrl || image.path || '')).filter(Boolean),
       loc: (v.city || v.location || '').toString().toUpperCase(),
       product: v.productName || v.product_name || '',
-    })).filter((v) => v.text);
+    })).filter((v) => v.text).slice(0, limit);
   } catch (_) { return []; }
 }
 
@@ -306,22 +308,16 @@ export async function fetchBlogs(limit = 3) {
 export async function fetchProductReviews(productId, limit = 8) {
   if (!productId) return { items: [], avg: null, count: 0 };
   try {
-    const r = await getPublicProductReviews(productId, { limit });
+    const r = await getPublicProductReviews(productId, { limit: Math.max(limit, 100) });
     const list = r?.reviews || r?.data?.reviews || (Array.isArray(r) ? r : []);
-    const displayDate = (value, seed) => {
-      const base = value ? new Date(value) : null;
-      if (!base || Number.isNaN(base.getTime())) return value || '';
-      let hash = 0; for (const char of String(seed || 'review')) hash = (hash * 31 + char.charCodeAt(0)) | 0;
-      base.setDate(base.getDate() - (Math.abs(hash) % 180));
-      return base.toISOString();
-    };
-    const items = list.map((v, index) => ({
+    const items = mixReviewDates(list).map((v) => ({
+      id: v.id,
       // Backend returns the reviewer name as `reviewerName` (= User.username or
       // guestName); fall back through the raw fields before the generic label.
       name: v.reviewerName || v.guestName || v.User?.username || v.name || v.customerName || v.customer_name || v.user?.name || 'Verified buyer',
       rating: Number(v.rating) || 5,
       text: String(v.comment || v.review || v.message || v.body || '').replace(/,/g, ''),
-      date: displayDate(v.createdAt || v.created_at || v.date || '', v.id || index),
+      date: reviewTimestamp(v),
       images: (v.ReviewImages || v.reviewImages || v.images || v.media || []).map((image) => typeof image === 'string' ? image : (image.url || image.image_url || image.imageUrl || image.path || image.image_path || '')).filter(Boolean),
       verified: v.verified_purchase === true || v.verified_purchase === 1,
     })).filter((v) => v.text || v.images.length > 0).slice(0, limit);

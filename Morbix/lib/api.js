@@ -6,6 +6,7 @@
  * these functions return an empty value ([] / null) and the UI renders a real
  * empty state.
  */
+import { formatReviewDate, mixReviewDates, reviewTimestamp } from '@/lib/reviewDates';
 import { ikSrc } from './image';
 import { videosForProduct, detailImageForProduct } from './productVideos';
 import { heroFeatures, technologies } from './content';
@@ -189,7 +190,7 @@ export async function getProductReviews(productId, revalidate) {
 // fetched (60 on the home feed, 100 per product).
 function reviewsPayload(data) {
   const list = data?.data?.reviews || data?.reviews || data?.data || (Array.isArray(data) ? data : []);
-  const reviews = Array.isArray(list) ? list.map(mapReview) : [];
+  const reviews = Array.isArray(list) ? mixReviewDates(list).map(mapReview) : [];
   const total = Number(data?.pagination?.total ?? data?.data?.pagination?.total ?? data?.stats?.total) || 0;
   return { reviews, total: Math.max(total, reviews.length) };
 }
@@ -645,7 +646,7 @@ function mapReview(r) {
   return {
     author: r.reviewerName || r.guestName || r.name || r.user_name || r.customer_name || r.author || 'Verified Buyer',
     rating: Number(r.rating || 0),
-    date: fmtDate(r.createdAt || r.created_at || r.date),
+    date: formatReviewDate(reviewTimestamp(r)),
     title: r.title || r.heading || '',
     text: r.review || r.comment || r.text || r.body || '',
     images: (Array.isArray(r.ReviewImages) ? r.ReviewImages : Array.isArray(r.images) ? r.images : [])

@@ -1,5 +1,6 @@
 'use client'
 
+import { formatReviewDate, mixReviewDates, reviewTimestamp } from '@/lib/reviewDates'
 import { displayReviewText } from '@/lib/reviewText'
 import { useEffect, useState } from 'react'
 import { Star, PenLine } from 'lucide-react'
@@ -21,6 +22,7 @@ function ReviewCard({ review }) {
   const name = review.reviewerName || review.guestName || 'Anonymous'
   const body = displayReviewText(review.review || review.comment || review.body)
   const title = review.title || ''
+  const date = formatReviewDate(reviewTimestamp(review))
   const photos = Array.isArray(review.images) ? review.images.slice(0, 3) : []
   return (
     <div className="rounded-2xl border border-gray-100 bg-white p-3 shadow-sm flex flex-col gap-2" style={{ minHeight: 130 }}>
@@ -34,7 +36,10 @@ function ReviewCard({ review }) {
         <div className="flex h-6 w-6 items-center justify-center rounded-full bg-gray-100 text-[10px] font-semibold text-gray-600 shrink-0">
           {name.charAt(0).toUpperCase()}
         </div>
-        <p className="text-[11px] font-medium text-brand-black">{name}</p>
+        <div>
+          <p className="text-[11px] font-medium text-brand-black">{name}</p>
+          {date && <p className="text-[10px] text-gray-500">{date}</p>}
+        </div>
       </div>
     </div>
   )
@@ -109,7 +114,7 @@ export function ReviewsSection({ productId = null, productName = null, fetchFn =
     }).catch(() => {})
   }, [fetchFn, data])
 
-  const displayReviews = reviews.length > 0 ? reviews : []
+  const displayReviews = mixReviewDates(reviews)
   const hasReviews = displayReviews.length > 0
 
   const { col1, col2, col3 } = buildCols(displayReviews)

@@ -1,3 +1,4 @@
+import { formatReviewDate, mixReviewDates, reviewTimestamp } from '@/lib/reviewDates';
 import { displayReviewText } from '@/lib/reviewText';
 import BrandIcon, { Gem, Leaf, Hourglass, Heart } from '@/components/ui/BrandIcon';
 import ScentStudio from '@/components/home/ScentStudio';
@@ -45,7 +46,7 @@ export default async function MaisonHome() {
   const [featured, catalog, reviewsRes, faqs, seoOrg, packTiers] = await Promise.all([
     getBestsellers(8).catch(() => []),
     getPublicProducts({ limit: 48 }),
-    getAllReviews({ limit: 30 }).catch(() => null),
+    getAllReviews({ limit: 30, sort: 'random' }).catch(() => null),
     getFaqs('global').catch(() => []),
     getSeoOrg().catch(() => null),
     getPackTiers(),
@@ -73,16 +74,17 @@ export default async function MaisonHome() {
   const best = featured?.[0] || null;
 
   // Only published customer reviews are displayed.
-  const reviews = (reviewsRes?.reviews || []).slice(0, 30);
+  const reviews = mixReviewDates(reviewsRes?.reviews || []);
   const renderReview = (v, i) => {
     const name = v.reviewerName || v.guestName || v.name || 'Customer';
+    const date = formatReviewDate(reviewTimestamp(v));
     return (
       <div className="m-rev" key={v.id || i}>
         <div className="m-stars">{stars(v.rating)}</div>
         <p className="m-rev__text">{displayReviewText(v.review || v.comment)}</p>
         <div className="m-rev__by">
           <span className="m-rev__av" style={{ background: AV[(typeof i === 'number' ? i : 0) % AV.length] }}>{name[0]}</span>
-          <span><b>{name}</b>{v.verified_purchase ? <small><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>Verified Buyer</small> : null}</span>
+          <span><b>{name}</b>{date && <small>{date}</small>}{v.verified_purchase ? <small><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>Verified Buyer</small> : null}</span>
         </div>
       </div>
     );

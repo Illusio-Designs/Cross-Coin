@@ -44,9 +44,10 @@ function Card({ r }) {
       {photos.length > 0 && <div className="flex gap-2 mb-5" aria-label={`Photos from ${r.name || 'customer'}'s review`}>
         {photos.map((src, i) => <img key={`${src}-${i}`} src={src} alt={`Customer photo ${i + 1}`} loading="lazy" className="h-14 w-14 object-cover border border-line" />)}
       </div>}
-      <figcaption className="flex items-baseline gap-2">
+      <figcaption className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="text-[13px] text-ink">{r.name}</span>
         {r.role && <span className="eyebrow text-ink-muted">{r.role}</span>}
+        {r.date && <span className="text-xs text-ink-muted">{r.date}</span>}
       </figcaption>
     </figure>
   );
