@@ -1,3 +1,4 @@
+import { displayReviewText } from '@/lib/reviewText';
 import { useEffect, useRef, useState } from 'react';
 import ReviewDate from '../common/ReviewDate';
 
@@ -32,7 +33,7 @@ export default function ProductReviewCarousel({ reviews }) {
             <div className="pdpreviews__body">
               <div className="pdpreviews__heading"><span className="pdpreviews__stars" aria-label={`${review.rating} out of 5 stars`}>{'★'.repeat(Math.max(1, Math.min(5, Math.round(review.rating))))}</span><span className="pdpreviews__name"><b>{review.name}</b>{review.verified && <span className="pdpreviews__verified" aria-label="Verified purchase">✓</span>}</span></div>
               <div className="pdpreviews__date"><ReviewDate value={review.date} /></div>
-              {review.text && <p>{review.text}</p>}
+              {review.text && <p>{displayReviewText(review.text)}</p>}
               {review.images.length > 1 && (
                 <ul className="pdpreviews__photos" aria-label="More customer photos">
                   {review.images.slice(1).map((url, index) => (

@@ -1,3 +1,4 @@
+import { displayReviewText } from '@/lib/reviewText';
 import React from 'react';
 
 const StarRating = ({ rating }) => (
@@ -36,7 +37,7 @@ const getDisplayDate = (review) => {
 
 const ReviewCard = ({ review }) => {
   const name = review.reviewerName || review.User?.username || review.guestName || 'Anonymous';
-  const text = review.review || '';
+  const text = displayReviewText(review.review);
   const date = getDisplayDate(review);
   const photos = (Array.isArray(review.images) ? review.images : Array.isArray(review.photos) ? review.photos : [])
     .filter((src) => typeof src === 'string' && src.trim()).slice(0, 3);

@@ -1,3 +1,4 @@
+import { displayReviewText } from '@/lib/reviewText';
 import SocksComparison from '../../components/test/SocksComparison';
 import Head from 'next/head';
 import { useEffect, useState } from 'react';
@@ -173,7 +174,7 @@ export default function TestHome({ preview = true, initialData = null }) {
                         <span className="vbadge">VERIFIED</span>
                       </div>
                       <div className="stars">{'★★★★★'.slice(0, Math.max(1, Math.round(r.rating)))}</div>
-                      <p>&ldquo;{r.text}&rdquo;</p>
+                      <p>{displayReviewText(r.text)}</p>
                     </div>
                   ))}
                 </div>

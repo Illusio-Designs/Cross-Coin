@@ -1,5 +1,6 @@
 'use client'
 
+import { displayReviewText } from '@/lib/reviewText'
 import { useEffect, useState } from 'react'
 import { Star, PenLine } from 'lucide-react'
 import { ReviewModal } from './ReviewModal'
@@ -18,7 +19,7 @@ function Stars({ rating }) {
 
 function ReviewCard({ review }) {
   const name = review.reviewerName || review.guestName || 'Anonymous'
-  const body = review.review || review.comment || review.body || ''
+  const body = displayReviewText(review.review || review.comment || review.body)
   const title = review.title || ''
   const photos = Array.isArray(review.images) ? review.images.slice(0, 3) : []
   return (

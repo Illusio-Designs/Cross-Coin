@@ -3,6 +3,7 @@
    they all fit, and an infinite horizontal auto-scroll when there are more than
    fit (mobile: >1, desktop: >3). */
 
+import { displayReviewText } from '../../lib/reviewText';
 import { useState, useEffect } from 'react';
 
 function Stars({ n = 5 }) {
@@ -39,7 +40,7 @@ function Card({ r }) {
   return (
     <figure className="h-full border border-line bg-paper p-6 md:p-7">
       <Stars n={r.rating} />
-      <blockquote className="text-ink text-[14px] md:text-[15px] leading-relaxed mt-4 mb-5">“{r.quote}”</blockquote>
+      <blockquote className="text-ink text-[14px] md:text-[15px] leading-relaxed mt-4 mb-5">{displayReviewText(r.quote)}</blockquote>
       {photos.length > 0 && <div className="flex gap-2 mb-5" aria-label={`Photos from ${r.name || 'customer'}'s review`}>
         {photos.map((src, i) => <img key={`${src}-${i}`} src={src} alt={`Customer photo ${i + 1}`} loading="lazy" className="h-14 w-14 object-cover border border-line" />)}
       </div>}

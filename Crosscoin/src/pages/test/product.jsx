@@ -1,3 +1,4 @@
+import { displayReviewText } from '@/lib/reviewText';
 import { ga4Product } from '@/utils/ecommerceTracking';
 import ProductHighlights from '../../components/test/ProductHighlights';
 import dynamic from 'next/dynamic';
@@ -523,7 +524,7 @@ export default function TestProduct({ preview = true, initialProduct = null, ini
                           {r.verified && <span className="vbadge">VERIFIED</span>}
                         </div>
                         <div className="stars" aria-label={`${r.rating} out of 5 stars`}>{'★'.repeat(Math.max(1, Math.min(5, Math.round(r.rating))))}</div>
-                        {r.text && <p>&ldquo;{r.text}&rdquo;</p>}
+                        {r.text && <p>{displayReviewText(r.text)}</p>}
                         {r.images.length > 0 && (
                           <ul className="rev__photos" aria-label="Customer photos">
                             {r.images.map((url, index) => (

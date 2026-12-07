@@ -1,5 +1,6 @@
 'use client';
 
+import { displayReviewText } from '@/lib/reviewText';
 import { useMemo, useState } from 'react';
 import ReviewPhotos from '@/components/ui/ReviewPhotos';
 import Icon from '@/components/Icon';
@@ -148,7 +149,7 @@ export default function ProductReviews({ productId, initialReviews = [], fallbac
                 </div>
               </div>
               {r.title && <b className="review-title">{r.title}</b>}
-              <p>{r.text}</p>
+              <p>{displayReviewText(r.text)}</p>
               <ReviewPhotos images={r.images} author={r.author} />
             </div>
           ))}

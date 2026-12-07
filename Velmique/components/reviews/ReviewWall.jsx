@@ -1,3 +1,4 @@
+import { displayReviewText } from '@/lib/reviewText';
 import { Star } from 'lucide-react';
 
 /* ReviewWall — a moving "wall of reviews": the set is split into THREE rows that
@@ -24,7 +25,7 @@ function reviewName(r) {
   return r.reviewerName || r.guestName || r.User?.name || r.name || 'Verified customer';
 }
 function reviewText(r) {
-  return r.review || r.comment || r.text || '';
+  return displayReviewText(r.review || r.comment || r.text);
 }
 function reviewDate(s) {
   if (!s) return '';
