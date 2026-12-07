@@ -1,3 +1,4 @@
+import { formatReviewDate, mixReviewDates, reviewTimestamp } from '@/lib/reviewDates';
 import { displayReviewText } from '@/lib/reviewText';
 import Link from 'next/link';
 import { getProductBySlug, getBestsellers } from '@/lib/api/products';
@@ -54,7 +55,7 @@ export default async function MaisonProduct({ params }) {
   }
 
   const [reviewsRes, bestsellers, productFaqs, globalFaqs, packTiers, productPacks] = await Promise.all([
-    getProductReviews(product.id, { limit: 30 }),
+    getProductReviews(product.id, { limit: 100 }),
     getBestsellers(5),
     getFaqs('product', product.id),
     getFaqs('global'),
@@ -142,19 +143,20 @@ export default async function MaisonProduct({ params }) {
 
   // Reviews wall (Morbix pattern): split the sample into three rows that scroll
   // in alternating directions for a moving "wall of reviews" look.
-  const rList = reviews.slice(0, 30);
+  const rList = mixReviewDates(reviews).slice(0, 30);
   const rPer = Math.ceil(rList.length / 3) || 1;
   const reviewRows = [rList.slice(0, rPer), rList.slice(rPer, rPer * 2), rList.slice(rPer * 2)].filter((r) => r.length);
   const reviewDirs = ['left', 'right', 'left'];
   const renderReview = (v, i) => {
     const name = v.reviewerName || v.name || 'Verified Buyer';
+    const date = formatReviewDate(reviewTimestamp(v));
     return (
       <div className="m-rev" key={v.id || i}>
         <div className="m-stars">{stars(v.rating)}</div>
         <p className="m-rev__text">{displayReviewText(v.review || v.comment)}</p>
         <div className="m-rev__by">
           <span className="m-rev__av" style={{ background: AV[(typeof i === 'number' ? i : 0) % AV.length] }}>{name[0]}</span>
-          <span><b>{name}</b><small><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 6 9 17l-5-5"/></svg>Verified Buyer</small></span>
+          <span><b>{name}</b>{date && <small>{date}</small>}<small><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 6 9 17l-5-5"/></svg>Verified Buyer</small></span>
         </div>
       </div>
     );

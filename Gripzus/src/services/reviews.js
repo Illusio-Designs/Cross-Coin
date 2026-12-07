@@ -1,3 +1,4 @@
+import { formatReviewDate, mixReviewDates, reviewTimestamp } from '../lib/reviewDates';
 /* Reviews — brand-filtered, same endpoints as Knitwink:
    GET  /api/reviews/all             → every approved review (home page)
    GET  /api/reviews/product/:id     → one product's reviews
@@ -19,6 +20,7 @@ function mapReview(r, i = 0) {
     name:   r.reviewerName || r.guestName || r.name || 'Anonymous',
     role:   'Verified buyer',
     rating: Number(r.rating) || 5,
+    date: formatReviewDate(reviewTimestamp(r)),
     images: rawImages.map((image) => typeof image === 'string' ? image : (image.url || image.image_url || image.imageUrl || image.path || '')).filter(Boolean).slice(0, 5),
   };
 }
@@ -28,11 +30,11 @@ export async function getAllReviews() {
   try {
     // Cap at 20 — the marquee only loops a handful; the exact store-wide count
     // comes from pagination.total, so a small page keeps the payload light.
-    const res = await fetch(`${API_URL}/api/reviews/all?limit=20`, { headers });
+    const res = await fetch(`${API_URL}/api/reviews/all?limit=20&sort=random`, { headers });
     if (!res.ok) return [];
     const data = await res.json();
     const list = data?.reviews ?? data?.data ?? data ?? [];
-    return Array.isArray(list) ? list.map(mapReview).filter((r) => r.quote) : [];
+    return Array.isArray(list) ? mixReviewDates(list).map(mapReview).filter((r) => r.quote) : [];
   } catch {
     return [];
   }
@@ -43,11 +45,11 @@ export async function getAllReviews() {
 export async function getAllReviewsWithTotal() {
   try {
     // Cap at 20 for a light payload; total still comes from pagination.total.
-    const res = await fetch(`${API_URL}/api/reviews/all?limit=20`, { headers });
+    const res = await fetch(`${API_URL}/api/reviews/all?limit=20&sort=random`, { headers });
     if (!res.ok) return { reviews: [], total: 0 };
     const data = await res.json();
     const list = data?.reviews ?? data?.data ?? data ?? [];
-    const reviews = Array.isArray(list) ? list.map(mapReview).filter((r) => r.quote) : [];
+    const reviews = Array.isArray(list) ? mixReviewDates(list).map(mapReview).filter((r) => r.quote) : [];
     const total = Number(data?.pagination?.total) || 0;
     return { reviews, total: Math.max(total, reviews.length) };
   } catch {
@@ -63,7 +65,7 @@ export async function getProductReviews(productId) {
     if (!res.ok) return { reviews: [], stats: null, total: 0 };
     const data = await res.json();
     const list = data?.reviews ?? data?.data ?? data ?? [];
-    const reviews = Array.isArray(list) ? list.map(mapReview).filter((r) => r.quote) : [];
+    const reviews = Array.isArray(list) ? mixReviewDates(list).map(mapReview).filter((r) => r.quote) : [];
     const total = Number(data?.pagination?.total ?? data?.stats?.total) || 0;
     return {
       reviews,

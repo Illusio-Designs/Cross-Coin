@@ -66,6 +66,7 @@ const REEL_STORES = ['Crosscoin', 'Morbix', 'Soxbae'];
 const DESCRIPTION_STORES = ['Crosscoin', 'Morbix', 'Soxbae', 'Velmique'];
 
 const FILES = [
+  { source: 'shared/frontend/reviewDates.js', dest: (base) => `${base}lib/reviewDates.js` },
   { source: 'shared/frontend/reviewText.js', dest: (base) => `${base}lib/reviewText.js` },
   { source: 'shared/frontend/ProductDescription.jsx', dest: (base) => `${base}components/ProductDescription.jsx`, brands: DESCRIPTION_STORES },
   { source: 'shared/frontend/descriptionImages.js', dest: (base) => `${base}lib/descriptionImages.js`, brands: DESCRIPTION_STORES },

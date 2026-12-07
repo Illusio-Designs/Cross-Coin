@@ -45,10 +45,10 @@ export async function getProductReviews(productId, { page = 1, limit = 10 } = {}
 }
 
 /* All approved reviews across the brand — used in the homepage testimonials grid. */
-export async function getAllReviews({ page = 1, limit = 24 } = {}) {
+export async function getAllReviews({ page = 1, limit = 24, sort = 'recent' } = {}) {
   try {
     const res = await fetch(
-      `${API_URL}/api/reviews/all?page=${page}&limit=${limit}`,
+      `${API_URL}/api/reviews/all?page=${page}&limit=${limit}&sort=${encodeURIComponent(sort)}`,
       { headers: baseHeaders, next: { revalidate: 120 } }
     );
     if (!res.ok) throw new Error('Failed to fetch reviews');

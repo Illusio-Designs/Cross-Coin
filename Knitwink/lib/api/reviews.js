@@ -19,7 +19,7 @@ export async function getProductReviews(productId) {
 export async function getAllReviews() {
   // Cap at 20 — the home marquee only loops a handful; the exact store-wide
   // count comes from pagination.total, so a small page keeps the payload light.
-  const res = await fetch(`${API_URL}/api/reviews/all?limit=20`, { headers })
+  const res = await fetch(`${API_URL}/api/reviews/all?limit=20&sort=random`, { headers })
   if (!res.ok) throw new Error('Failed to fetch reviews')
   const data = await res.json()
   return { ...data, reviews: Array.isArray(data?.reviews) ? data.reviews.map(normalizeReview) : [] }

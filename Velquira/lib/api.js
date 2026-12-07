@@ -6,6 +6,7 @@
  * these functions return an empty value ([] / null) and the UI renders a real
  * empty state.
  */
+import { formatReviewDate, mixReviewDates, reviewTimestamp } from '@/lib/reviewDates';
 import { heroFeatures, technologies } from './content';
 import { getColorHex } from './colorMap';
 import { plainText } from './plainText';
@@ -180,7 +181,7 @@ export async function getProductReviews(productId, revalidate) {
 // fetched (60 on the home feed, 100 per product).
 function reviewsPayload(data) {
   const list = data?.data?.reviews || data?.reviews || data?.data || (Array.isArray(data) ? data : []);
-  const reviews = Array.isArray(list) ? list.map(mapReview) : [];
+  const reviews = Array.isArray(list) ? mixReviewDates(list).map(mapReview) : [];
   const total = Number(data?.pagination?.total ?? data?.data?.pagination?.total ?? data?.stats?.total) || 0;
   return { reviews, total: Math.max(total, reviews.length) };
 }
@@ -190,7 +191,7 @@ export async function getStoreReviews(revalidate) {
   try {
     // Home testimonials marquee only shows a handful; cap at 20 (exact total
     // still comes from pagination.total inside reviewsPayload).
-    return reviewsPayload(await brandFetch('/api/reviews/all?limit=20', revalidate ?? 300));
+    return reviewsPayload(await brandFetch('/api/reviews/all?limit=20&sort=random', revalidate ?? 300));
   } catch { return { reviews: [], total: 0 }; }
 }
 
@@ -526,7 +527,7 @@ function mapReview(r) {
   return {
     author: r.reviewerName || r.guestName || r.name || r.user_name || r.customer_name || r.author || 'Verified Buyer',
     rating: Number(r.rating || 0),
-    date: fmtDate(r.createdAt || r.created_at || r.date),
+    date: formatReviewDate(reviewTimestamp(r)),
     title: r.title || r.heading || '',
     text: r.review || r.comment || r.text || r.body || '',
     images: rawImages.map((image) => typeof image === 'string' ? image : (image.url || image.image_url || image.imageUrl || image.path || '')).filter(Boolean).slice(0, 5),

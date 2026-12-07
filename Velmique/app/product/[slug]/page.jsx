@@ -1,3 +1,4 @@
+import { mixReviewDates } from '@/lib/reviewDates';
 import { displayReviewText } from '@/lib/reviewText';
 import { Suspense } from 'react';
 import ProductDescription from '@/components/ProductDescription';
@@ -124,7 +125,7 @@ export default async function MaisonProduct({ params }) {
     );
   }
 
-  const reviewsRequest = getProductReviews(product.id, { limit: 6 });
+  const reviewsRequest = getProductReviews(product.id, { limit: 100 });
   const catalogRequest = getPublicProducts({ limit: 48 });
   const bundleRequest = getBundleTiers(product.id);
   const mixTiersRequest = getPackTiers();
@@ -482,7 +483,7 @@ async function PdpReviews({ product, request }) {
         <WriteReview productId={product.id} productName={product.name} />
       </div>
       <div className="v-detail-reviews">
-        {reviews.map(renderReview)}
+        {mixReviewDates(reviews).slice(0, 6).map(renderReview)}
       </div>
     </div></section>
   ) : (
