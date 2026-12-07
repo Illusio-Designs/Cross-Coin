@@ -1,4 +1,5 @@
 'use client';
+import { displayReviewText } from '@/lib/reviewText';
 import { useEffect, useState } from 'react';
 import { Star, Send, CheckCircle2, X, PenLine } from 'lucide-react';
 import { getProductReviews, submitReview } from '@/lib/api/reviews';
@@ -167,7 +168,7 @@ export default function ProductReviews({ productId, productName, initialReviewsP
                   <StarRow value={Number(r.rating || 0)} />
                 </div>
                 <p className="text-[var(--ink-soft)] text-sm font-body leading-[1.55] flex-1 overflow-hidden line-clamp-3">
-                  {r.review || r.comment}
+                  {displayReviewText(r.review || r.comment)}
                 </p>
                 {reviewPhotos(r).length > 0 && <div className="flex gap-2 mt-3" aria-label={`Photos from ${r.reviewerName || r.guestName || 'customer'}'s review`}>
                   {reviewPhotos(r).map((src, photoIndex) => <img key={`${src}-${photoIndex}`} src={src} alt={`Customer photo ${photoIndex + 1}`} loading="lazy" className="w-14 h-14 object-cover border border-[var(--border)]" />)}

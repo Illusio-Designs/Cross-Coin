@@ -1,3 +1,4 @@
+import { displayReviewText } from '@/lib/reviewText';
 import Icon from '@/components/Icon';
 import ReviewPhotos from '@/components/ui/ReviewPhotos';
 import ReviewRow from '@/components/ui/ReviewRow';
@@ -24,7 +25,7 @@ export default function ReviewsSection({ reviews = [], total: totalProp, product
         ))}
       </div>
       {r.title && <b className="review-title">{r.title}</b>}
-      <p>{r.text}</p>
+      <p>{displayReviewText(r.text)}</p>
       <ReviewPhotos images={r.images} author={r.author} />
       <div className="review-head" style={{ marginTop: 14, marginBottom: 0 }}>
         <div className="review-av">{(r.author || '?').charAt(0)}</div>

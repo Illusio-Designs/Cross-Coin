@@ -1,3 +1,4 @@
+import { displayReviewText } from '@/lib/reviewText';
 import Link from 'next/link';
 import { getBestsellers } from '@/lib/api/products';
 import { getAllReviews } from '@/lib/api/reviews';
@@ -56,7 +57,7 @@ export default async function MaisonHome() {
     return (
       <div className="m-rev" key={v.id || i}>
         <div className="m-stars">{stars(v.rating)}</div>
-        <q>{v.review || v.comment || ''}</q>
+        <p className="m-rev__text">{displayReviewText(v.review || v.comment)}</p>
         <div className="m-rev__by">
           <span className="m-rev__av" style={{ background: AV[(typeof i === 'number' ? i : 0) % AV.length] }}>{name[0]}</span>
           <span><b>{name}</b><small><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 6 9 17l-5-5" /></svg>Verified Buyer</small></span>

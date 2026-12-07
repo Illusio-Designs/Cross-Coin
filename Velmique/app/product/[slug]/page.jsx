@@ -1,3 +1,4 @@
+import { displayReviewText } from '@/lib/reviewText';
 import { Suspense } from 'react';
 import ProductDescription from '@/components/ProductDescription';
 import FaqSection from '../../_components/FaqSection';
@@ -450,12 +451,12 @@ async function PdpReviews({ product, request }) {
     const name = v.reviewerName || v.guestName || v.name || 'Customer';
     const timestamp = v.createdAt || v.created_at || v.date;
     const date = timestamp ? new Date(timestamp) : null;
-    const text = v.review || v.comment;
+    const text = displayReviewText(v.review || v.comment);
     const photos = (v.ReviewImages || []).filter((photo) => photo.fileType === 'image' && /^https?:\/\//i.test(photo.url || '')).slice(0, 5);
     return (
       <div className="m-rev" key={v.id || i}>
         <div className="m-stars">{stars(v.rating)}</div>
-        {text && <q>{text}</q>}
+        {text && <p className="m-rev__text">{text}</p>}
         {photos.length > 0 && <ul className="v-review-photos" aria-label="Customer photos">
           {photos.map((photo, index) => <li key={photo.id || index}>
             <NotePhoto image={photo.url} width={240} alt={`${product.name} in ${name}’s review, photo ${index + 1}`} natural={false} />

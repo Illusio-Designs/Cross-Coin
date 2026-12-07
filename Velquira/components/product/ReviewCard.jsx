@@ -1,3 +1,4 @@
+import { displayReviewText } from '@/lib/reviewText';
 import Icon from '@/components/Icon';
 
 // One review card used by BOTH the home reviews section and the PDP reviews,
@@ -15,7 +16,7 @@ export default function ReviewCard({ review }) {
         ))}
       </div>
       {r.title && <b className="review-title">{r.title}</b>}
-      <p>{r.text}</p>
+      <p>{displayReviewText(r.text)}</p>
       {photos.length > 0 && (
         <div className="review-photos" aria-label={`Photos from ${r.author || 'customer'}'s review`}>
           {photos.map((src, i) => <img key={`${src}-${i}`} src={src} alt={`Customer photo ${i + 1}`} loading="lazy" />)}

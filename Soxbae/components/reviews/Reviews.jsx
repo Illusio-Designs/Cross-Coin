@@ -1,5 +1,6 @@
 'use client';
 
+import { displayReviewText } from '@/lib/reviewText';
 import { useMemo } from 'react';
 import Icon from '@/components/Icon';
 import ReviewPhotos from '@/components/ui/ReviewPhotos';
@@ -43,7 +44,7 @@ export default function Reviews({
         ))}
       </span>
       {r.title && <h3 className="sx-review-title">{r.title}</h3>}
-      <p className="sx-review-text">{r.text}</p>
+      <p className="sx-review-text">{displayReviewText(r.text)}</p>
       <ReviewPhotos images={r.images} author={r.author} />
       <div className="sx-review-by">
         <span className="sx-review-av">{(r.author || '?').charAt(0)}</span>

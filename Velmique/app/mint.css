@@ -180,7 +180,7 @@ html:not(.mx-go) .m-anno__track,html:not(.mx-go) .m-herocard,html:not(.mx-go) .m
 .m-revs{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
 .m-rev{background:var(--m-surface);border:1px solid var(--m-line-soft);border-radius:var(--m-radius);padding:26px 24px}
 .m-rev .m-stars{font-size:14px}
-.m-rev q{display:block;font-family:var(--m-d);font-size:20px;font-weight:500;font-style:italic;line-height:1.35;margin:14px 0 18px;quotes:none}
+.m-rev__text{font-family:var(--m-d);font-size:20px;font-weight:500;font-style:italic;line-height:1.35;margin:14px 0 18px}
 .m-rev__by{display:flex;align-items:center;gap:11px}
 .m-rev__av{width:40px;height:40px;border-radius:var(--m-radius);flex:none;display:grid;place-items:center;font-family:var(--m-d);font-weight:600;color:#fff;font-size:16px}
 .m-rev__by b{font-size:13px;display:block}
