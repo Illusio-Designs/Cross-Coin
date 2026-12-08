@@ -34,6 +34,7 @@ export const metadata = {
   description: DESCRIPTION,
   keywords: 'luxury perfume, niche fragrance, velmique, eau de parfum, indian perfume, oud, luxury scent',
   applicationName: 'Velmique',
+  verification: { google: 'OCqPDZ_1YxRFxbYb1VKpA89mN0hyANjf5tSWZYHlMd4' },
   openGraph: {
     type: 'website',
     siteName: 'Velmique',
