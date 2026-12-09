@@ -70,6 +70,10 @@ jobs:
 
   deploy:
     needs: test
+    # Stops once the backend has moved to AWS: set the repository variable
+    # BACKEND_DEPLOY_TARGET=aws (see backend-deploy-aws.yml). deploy-admin
+    # needs this job, so it stops too.
+    if: vars.BACKEND_DEPLOY_TARGET != 'aws'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

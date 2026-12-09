@@ -1,0 +1,121 @@
+name: Deploy backend to AWS
+
+# Auto-deploys Backend/ to the EC2 server over SSH on every push to main (or
+# the backend branch) that touches Backend code. ONE app (PM2 "crosscoin-api")
+# serves both api.crosscoin.in and admin-api.crosscoin.in.
+#
+# Which server gets deployed is set by the repository VARIABLE
+# BACKEND_DEPLOY_TARGET (Settings → Secrets and variables → Actions → Variables):
+#   cpanel (or unset) → only the old FTP/cPanel workflow deploys (this one skips)
+#   both              → cPanel AND AWS (use while testing AWS before cut-over)
+#   aws               → only AWS (set this after the DNS cut-over)
+# "Run workflow" by hand always deploys to AWS, whatever the variable says.
+#
+# Required repository SECRETS:
+#   AWS_SSH_HOST         → Elastic IP (or hostname) of the EC2
+#   AWS_SSH_USER         → ubuntu
+#   AWS_SSH_KEY          → private key whose public key is in ~/.ssh/authorized_keys on the EC2
+#   AWS_SSH_KNOWN_HOSTS  → output of: ssh-keyscan -t ed25519 <ELASTIC_IP>
+# Optional secret:
+#   AWS_SSH_PORT         → if SSH is not on port 22
+#
+# What runs on the server: infra/aws/deploy.sh (copied up on every deploy).
+# It keeps the last 5 releases and rolls back by itself if /api/health fails.
+
+on:
+  push:
+    branches: [main, backend]
+    paths:
+      - 'Backend/**'
+      - 'infra/aws/**'
+      - '.github/workflows/backend-deploy-aws.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: backend-aws-deploy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.event_name == 'workflow_dispatch' || vars.BACKEND_DEPLOY_TARGET == 'aws' || vars.BACKEND_DEPLOY_TARGET == 'both'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: Backend/package-lock.json
+      - name: Install backend deps
+        working-directory: Backend
+        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+      - name: Run backend test suite
+        working-directory: Backend
+        run: npm test
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check secrets are set
+        env:
+          HOST: ${{ secrets.AWS_SSH_HOST }}
+          USER_: ${{ secrets.AWS_SSH_USER }}
+          KEY: ${{ secrets.AWS_SSH_KEY }}
+          KNOWN: ${{ secrets.AWS_SSH_KNOWN_HOSTS }}
+        run: |
+          missing=""
+          [ -n "$HOST" ]  || missing="$missing AWS_SSH_HOST"
+          [ -n "$USER_" ] || missing="$missing AWS_SSH_USER"
+          [ -n "$KEY" ]   || missing="$missing AWS_SSH_KEY"
+          [ -n "$KNOWN" ] || missing="$missing AWS_SSH_KNOWN_HOSTS"
+          if [ -n "$missing" ]; then echo "::error::Missing repository secrets:$missing"; exit 1; fi
+
+      - name: Write build stamp
+        run: |
+          printf '{"sha":"%s","builtAt":"%s","host":"aws"}\n' "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > Backend/BUILD_INFO.json
+
+      - name: Package backend
+        run: |
+          tar -czf "$RUNNER_TEMP/backend.tar.gz" -C Backend \
+            --exclude='./node_modules' --exclude='./.env' --exclude='./.env.*' \
+            --exclude='./uploads' --exclude='./logs' --exclude='./tests' \
+            --exclude='./coverage' --exclude='./tmp' --exclude='*.log' \
+            --exclude='./.htaccess' --exclude='./scripts/ftp-*.js' .
+          ls -lh "$RUNNER_TEMP/backend.tar.gz"
+
+      - name: Set up SSH
+        env:
+          KEY: ${{ secrets.AWS_SSH_KEY }}
+          KNOWN: ${{ secrets.AWS_SSH_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts && chmod 644 ~/.ssh/known_hosts
+
+      - name: Upload and deploy
+        env:
+          HOST: ${{ secrets.AWS_SSH_HOST }}
+          USER_: ${{ secrets.AWS_SSH_USER }}
+          PORT: ${{ secrets.AWS_SSH_PORT || '22' }}
+        run: |
+          SSH="ssh -i $HOME/.ssh/deploy_key -p $PORT -o StrictHostKeyChecking=yes -o ConnectTimeout=20"
+          TARGET="$USER_@$HOST"
+          REMOTE_TGZ="/srv/crosscoin/incoming/backend-$GITHUB_SHA.tar.gz"
+          for i in 1 2 3; do
+            scp -i ~/.ssh/deploy_key -P "$PORT" -o StrictHostKeyChecking=yes \
+              "$RUNNER_TEMP/backend.tar.gz" "$TARGET:$REMOTE_TGZ" && break
+            echo "upload failed, retry $i"; sleep $((i * 5))
+          done
+          # Keep the server's scripts in step with the repo.
+          scp -i ~/.ssh/deploy_key -P "$PORT" -o StrictHostKeyChecking=yes \
+            infra/aws/deploy.sh infra/aws/rollback.sh infra/aws/ecosystem.config.js "$TARGET:/srv/crosscoin/"
+          $SSH "$TARGET" "chmod +x /srv/crosscoin/deploy.sh /srv/crosscoin/rollback.sh && /srv/crosscoin/deploy.sh '$GITHUB_SHA' '$REMOTE_TGZ'"
+
+      - name: Clean up key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

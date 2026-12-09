@@ -15,7 +15,7 @@ change to the code or to the image URLs already saved in the database.
 | Admin API (same code, `APP_ROLE=admin`, `admin-api.crosscoin.in`) | Separate Passenger app in `/AdminBackend/` | **Same single app.** Nginx sends `admin-api.crosscoin.in` to it too; `/AdminBackend/` is not copied |
 | MySQL database | cPanel MySQL | **RDS for MySQL 8** (or MySQL on the EC2 to save money) |
 | Redis (Bull queues + cache) | cPanel Redis on port 35399 | Redis on the EC2 (or ElastiCache) |
-| Uploaded files (`Backend/uploads/…`) | Server disk | EBS disk on the EC2 (`/srv/crosscoin/uploads`) |
+| Uploaded files (`Backend/uploads/…`) | Server disk | EBS disk on the EC2 (`/srv/crosscoin/shared/uploads`) |
 | ImageKit images (`ik.imagekit.io`) | ImageKit | **No change.** They stay on ImageKit. |
 | 7 storefronts + Dashboard | Vercel | **No change.** They stay on Vercel. |
 
@@ -58,24 +58,35 @@ same box. The steps are the same; only the DB host changes.
 
 ## 3. Prepare the server (one time)
 
+Everything is scripted in `infra/aws/`. From your computer:
+
 ```bash
-# On the EC2
-sudo apt update && sudo apt install -y nginx redis-server mysql-client git build-essential
-curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash - && sudo apt install -y nodejs
-sudo npm i -g pm2
-sudo mkdir -p /srv/crosscoin/uploads && sudo chown -R ubuntu:ubuntu /srv/crosscoin
-git clone https://github.com/illusio-designs/cross-coin.git /srv/crosscoin/app
-cd /srv/crosscoin/app/Backend && npm ci --omit=dev
+scp -r infra/aws ubuntu@<ELASTIC_IP>:~/crosscoin-aws
 ```
 
-Redis: in `/etc/redis/redis.conf`, set `requirepass <strong-password>` and keep
-`bind 127.0.0.1`, then run `sudo systemctl restart redis`.
+```bash
+ssh ubuntu@<ELASTIC_IP> 'bash ~/crosscoin-aws/setup-server.sh'
+```
+
+`setup-server.sh` installs Node 24, PM2 (with log rotation and start on boot),
+Nginx (both domains → port 5000), Redis (localhost only, with a new password it
+prints for you) and Certbot. It also creates this layout:
+
+```
+/srv/crosscoin/
+  current -> releases/<time>-<sha>   the live code (switched by each deploy)
+  releases/                          last 5 deploys, for rollback
+  shared/.env                        the one settings file (chmod 600)
+  shared/uploads/                    all uploaded images/videos
+  shared/logs/
+  deploy.sh  rollback.sh  ecosystem.config.js
+```
 
 ### Environment file (one only)
 
 Copy the **live** settings of the **store** app from cPanel (`/Backend/.env`,
 plus any variables set in cPanel → *Setup Node.js App*), not `.env.example`.
-Put them in `/srv/crosscoin/app/Backend/.env`. Ignore `/AdminBackend/`:
+Put them in `/srv/crosscoin/shared/.env`. Ignore `/AdminBackend/`:
 its settings are a copy of these. Then change only these values:
 
 ```
@@ -87,7 +98,7 @@ REDIS_HOST=127.0.0.1
 REDIS_PORT=6379
 REDIS_PASSWORD=<redis password>
 REDIS_URL=redis://:<redis password>@127.0.0.1:6379/0
-UPLOAD_PATH=/srv/crosscoin/uploads
+UPLOAD_PATH=/srv/crosscoin/shared/uploads
 PORT=5000
 ```
 
@@ -99,37 +110,16 @@ If `DATA_ENCRYPTION_KEY` changes, the encrypted customer data in the database
 can no longer be read. Keep `CRON_TOKEN`, all Razorpay, iThink, WhatsApp,
 MSG91 and ImageKit keys, and `EMAIL_USER`/`EMAIL_APP_PASSWORD` as well.
 
-### PM2 (`/srv/crosscoin/ecosystem.config.js`)
+### PM2 and Nginx
 
-```js
-module.exports = { apps: [
-  { name: 'crosscoin-api', cwd: '/srv/crosscoin/app/Backend', script: 'index.js',
-    node_args: '--max-old-space-size=1536', instances: 1, exec_mode: 'fork',
-    max_memory_restart: '1800M' },
-]};
-```
+Both are set up by the script, from `infra/aws/ecosystem.config.js` and
+`infra/aws/nginx-crosscoin.conf`. PM2 runs one process, `crosscoin-api`, with
+`instances: 1` in fork mode. Do **not** switch it to cluster mode: the
+scheduled jobs run inside this process, and two copies would send every
+WhatsApp message twice. Nginx sends both `api.crosscoin.in` and
+`admin-api.crosscoin.in` to port 5000.
 
-The app reads `Backend/.env` by itself. Keep `instances: 1` and do **not** use
-cluster mode: the scheduled jobs run inside this process, and two copies would
-send every WhatsApp message twice. The memory limit is higher than on cPanel
-because this one process now carries both the store and admin traffic.
-
-```bash
-pm2 start /srv/crosscoin/ecosystem.config.js && pm2 save && pm2 startup
-```
-
-### Nginx + SSL
-
-```nginx
-# Both domains → the same single app on port 5000
-server {
-  server_name api.crosscoin.in admin-api.crosscoin.in;
-  client_max_body_size 60m;          # product videos
-  location / { proxy_pass http://127.0.0.1:5000; proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme; }
-}
-```
+The app starts on the first deploy (section 7), not by hand.
 
 Use Certbot for SSL **after** DNS points to the EC2 (`sudo certbot --nginx -d
 api.crosscoin.in -d admin-api.crosscoin.in`). Before that, test with your
@@ -188,15 +178,15 @@ With SSH (best: it is resumable and only copies changes on later runs):
 ```bash
 # from the EC2
 rsync -avz --partial -e "ssh -p <cpanel-ssh-port>" \
-  crosscoin@<cpanel-host>:Backend/uploads/ /srv/crosscoin/uploads/
+  crosscoin@<cpanel-host>:Backend/uploads/ /srv/crosscoin/shared/uploads/
 ```
 
 Without SSH: in cPanel File Manager, compress `Backend/uploads` to a `.zip`,
 download it, upload it to the EC2 with `scp`, and run
-`unzip -d /srv/crosscoin/uploads`. You can also pull it from the EC2 with
-`lftp -e "mirror --parallel=4 /Backend/uploads /srv/crosscoin/uploads; quit" -u crosscoin ftp.crosscoin.in`.
+`unzip -d /srv/crosscoin/shared/uploads`. You can also pull it from the EC2 with
+`lftp -e "mirror --parallel=4 /Backend/uploads /srv/crosscoin/shared/uploads; quit" -u crosscoin ftp.crosscoin.in`.
 
-Check: `find /srv/crosscoin/uploads -type f | wc -l` should match the count
+Check: `find /srv/crosscoin/shared/uploads -type f | wc -l` should match the count
 on cPanel (`find ~/Backend/uploads -type f | wc -l`).
 
 ImageKit images need no action, because they never lived on cPanel.
@@ -217,6 +207,8 @@ ImageKit images need no action, because they never lived on cPanel.
    4. Run `pm2 restart crosscoin-api` on the EC2.
    5. Change the DNS `A` records for `api` and `admin-api` to the Elastic IP.
    6. Run `certbot --nginx …`.
+   7. In GitHub, set the variable `BACKEND_DEPLOY_TARGET=aws`, so pushes stop
+      going to cPanel and only deploy to AWS.
 4. **Smoke test:** `curl https://api.crosscoin.in/api/health`, `/api/health/db` and
    `/api/health/redis`, open each storefront, place a ₹1 or test prepaid order, upload a
    product image from the Dashboard, and confirm it shows on the storefront.
@@ -240,17 +232,64 @@ or SES).
 
 ## 6. After the move
 
-- **Deploys:** `.github/workflows/backend-deploy-ftp.yml` uploads by FTP to
-  cPanel. Replace it with an SSH deploy: keep the `test` job, then on the EC2
-  run `cd /srv/crosscoin/app && git pull && cd Backend && npm ci --omit=dev && pm2 restart crosscoin-api`.
-  Store the SSH key in GitHub secrets. Disable the FTP workflow (including its
-  `deploy-admin` job) after the cut-over, or it will keep deploying to the old server.
+- **Deploys:** see section 7 below.
 - **Dashboard → System → Server logs:** with one app, all traffic is recorded
   under "Store server", and the "Admin server" tab stays empty. That is expected.
 - **Monitoring:** CloudWatch alarms on EC2 CPU, RDS CPU and free storage, and
   `pm2 install pm2-logrotate`.
 - **Later (optional):** move uploads to S3 + CloudFront, and run cron jobs in
   their own worker so the API can scale to more than one instance.
+
+## 7. Auto-deploy (GitHub Actions → EC2)
+
+Workflow: `.github/workflows/backend-deploy-aws.yml`. On every push to `main`
+(or `backend`) that touches `Backend/`, it:
+
+1. runs the backend test suite (a failing test stops the deploy);
+2. packs `Backend/` (no `node_modules`, `.env`, `uploads`, tests) with a
+   `BUILD_INFO.json` holding the commit;
+3. copies it over SSH and runs `/srv/crosscoin/deploy.sh` on the server, which
+   unpacks it into a new release, links `shared/.env`, `shared/uploads` and
+   `shared/logs`, runs `npm ci` (or reuses `node_modules` when
+   `package-lock.json` is unchanged), switches `current`, and restarts PM2;
+4. waits for `/api/health` to answer **with the new commit**. If it doesn't
+   within 90 s, it switches back to the previous release and the job fails.
+
+The restart takes a few seconds of downtime, because only one process may run
+(see the PM2 note above).
+
+**One-time setup:**
+
+1. Make a deploy key on your computer (no passphrase):
+   ```bash
+   ssh-keygen -t ed25519 -N "" -C github-deploy -f crosscoin_deploy
+   ```
+2. Add the public key to the server:
+   ```bash
+   ssh ubuntu@<ELASTIC_IP> "cat >> ~/.ssh/authorized_keys" < crosscoin_deploy.pub
+   ```
+3. Get the server's host key:
+   ```bash
+   ssh-keyscan -t ed25519 <ELASTIC_IP>
+   ```
+4. In GitHub → repo → **Settings → Secrets and variables → Actions**:
+   - Secrets: `AWS_SSH_HOST` = Elastic IP, `AWS_SSH_USER` = `ubuntu`,
+     `AWS_SSH_KEY` = the full contents of `crosscoin_deploy` (the private key),
+     `AWS_SSH_KNOWN_HOSTS` = the output of step 3.
+   - Variable: `BACKEND_DEPLOY_TARGET`:
+     - unset or `cpanel` → only the old FTP deploy runs (today's behaviour);
+     - `both` → every push deploys to cPanel **and** AWS (use while testing);
+     - `aws` → only AWS. Set this right after the DNS cut-over; it also stops
+       the FTP workflow, including its `deploy-admin` job.
+5. Fill `/srv/crosscoin/shared/.env`, then run the workflow by hand:
+   **Actions → Deploy backend to AWS → Run workflow** (a manual run always
+   deploys to AWS, whatever the variable says).
+
+**Rollback by hand:** on the server, run `/srv/crosscoin/rollback.sh` to go
+back one release, or `/srv/crosscoin/rollback.sh <folder>` for a specific one
+in `releases/`.
+
+**Logs:** run `pm2 logs crosscoin-api`; the app logs are in `/srv/crosscoin/shared/logs/`.
 
 ## Rough monthly cost (ap-south-1, on-demand)
 
