@@ -1,6 +1,7 @@
 # Runbook #7 — Move the backend from shared cPanel to AWS
 
-**Goal:** run `api.crosscoin.in` and `admin-api.crosscoin.in` on AWS, with the
+**Goal:** run `api.crosscoin.in` and `admin-api.crosscoin.in` on AWS as **one
+Node application** (one process serves both domains), with the
 MySQL database and every uploaded image/video copied over, and with no
 change to the code or to the image URLs already saved in the database.
 
@@ -10,8 +11,8 @@ change to the code or to the image URLs already saved in the database.
 
 | Piece | Today (cPanel) | On AWS |
 |---|---|---|
-| Store API (`Backend/`, `api.crosscoin.in`) | Passenger app in `/Backend/` | EC2, Node 24 under PM2, behind Nginx |
-| Admin API (same code, `APP_ROLE=admin`, `admin-api.crosscoin.in`) | Passenger app in `/AdminBackend/` | Same EC2, second PM2 process |
+| Store API (`Backend/`, `api.crosscoin.in`) | Passenger app in `/Backend/` | **One** app on EC2: Node 24 under PM2, behind Nginx |
+| Admin API (same code, `APP_ROLE=admin`, `admin-api.crosscoin.in`) | Separate Passenger app in `/AdminBackend/` | **Same single app.** Nginx sends `admin-api.crosscoin.in` to it too; `/AdminBackend/` is not copied |
 | MySQL database | cPanel MySQL | **RDS for MySQL 8** (or MySQL on the EC2 to save money) |
 | Redis (Bull queues + cache) | cPanel Redis on port 35399 | Redis on the EC2 (or ElastiCache) |
 | Uploaded files (`Backend/uploads/…`) | Server disk | EBS disk on the EC2 (`/srv/crosscoin/uploads`) |
@@ -21,8 +22,14 @@ change to the code or to the image URLs already saved in the database.
 **Why no code changes are needed:** saved image URLs are full links such as
 `https://api.crosscoin.in/api/uploads/products/x.jpg`. If the domain stays the
 same and the files sit in the same relative folders, every old link keeps
-working after the move. Both API processes read one uploads folder through
-`UPLOAD_PATH` (see `Backend/utils/uploadsDir.js`).
+working after the move.
+
+**Why one app is enough:** the admin API is the same code as the store API.
+The only thing `APP_ROLE=admin` does is switch work *off* (scheduled jobs, the
+checkout catalog warm-up). So the store app with no `APP_ROLE` already serves
+every admin route. Nginx points both domains at it, so the Dashboard on Vercel
+keeps calling `admin-api.crosscoin.in` and needs no change. The split existed
+only because of cPanel's small per-app memory limit, which no longer applies.
 
 Moving uploads to S3 is a separate, later step: `Backend/middleware/uploadMiddleware.js`
 writes to disk with `multer.diskStorage`, so S3 would need a code change.
@@ -64,10 +71,12 @@ cd /srv/crosscoin/app/Backend && npm ci --omit=dev
 Redis: in `/etc/redis/redis.conf`, set `requirepass <strong-password>` and keep
 `bind 127.0.0.1`, then run `sudo systemctl restart redis`.
 
-### Environment files
+### Environment file (one only)
 
-Copy the **live** `.env` from cPanel (`/Backend/.env` and `/AdminBackend/.env`),
-not `.env.example`. Then change only these values:
+Copy the **live** settings of the **store** app from cPanel (`/Backend/.env`,
+plus any variables set in cPanel → *Setup Node.js App*), not `.env.example`.
+Put them in `/srv/crosscoin/app/Backend/.env`. Ignore `/AdminBackend/`:
+its settings are a copy of these. Then change only these values:
 
 ```
 DB_HOST=<rds-endpoint>.ap-south-1.rds.amazonaws.com
@@ -78,9 +87,12 @@ REDIS_HOST=127.0.0.1
 REDIS_PORT=6379
 REDIS_PASSWORD=<redis password>
 REDIS_URL=redis://:<redis password>@127.0.0.1:6379/0
-UPLOAD_PATH=/srv/crosscoin/uploads   # in BOTH .env files
-PORT=5000                            # admin .env: PORT=5001, APP_ROLE=admin
+UPLOAD_PATH=/srv/crosscoin/uploads
+PORT=5000
 ```
+
+Do **not** set `APP_ROLE`. With no role, the app runs the scheduled jobs and
+also serves the admin panel.
 
 Keep `JWT_SECRET` and **especially `DATA_ENCRYPTION_KEY`** exactly as they are.
 If `DATA_ENCRYPTION_KEY` changes, the encrypted customer data in the database
@@ -91,18 +103,16 @@ MSG91 and ImageKit keys, and `EMAIL_USER`/`EMAIL_APP_PASSWORD` as well.
 
 ```js
 module.exports = { apps: [
-  { name: 'api',       cwd: '/srv/crosscoin/app/Backend', script: 'index.js',
-    node_args: '--max-old-space-size=1024', env_file: '/srv/crosscoin/api.env' },
-  { name: 'admin-api', cwd: '/srv/crosscoin/app/Backend', script: 'index.js',
-    node_args: '--max-old-space-size=768',  env_file: '/srv/crosscoin/admin.env' },
+  { name: 'crosscoin-api', cwd: '/srv/crosscoin/app/Backend', script: 'index.js',
+    node_args: '--max-old-space-size=1536', instances: 1, exec_mode: 'fork',
+    max_memory_restart: '1800M' },
 ]};
 ```
 
-If your PM2 version does not support `env_file`, symlink the `.env` into place
-or load it with `node -r dotenv/config`. Run **exactly one** `api` process, not
-cluster mode: the cron jobs run inside that process, and two copies would send
-every WhatsApp message twice. The admin process never runs cron jobs
-(`APP_ROLE=admin`).
+The app reads `Backend/.env` by itself. Keep `instances: 1` and do **not** use
+cluster mode: the scheduled jobs run inside this process, and two copies would
+send every WhatsApp message twice. The memory limit is higher than on cPanel
+because this one process now carries both the store and admin traffic.
 
 ```bash
 pm2 start /srv/crosscoin/ecosystem.config.js && pm2 save && pm2 startup
@@ -111,17 +121,11 @@ pm2 start /srv/crosscoin/ecosystem.config.js && pm2 save && pm2 startup
 ### Nginx + SSL
 
 ```nginx
+# Both domains → the same single app on port 5000
 server {
-  server_name api.crosscoin.in;
+  server_name api.crosscoin.in admin-api.crosscoin.in;
   client_max_body_size 60m;          # product videos
   location / { proxy_pass http://127.0.0.1:5000; proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme; }
-}
-server {
-  server_name admin-api.crosscoin.in;
-  client_max_body_size 60m;
-  location / { proxy_pass http://127.0.0.1:5001; proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme; }
 }
@@ -176,8 +180,8 @@ SELECT COUNT(*) FROM orders; SELECT COUNT(*) FROM users; SELECT COUNT(*) FROM pr
 ### 4b. Images and uploads
 
 The files are in `Backend/uploads/` on cPanel (subfolders `products`,
-`categories`, `users`, `seo`, `slider`, `reviews`, `blogs`, …). If
-`/AdminBackend/.env` sets a different `UPLOAD_PATH`, copy that folder too.
+`categories`, `users`, `seo`, `slider`, `reviews`, `blogs`, …). The admin app
+on cPanel saves into this same folder, so this one copy holds everything.
 
 With SSH (best: it is resumable and only copies changes on later runs):
 
@@ -210,7 +214,7 @@ ImageKit images need no action, because they never lived on cPanel.
       Customers will briefly see errors, so a 10–20 minute window is best.
    2. Take a fresh `mysqldump`, then drop and re-import it on RDS.
    3. Run `rsync` again (it copies only new files).
-   4. Run `pm2 restart all` on the EC2.
+   4. Run `pm2 restart crosscoin-api` on the EC2.
    5. Change the DNS `A` records for `api` and `admin-api` to the Elastic IP.
    6. Run `certbot --nginx …`.
 4. **Smoke test:** `curl https://api.crosscoin.in/api/health`, `/api/health/db` and
@@ -238,9 +242,11 @@ or SES).
 
 - **Deploys:** `.github/workflows/backend-deploy-ftp.yml` uploads by FTP to
   cPanel. Replace it with an SSH deploy: keep the `test` job, then on the EC2
-  run `cd /srv/crosscoin/app && git pull && cd Backend && npm ci --omit=dev && pm2 reload all`.
-  Store the SSH key in GitHub secrets. Disable the FTP workflow after the
-  cut-over, or it will keep deploying to the old server.
+  run `cd /srv/crosscoin/app && git pull && cd Backend && npm ci --omit=dev && pm2 restart crosscoin-api`.
+  Store the SSH key in GitHub secrets. Disable the FTP workflow (including its
+  `deploy-admin` job) after the cut-over, or it will keep deploying to the old server.
+- **Dashboard → System → Server logs:** with one app, all traffic is recorded
+  under "Store server", and the "Admin server" tab stays empty. That is expected.
 - **Monitoring:** CloudWatch alarms on EC2 CPU, RDS CPU and free storage, and
   `pm2 install pm2-logrotate`.
 - **Later (optional):** move uploads to S3 + CloudFront, and run cron jobs in
