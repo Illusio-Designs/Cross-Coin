@@ -143,13 +143,16 @@ async function createOrderFromSession({
       lock: t.LOCK.UPDATE,
     });
     // ── Idempotency: check if order already created for this reservation ──
-    if (session.idempotency_key) {
+    // Fall back to reservation_id so the guard is never skipped (e.g. guest
+    // checkouts where the caller omitted an explicit idempotency_key).
+    const idemKey = session.idempotency_key || `rsv:${session.reservation_id}`;
+    {
       const existing = await Order.findOne({
-        where: { idempotency_key: session.idempotency_key },
+        where: { idempotency_key: idemKey },
         transaction: t,
       });
       if (existing) {
-        logger.info(`[OrderCreation] Order already exists for idempotency key: ${session.idempotency_key}`);
+        logger.info(`[OrderCreation] Order already exists for idempotency key: ${idemKey}`);
         return { order: existing, created: false };
       }
     }
@@ -218,7 +221,7 @@ async function createOrderFromSession({
       utm_tracking_id: session.utm_tracking_id || null,
       brand_id: session.brand_id || 1,
       rto_risk_score: rtoRiskScore,
-      idempotency_key: session.idempotency_key || null,
+      idempotency_key: idemKey,
     }, { transaction: t });
 
     // ── Create order items ────────────────────────────────────────────────

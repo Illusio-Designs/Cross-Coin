@@ -273,8 +273,10 @@ module.exports.razorpayWebhook = async (req, res) => {
           return res.status(200).json({ status: 'duplicate' });
         }
       } catch (dbErr) {
-        // webhooks_log table may not exist yet — non-fatal, continue processing
-        logger.warn('webhooks_log lookup skipped:', dbErr.message);
+        // webhooks_log table missing or DB error — re-throw so Razorpay retries
+        // rather than silently double-processing a payment.captured event.
+        logger.error('webhooks_log lookup failed — rejecting webhook to prevent duplicate processing:', dbErr.message);
+        throw dbErr;
       }
     }
 
