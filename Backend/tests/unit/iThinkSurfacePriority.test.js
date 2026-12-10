@@ -21,22 +21,23 @@ function courier(logistics, s_type, charge = 100) {
   return { logistics, s_type, raw: { total_charges: charge }, cod: 'Yes', prepaid: 'Yes', pickup: 'Yes' };
 }
 
-test('surface beats air for the same courier even when air is cheaper', () => {
+test('surface from same courier beats air from same courier even when air is cheaper', () => {
   const options = [
     courier('delhivery', 'air', 50),    // cheaper but air
-    courier('delhivery', 'surface', 80), // more expensive but surface
+    courier('delhivery', 'surface', 80), // more expensive but surface, same courier
   ];
   const sorted = orderIThinkOptions(options, route);
   expect(sorted[0].s_type).toBe('surface');
 });
 
-test('surface from a non-preferred courier beats air from preferred', () => {
+test('preferred courier air beats non-preferred courier surface', () => {
   const options = [
-    courier('delhivery', 'air', 50),      // preferred but air
-    courier('xpressbees', 'surface', 80), // not preferred but surface
+    courier('delhivery', 'air', 50),      // preferred, air
+    courier('xpressbees', 'surface', 80), // not preferred, surface
   ];
   const sorted = orderIThinkOptions(options, route);
-  expect(sorted[0].s_type).toBe('surface');
+  // delhivery is preferred so it comes first even though it's air
+  expect(sorted[0].logistics).toBe('delhivery');
 });
 
 test('two surface couriers are sorted by preference then price', () => {

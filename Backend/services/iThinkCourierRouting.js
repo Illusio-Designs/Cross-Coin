@@ -134,22 +134,27 @@ function orderIThinkOptions(options, route) {
   const quote = (courier) => courierQuote(courier) ?? Infinity;
   // Sort order:
   //   1. Pincode-override courier first (monthly pincode priority)
-  //   2. Surface before air (same courier, surface is cheaper and standard)
-  //   3. Preferred courier list (admin-configured top three)
-  //   4. Lowest quote wins
+  //   2. Preferred courier list (admin-configured top three)
+  //   3. Within the same courier: surface before air
+  //   4. Lowest quote wins across couriers
   //   5. Admin preference order breaks price ties
-  //   6. Alphabetical on logistics name as final stable sort
+  //   6. Surface before air as final tiebreak across different couriers
+  //   7. Alphabetical on logistics name as stable sort
   const isSurface = (c) => /surface|ground|standard|econom/i.test(c.s_type);
   return [...options].sort((a, b) => {
     const pincodeRank = Number(isPincodeCourier(route, b)) - Number(isPincodeCourier(route, a));
     if (pincodeRank) return pincodeRank;
-    // Surface beats air regardless of courier or price
-    const surfaceRank = Number(isSurface(b)) - Number(isSurface(a));
-    if (surfaceRank) return surfaceRank;
     const ai = preferredIndex(a); const bi = preferredIndex(b);
     if ((ai >= 0) !== (bi >= 0)) return ai >= 0 ? -1 : 1;
+    // Same courier: surface before air
+    if (a.logistics === b.logistics) {
+      const surfaceRank = Number(isSurface(b)) - Number(isSurface(a));
+      if (surfaceRank) return surfaceRank;
+    }
     return quote(a) - quote(b) || (ai < 0 ? Infinity : ai) - (bi < 0 ? Infinity : bi)
-      || String(a.logistics).localeCompare(String(b.logistics));
+      || String(a.logistics).localeCompare(String(b.logistics))
+      || (isSurface(a) ? 0 : 1) - (isSurface(b) ? 0 : 1)
+      || String(a.s_type).localeCompare(String(b.s_type));
   });
 }
 
