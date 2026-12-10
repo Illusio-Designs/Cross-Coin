@@ -628,7 +628,11 @@ module.exports.enhancedSyncSingleOrder = async (order, transaction = null, provi
 
     logger.debug(`🔍 Enhanced sync for order ${order.order_number} via ${providerName}${selectedLogistics ? ` with courier: ${selectedLogistics}` : ''}`);
 
-    // STEP 1: Check if order is already synced or currently syncing
+    // STEP 1: Check if order is already synced or currently syncing.
+    // Reload from DB with a row-level lock so concurrent calls (cron + manual
+    // sync, two webhook retries) always read the committed state — not a stale
+    // in-memory snapshot that lets both past the guard simultaneously.
+    await order.reload({ transaction: localTransaction, lock: true });
     const isSynced = !!order.shipping_waybill;
     const isSyncing = order.shipping_sync_status === 'syncing';
 

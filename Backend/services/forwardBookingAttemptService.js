@@ -22,6 +22,10 @@ function ensureSchema() {
   return schema;
 }
 
+// Warm up the table as soon as the module loads so concurrent first-booking
+// calls never race against each other on table creation.
+setImmediate(() => ensureSchema().catch(() => {}));
+
 async function getAttempt(orderId) {
   await ensureSchema();
   const [attempt] = await query(`SELECT token, state, booking_date, result_json,
