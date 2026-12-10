@@ -70,6 +70,7 @@ export const MENU = [
       { key: 'brands', label: 'Brands', view: 'brands', also: ['brand-settings'], icon: Store01Icon },
       // Courier updates (the old 'webhook-events' view) live on the Shipping page.
       { key: 'shipping', label: 'Shipping & courier', view: 'shippingFees', also: ['webhook-events'], icon: DeliveryTruck01Icon },
+      { key: 'ghost-awb', label: 'Ghost AWB Audit', view: 'ghost-awb', icon: DeliveryTruck01Icon },
       { key: 'staff', label: 'Staff', view: 'staff-users', icon: UserCheck01Icon },
       { key: 'audit-log', label: 'Audit Log', view: 'audit-log', icon: File01Icon },
       { key: 'component-preview', label: 'Component Preview', view: 'component-preview', icon: Layers01Icon },

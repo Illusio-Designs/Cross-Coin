@@ -22,6 +22,7 @@ const CustomerProfile = page(() => import("./consumers/customer"));
 const Payments = page(() => import("./payments/payments"));
 const Loyalty = page(() => import("./loyalty/loyalty"));
 const ShippingFees = page(() => import("./shipping/shippingFees"));
+const GhostAwbAudit = page(() => import("./shipping/GhostAwbAudit"));
 const Coupons = page(() => import("./coupon/coupons"));
 const Reviews = page(() => import("./reviews/reviews"));
 const SeoHub = page(() => import("./seo/hub"));
@@ -161,6 +162,7 @@ export default function Dashboard() {
       case 'ndr':             return <Orders key="ndr" initialTab="problems" />;
       case 'shippingFees':    return <ShippingFees />;
       case 'webhook-events':  return <ShippingFees focus="log" />;
+      case 'ghost-awb':       return <GhostAwbAudit />;
       case 'coupons':         return <Coupons />;
       case 'reviews':         return <Reviews />;
       // SEO page. Older seo-* views open the matching tab so bookmarks work.
