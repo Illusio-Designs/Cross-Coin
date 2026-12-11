@@ -261,25 +261,66 @@ test.each([
     : { success: false, requiresReview: true, courierRejected: false });
 });
 
-test('the actual queue processor runs manual selections through iThink fallback', async () => {
+test('the queue checks and attempts the exact custom service without switching couriers', async () => {
   const { Order } = require('../../model/orderModel.js');
   const { registerProcessor } = require('../../services/integrationQueue.js');
   const { releaseLock } = require('../../services/jobRunService.js');
   const { registerWorkers } = require('../../services/integrationQueueWorkers.js');
   const provider = providerWith();
   jest.spyOn(Order, 'findByPk').mockResolvedValue(order);
+  jest.spyOn(Order, 'update').mockResolvedValue([1]);
   jest.spyOn(shipping, 'resolveProviderForOrder').mockResolvedValue({ name: 'ithink', service: provider });
-  const book = jest.spyOn(shipping, 'enhancedSyncSingleOrder')
-    .mockResolvedValueOnce(rejected)
-    .mockResolvedValueOnce({ success: true, courier: 'Delhivery Surface', waybill: 'AWB4' });
+  const book = jest.spyOn(shipping, 'enhancedSyncSingleOrder').mockResolvedValue(rejected);
   registerWorkers();
   const processor = registerProcessor.mock.calls.find(([name]) => name === 'shipping:sync-order')[2];
-  await expect(processor({ data: { orderId: order.id, logistics: 'Xpressbees', serviceType: 'surface' } }))
-    .resolves.toMatchObject({ success: true, courier: 'Delhivery Surface', waybill: 'AWB4' });
-  expect(book.mock.calls.map((call) => call.slice(-2))).toEqual([
-    ['xpressbees', 'surface'], ['delhivery', 'surface'],
-  ]);
+  await expect(processor({ data: { orderId: order.id, logistics: 'xpressbees', serviceType: 'surface' } }))
+    .resolves.toMatchObject({ success: false, courierRejected: true });
+  expect(book).toHaveBeenCalledTimes(1);
+  expect(book.mock.calls[0].slice(4, 6)).toEqual(['xpressbees', 'surface']);
   expect(releaseLock).toHaveBeenCalledTimes(1);
+});
+
+test('custom availability only lists services for the destination pincode, pickup and payment mode', async () => {
+  const { getIThinkRoute, getCustomIThinkCouriers } = require('../../services/iThinkCourierRouting.js');
+  const delivery = { data: {
+    422010: {
+      Delhivery: { Air: { cod: 'Y' }, Surface: { cod: 'N', prepaid: 'Y' } },
+      Xpressbees: { Surface: { cod: 'Y' } },
+      Amazon: { Air: { cod: 'Y' } },
+      Shadowfax: { cod: 'Y' },
+    },
+    422011: { BlueDart: { Air: { cod: 'Y' } } },
+  } };
+  const pickup = { data: { 363641: {
+    Delhivery: { Air: { pickup: 'Y' } },
+    Xpressbees: { Surface: { pickup: 'Y' } },
+    BlueDart: { Air: { pickup: 'Y' } },
+    Shadowfax: { pickup: 'Y' },
+  } } };
+  const provider = providerWith([], delivery, pickup);
+  const route = await getIThinkRoute(order);
+
+  await expect(getCustomIThinkCouriers(provider, route)).resolves.toEqual([
+    { logistics: 'delhivery', s_type: 'air' },
+    { logistics: 'xpressbees', s_type: 'surface' },
+  ]);
+  expect(provider.checkServiceability).toHaveBeenCalledWith('363641', '422010');
+  expect(provider.getAvailableCouriers).not.toHaveBeenCalled();
+
+  const book = jest.spyOn(shipping, 'enhancedSyncSingleOrder');
+  await expect(shipping.autoSelectCourierWithFallback(order, provider, null, {
+    logistics: 'bluedart', s_type: 'air',
+  }, null, { exactSelection: true })).resolves.toMatchObject({ success: false, permanent: true });
+  expect(book).not.toHaveBeenCalled();
+});
+
+test('sync-with-courier requires an explicit Air or Surface service for a custom courier', async () => {
+  const { enqueue } = require('../../services/integrationQueue.js');
+  enqueue.mockClear();
+  const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+  await shipping.syncWithCourier({ params: { id: order.id }, body: { logistics: 'delhivery' } }, res);
+  expect(res.status).toHaveBeenCalledWith(400);
+  expect(enqueue).not.toHaveBeenCalled();
 });
 
 test.each([

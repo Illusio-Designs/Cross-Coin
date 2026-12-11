@@ -21,6 +21,7 @@ function registerWorkers() {
   const bookQueuedOrder = async (job) => {
     const { orderId, logistics = null, serviceType = null, auto = false, recovery = null, surfaceOnly = false } = job.data;
     if (!orderId) throw new Error('orderId required');
+    const exactSelection = Boolean(logistics);
 
     // Manual booking mode (default): skip only AUTO-origin jobs (the cron bulk
     // sweep enqueues with auto:true) so they don't book or retry. MANUAL jobs —
@@ -110,8 +111,8 @@ function registerWorkers() {
         const pickupSvc = require('./pickupScheduleService.js');
         const holdUntil = await pickupSvc.shouldHoldForPickup();
         if (holdUntil) {
-          if (recovery) {
-            const error = `Pickup is blocked on ${holdUntil}. Check iThink again when pickup is available.`;
+          if (recovery || exactSelection) {
+            const error = `Pickup is blocked on ${holdUntil}. Check courier availability again when pickup is available.`;
             await recordBookingIssue(error, true);
             return { success: false, held: true, holdUntil, error };
           }
@@ -156,9 +157,9 @@ function registerWorkers() {
           args.push({ bookingError, skipCourier: reviewedCourierKey(recovery.reviewedError) });
           logger.info(`[queue] iThink booking retry for ${fullOrder.order_number} confirmed by user ${recovery.reviewedBy ?? 'unknown'}`);
         }
-        if (surfaceOnly) {
+        if (surfaceOnly || exactSelection) {
           if (!recovery) args.push(null);
-          args.push({ surfaceOnly: true });
+          args.push({ surfaceOnly, exactSelection });
         }
         const booking = await orderShippingController.autoSelectCourierWithFallback(...args);
         result = booking.success ? booking.result : booking;
@@ -167,14 +168,15 @@ function registerWorkers() {
       }
 
       if (result.held || result.action === 'skipped') {
-        if (recovery && result.error) await recordBookingIssue(result.error, true);
+        if ((recovery || (exactSelection && result.held)) && result.error) await recordBookingIssue(result.error, true);
         return result;
       }
       if (result.requiresReview) {
-        const reason = surfaceOnly && !isUnconfirmedIThinkBooking(result.error)
+        const pending = surfaceOnly || exactSelection;
+        const reason = pending && !isUnconfirmedIThinkBooking(result.error)
           ? REVIEW_MESSAGE
           : result.error;
-        await recordBookingIssue(reason, true, surfaceOnly ? 'pending' : 'failed');
+        await recordBookingIssue(reason, true, pending ? 'pending' : 'failed');
         logger.warn(`[queue] shipping:sync-order AWB unconfirmed for ${fullOrder.order_number}: ${result.error}`);
         try { require('./errorReporter.js').notify('📦 Booking needs review', [`Order ${fullOrder.order_number}`, result.error], { dedupeKey: `book-fail:${fullOrder.id}` }); } catch (_) {}
         return result;
@@ -182,7 +184,7 @@ function registerWorkers() {
 
       if (!result.success) {
         const err = result.error || 'Booking did not return an AWB.';
-        if (recovery) {
+        if (recovery || exactSelection) {
           await recordBookingIssue(err, true);
           return { ...result, error: err };
         }
