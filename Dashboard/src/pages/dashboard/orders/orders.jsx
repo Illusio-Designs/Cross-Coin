@@ -76,6 +76,11 @@ function parseTab(v) {
     return { tab: LEGACY_TAB[v] || v, desk: null };
 }
 
+const COURIER_MODES = [
+    { value: 'surface', label: 'Surface' },
+    { value: 'air', label: 'Air' },
+];
+
 const orderWaybill = (row) => String(row.Shipment?.waybill || '').trim() || String(row.shipping_waybill || row.Shipment?.tracking_number || row.tracking_number || '').trim();
 
 const needsIThinkBookingReview = (error) => /partially saved|saved part of the shipment|^iThink (?:did not confirm an AWB|issued AWB|booking retry )|^iThink returned no other eligible courier service/i.test(error || '');
@@ -597,17 +602,21 @@ const Orders = ({ initialTab } = {}) => {
         setCustomBooking({ orderId: order.id, loading: true, couriers: [] });
         try {
             const response = await orderService.getAvailableCouriers(order.id);
-            const couriers = response.couriers || [];
-            setCustomBooking({ orderId: order.id, couriers, selected: '', confirmed: false });
+            setCustomBooking(current => current?.orderId === order.id ? {
+                orderId: order.id, pincode: response.route?.to,
+                couriers: response.couriers || [], mode: null, selected: null, confirmed: false,
+            } : current);
         } catch (error) {
-            setCustomBooking({ orderId: order.id, couriers: [], error: error.message || 'Could not load couriers.' });
+            setCustomBooking(current => current?.orderId === order.id ? {
+                orderId: order.id, couriers: [], error: error.message || 'Could not load couriers.',
+            } : current);
         }
     };
 
     const submitCustomBooking = async (order, booking) => {
-        const choice = booking.couriers[Number(booking.selected)];
-        if (booking.selected === '' || !choice?.logistics || booking.busy) return;
-        const courier = { logistics: choice.logistics, s_type: choice.s_type || 'surface' };
+        const choice = booking.couriers.find(courier => courier.logistics === booking.selected && courier.s_type === booking.mode);
+        if (!choice || booking.busy) return;
+        const courier = { logistics: choice.logistics, s_type: choice.s_type };
         const reviewRequired = rowState(order).bookingNeedsReview;
         if (reviewRequired && !booking.confirmed) return;
         setCustomBooking({ ...booking, busy: true });
@@ -1013,6 +1022,8 @@ const Orders = ({ initialTab } = {}) => {
             ['pending', 'failed'].includes(row.shipping_sync_status) && needsIThinkBookingReview(row.shipping_sync_error) &&
             !row.tracking_number && !row.Shipment?.tracking_number && !recovery?.active &&
             !/^iThink issued AWB /i.test(recovery?.reason || row.shipping_sync_error);
+        const canCustomBook = pendingSync && ['confirmed', 'processing'].includes(st)
+            && (!bookingNeedsReview || canRetryReviewedBooking);
         const awaitingAwb = bookingNeedsReview && row.shipping_sync_status === 'pending' && !recovery?.active;
         const ndr = row.ndr_case;
         const ret = row.open_return;
@@ -1077,7 +1088,7 @@ const Orders = ({ initialTab } = {}) => {
         else if (waybill && !row.shipping_label_url && !isFinal && !rtoReceived && st !== 'rto') primary = { label: generatingLabel.has(row.id) ? 'Getting…' : 'Get label', disabled: generatingLabel.has(row.id), onClick: () => generateLabelForOrder(row.id) };
         else if (st === 'delivered') primary = { label: 'Invoice', onClick: () => downloadInvoice(row.id, row.order_number) };
 
-        return { bookingNeedsReview, canRetryReviewedBooking, st, pmt, isPrepaid, waybill, syncError, canConfirm, pendingSync, canCancel, canRefund, issue, primary, wa };
+        return { bookingNeedsReview, canRetryReviewedBooking, canCustomBook, st, pmt, isPrepaid, waybill, syncError, canConfirm, pendingSync, canCancel, canRefund, issue, primary, wa };
     };
 
     const columns = [
@@ -1732,31 +1743,36 @@ const Orders = ({ initialTab } = {}) => {
                             </div>
                         )}
 
-                        {!orderWaybill(selectedOrder) && rowState(selectedOrder).pendingSync && hasPincodeServiceabilityIssue(selectedOrder) && (
+                        {rowState(selectedOrder).canCustomBook && (
                             <div className="odm-card">
                                 <div className="odm-card-title">Custom booking</div>
-                                <p>{pincodeServiceabilityNotice(selectedOrder)}</p>
-                                <a href="https://my.ithinklogistics.com/" target="_blank" rel="noopener noreferrer">Open iThink</a>
-                                <p>If already booked in iThink, use Enter AWB manually in the order actions.</p>
-                                {(!rowState(selectedOrder).bookingNeedsReview || rowState(selectedOrder).canRetryReviewedBooking) && (
-                                    <Button variant="secondary" loading={customBooking?.orderId === selectedOrder.id && customBooking.loading}
-                                        onClick={() => loadCustomBooking(selectedOrder)}>Check available couriers</Button>
+                                <p>Delivery pincode {customBooking?.orderId === selectedOrder.id && customBooking.pincode
+                                    ? customBooking.pincode : selectedOrder.ShippingAddress?.pincode || 'unavailable'}</p>
+                                {hasPincodeServiceabilityIssue(selectedOrder) && (
+                                    <a href="https://my.ithinklogistics.com/" target="_blank" rel="noopener noreferrer">Open iThink</a>
                                 )}
+                                <Button variant="secondary" loading={customBooking?.orderId === selectedOrder.id && customBooking.loading}
+                                    disabled={customBooking?.orderId === selectedOrder.id && customBooking.busy}
+                                    onClick={() => loadCustomBooking(selectedOrder)}>Check available couriers</Button>
                                 {customBooking?.orderId === selectedOrder.id && !customBooking.loading && (
                                     <>
                                         {customBooking.error && <p role="alert">{customBooking.error}</p>}
-                                        {customBooking.couriers.length ? (
+                                        {!customBooking.error || customBooking.couriers.length ? (
                                             <>
-                                                <fieldset disabled={customBooking.busy}>
-                                                    <legend>Courier service</legend>
-                                                    {customBooking.couriers.map((courier, index) => (
-                                                        <label key={`${courier.logistics}-${courier.s_type}-${index}`} style={{ display: 'block' }}>
-                                                            <input type="radio" name="custom-courier" checked={customBooking.selected === String(index)}
-                                                                onChange={() => setCustomBooking((booking) => ({ ...booking, selected: String(index) }))} />
-                                                            {' '}{courier.logistics} · {courier.s_type || 'surface'}
-                                                        </label>
-                                                    ))}
-                                                </fieldset>
+                                                <Select size="sm" label="Service type" placeholder="Choose Air or Surface"
+                                                    options={COURIER_MODES} value={customBooking.mode} disabled={customBooking.busy}
+                                                    onChange={mode => setCustomBooking(booking => ({
+                                                        ...booking, mode, selected: null, confirmed: false, error: null,
+                                                    }))} />
+                                                {customBooking.mode && (customBooking.couriers.some(courier => courier.s_type === customBooking.mode) ? (
+                                                    <Select size="sm" label="Courier" placeholder="Choose a courier"
+                                                        options={customBooking.couriers.filter(courier => courier.s_type === customBooking.mode)
+                                                            .map(courier => ({ value: courier.logistics, label: courier.logistics }))}
+                                                        value={customBooking.selected} disabled={customBooking.busy}
+                                                        onChange={selected => setCustomBooking(booking => ({ ...booking, selected, confirmed: false, error: null }))} />
+                                                ) : (
+                                                    <p>No {customBooking.mode} couriers serve this pincode for the order’s payment type.</p>
+                                                ))}
                                                 {rowState(selectedOrder).bookingNeedsReview && (
                                                     <Checkbox size="sm" isSelected={customBooking.confirmed} isDisabled={customBooking.busy}
                                                         onChange={(confirmed) => setCustomBooking((booking) => ({ ...booking, confirmed }))}>
@@ -1764,9 +1780,13 @@ const Orders = ({ initialTab } = {}) => {
                                                     </Checkbox>
                                                 )}
                                                 <Button loading={customBooking.busy} disabled={!customBooking.selected || (rowState(selectedOrder).bookingNeedsReview && !customBooking.confirmed)}
-                                                    onClick={() => submitCustomBooking(selectedOrder, customBooking)}>Queue custom booking</Button>
+                                                    onClick={() => submitCustomBooking(selectedOrder, customBooking)}>
+                                                    {customBooking.selected
+                                                        ? `Book ${customBooking.selected} · ${COURIER_MODES.find(mode => mode.value === customBooking.mode)?.label}`
+                                                        : 'Queue custom booking'}
+                                                </Button>
                                             </>
-                                        ) : !customBooking.error && <p>iThink returned no eligible services. Check the route and payment mode in iThink.</p>}
+                                        ) : null}
                                     </>
                                 )}
                             </div>

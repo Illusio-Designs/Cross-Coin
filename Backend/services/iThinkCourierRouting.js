@@ -85,7 +85,17 @@ function eligibleCouriers(rows, route, useMatrix) {
   });
 }
 
-async function discoverIThinkCouriers(provider, route, useMatrix = false) {
+const isCustomCourierMode = (mode) => mode === 'air' || mode === 'surface';
+
+function couriersForPincode(reply, pincode) {
+  const data = reply?.data ?? reply;
+  if (data && !Array.isArray(data) && Object.keys(data).some(key => /^\d{6}$/.test(key))) {
+    return extractIThinkCouriers(data[pincode]);
+  }
+  return extractIThinkCouriers(data);
+}
+
+async function discoverIThinkCouriers(provider, route, useMatrix = false, { explicitModes = false } = {}) {
   const { from, to, paymentMode, weight, length, width, height, productMrp } = route;
   if (!useMatrix) {
     const rates = await provider.getAvailableCouriers({ sourcePincode: from, destinationPincode: to, paymentMode, weight, length, width, height, productMrp });
@@ -97,14 +107,19 @@ async function discoverIThinkCouriers(provider, route, useMatrix = false) {
     provider.checkServiceability(from, to),
     provider.checkServiceability(from, from),
   ]);
-  const delivery = extractIThinkCouriers(deliveryReply);
-  const pickup = extractIThinkCouriers(pickupReply);
-  if (!delivery.length || !pickup.length) throw new Error('iThink did not return courier serviceability data for both pincodes');
+  const delivery = couriersForPincode(deliveryReply, to);
+  const pickup = couriersForPincode(pickupReply, from);
+  if (explicitModes && [deliveryReply, pickupReply].some(reply =>
+    reply == null || /^(error|failed|failure|false)$/i.test(String(reply.status ?? '').trim()))) {
+    throw new Error('iThink could not confirm serviceability for both pincodes.');
+  }
+  if (!explicitModes && (!delivery.length || !pickup.length)) throw new Error('iThink did not return courier serviceability data for both pincodes');
 
   const pickupServices = pickup.filter((courier) => yes(courier.pickup));
   const matching = delivery.flatMap((courier) => {
     const code = courier.code.toLowerCase();
     const origin = pickupServices.filter((option) => option.code.toLowerCase() === code);
+    if (explicitModes && !isCustomCourierMode(courier.serviceType.toLowerCase())) return [];
     const services = courier.serviceType ? [courier.serviceType] :
       ['delhivery', 'bluedart'].includes(code) ? ['surface', 'air'] : ['surface'];
     return services
@@ -113,6 +128,16 @@ async function discoverIThinkCouriers(provider, route, useMatrix = false) {
       .map((service) => ({ ...courier, s_type: service }));
   });
   return eligibleCouriers(matching, route, true);
+}
+
+async function getCustomIThinkCouriers(provider, route) {
+  if (![route.from, route.to].every(pin => /^\d{6}$/.test(pin))) {
+    throw new Error('Enter valid pickup and delivery pincodes before checking couriers.');
+  }
+  const options = await discoverIThinkCouriers(provider, route, true, { explicitModes: true });
+  return [...new Map(options.map(({ logistics, s_type }) => [
+    courierKey({ logistics, s_type }), { logistics, s_type },
+  ])).values()];
 }
 
 function courierQuote(courier) {
@@ -158,4 +183,4 @@ function orderIThinkOptions(options, route) {
   });
 }
 
-module.exports = { isPincodeCourier, getIThinkRoute, describeIThinkRoute, isCourierExcluded, courierKey, discoverIThinkCouriers, orderIThinkOptions, isQuotedIThinkService, isCourierRouteRejection, isUnconfirmedIThinkBooking, ITHINK_RECOVERY_ORDER_STATES, canRecoverIThinkBooking, isActiveIThinkRecovery, reviewedCourierKey, makeRecoveryStatus, isIThinkCod, calculateIThinkShipmentDimensions };
+module.exports = { isPincodeCourier, getIThinkRoute, describeIThinkRoute, isCourierExcluded, courierKey, discoverIThinkCouriers, getCustomIThinkCouriers, isCustomCourierMode, orderIThinkOptions, isQuotedIThinkService, isCourierRouteRejection, isUnconfirmedIThinkBooking, ITHINK_RECOVERY_ORDER_STATES, canRecoverIThinkBooking, isActiveIThinkRecovery, reviewedCourierKey, makeRecoveryStatus, isIThinkCod, calculateIThinkShipmentDimensions };

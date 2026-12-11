@@ -102,14 +102,14 @@ module.exports.autoSelectCourierWithFallback = autoSelectCourierWithFallback;
 
 const {
   isPincodeCourier, getIThinkRoute, describeIThinkRoute, isCourierExcluded, courierKey,
-  discoverIThinkCouriers, orderIThinkOptions, isQuotedIThinkService, isCourierRouteRejection, isUnconfirmedIThinkBooking, ITHINK_RECOVERY_ORDER_STATES, canRecoverIThinkBooking, isActiveIThinkRecovery, makeRecoveryStatus, isIThinkCod,
+  discoverIThinkCouriers, getCustomIThinkCouriers, isCustomCourierMode, orderIThinkOptions, isQuotedIThinkService, isCourierRouteRejection, isUnconfirmedIThinkBooking, ITHINK_RECOVERY_ORDER_STATES, canRecoverIThinkBooking, isActiveIThinkRecovery, makeRecoveryStatus, isIThinkCod,
 } = require('../services/iThinkCourierRouting.js');
 
 // Build the eligible courier list before booking. A manual pick is first, then
 // the monthly pincode choice, then the existing fallbacks. Advance only on a definitive rejection.
 const BOOK_NOW_CARRIERS = ['delhivery', 'xpressbees', 'dtdc'];
 
-async function autoSelectCourierWithFallback(order, provider, transaction = null, selected = null, recovery = null, { surfaceOnly = false } = {}) {
+async function autoSelectCourierWithFallback(order, provider, transaction = null, selected = null, recovery = null, { surfaceOnly = false, exactSelection = false } = {}) {
   if (!order.ShippingAddress || !order.OrderItems) {
     const reloaded = await Order.findByPk(order.id, {
       transaction,
@@ -130,6 +130,28 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
   const route = await getIThinkRoute(order);
   if (!/^\d{6}$/.test(route.from)) {
     return { success: false, permanent: true, error: 'Set a valid iThink pickup pincode in Shipping settings.' };
+  }
+
+  if (exactSelection) {
+    if (recovery) {
+      const existing = await module.exports.checkExistingIThinkBooking(order);
+      if (existing.success) return { success: true, result: existing };
+    }
+    let options;
+    try {
+      options = await getCustomIThinkCouriers(provider, route);
+    } catch (error) {
+      logger.warn(`iThink custom serviceability check failed for ${order.order_number}: ${error.message}`);
+      return { success: false, permanent: false, error: 'Could not verify the selected courier for this pincode. Check availability again.' };
+    }
+    const courier = options.find(option => courierKey(option) === courierKey(selected));
+    if (!courier) {
+      return { success: false, permanent: true, error: `The selected courier and service are not available for delivery pincode ${destination}.` };
+    }
+    const result = await module.exports.enhancedSyncSingleOrder(
+      order, transaction, provider, 'ithink', courier.logistics, courier.s_type, recovery?.bookingError,
+    );
+    return result.success ? { success: true, result } : result;
   }
 
   const tried = new Set();
@@ -1449,8 +1471,8 @@ module.exports.recoverIThinkBooking = async (req, res) => {
     return res.status(400).json({ success: false, message: 'Confirm that iThink has no shipment for this order.' });
   }
   const logistics = String(req.body.logistics || '').trim().toLowerCase();
-  const serviceType = String(req.body.s_type || 'surface').trim().toLowerCase();
-  if (logistics && (!/^[a-z0-9 _-]{1,48}$/.test(logistics) || !/^[a-z0-9 _-]{1,32}$/.test(serviceType))) {
+  const serviceType = String(req.body.s_type || '').trim().toLowerCase();
+  if (logistics && (!/^[a-z0-9 _-]{1,48}$/.test(logistics) || !isCustomCourierMode(serviceType))) {
     return res.status(400).json({ success: false, message: 'Choose an available courier service.' });
   }
   try {
@@ -1592,9 +1614,9 @@ module.exports.refreshStaleShipments = async ({ staleBefore, limit = 100 }) => {
 };
 
 // ══════════════════════════════════════════════════════════════════════════════
-// Get available couriers for an order (rate check)
+// Get available courier services for the order’s route
 // GET /api/orders/:id/shipping/couriers
-// Returns list of couriers with rates and ETAs for admin to pick from
+// Returns eligible Air and Surface services for the custom booking picker.
 // ══════════════════════════════════════════════════════════════════════════════
 module.exports.getAvailableCouriers = async (req, res) => {
   try {
@@ -1625,79 +1647,15 @@ module.exports.getAvailableCouriers = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Order or shipping address not found' });
     }
 
-    // 3. Get provider and fetch couriers
-    const { getShippingProvider, getProviderName } = require('../services/shippingProviderFactory');
-    const providerName = await getProviderName(order.brand_id || 1);
-    const provider = await getShippingProvider(order.brand_id || 1);
-
-    const totalQty = order.OrderItems.reduce((s, i) => s + (i.quantity || 0), 0);
-    const route = providerName === 'ithink' ? await getIThinkRoute(order) : null;
-    const warehousePincode = route?.from || await settingsHelper.getSetting(order.brand_id || 1, 'DEFAULT_WAREHOUSE_PINCODE', '395006');
-    let couriers = [];
-    if (route) {
-      try {
-        couriers = await discoverIThinkCouriers(provider, route);
-      } catch (error) {
-        logger.warn(`iThink rate check unavailable for ${order.order_number}: ${error.message}`);
-      }
-      if (!couriers.length) couriers = await discoverIThinkCouriers(provider, route, true);
-      return res.json({
-        success: true,
-        provider: providerName,
-        order_number: order.order_number,
-        route: { from: route.from, to: route.to, city: order.ShippingAddress.city, payment_type: order.payment_type },
-        warnings: validation.warnings,
-        couriers: orderIThinkOptions(couriers, route),
-      });
-    } else {
-      // Shipping rate calculator
-      const rates = await provider.calculateRates({
-        source_Pincode: warehousePincode,
-        destination_Pincode: order.ShippingAddress.pincode,
-        payment_Mode: order.payment_type === 'cod' ? 'COD' : 'P',
-        amount: parseFloat(order.final_amount),
-        express_Type: 'surface',
-        shipment_Weight: totalQty * 0.07,
-        shipment_Length: 14,
-        shipment_Width: 3,
-        shipment_Height: 10 * totalQty,
-      });
-      couriers = Array.isArray(rates) ? rates : (rates?.data || []);
-    }
-
-    // Optional blocklist — hide excluded couriers from the picker (empty by
-    // default, so DTDC is shown). Set COURIER_EXCLUDE to block specific couriers.
-    const excludeRaw = await settingsHelper.getSetting(order.brand_id || 1, 'COURIER_EXCLUDE', '');
-    const excludeList = String(excludeRaw || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-    if (excludeList.length && Array.isArray(couriers)) {
-      couriers = couriers.filter((c) => {
-        const name = String(
-          c?.logistics || c?.code || c?.name || c?.courier_name || c?.logistics_name || c?.courier || ''
-        ).toLowerCase();
-        return !excludeList.some((tok) => name.includes(tok));
-      });
-    }
-
-    // Surface only — every parcel ships surface, not air/express. Keep surface
-    // (economy) services when the route has any; fall back to all otherwise so
-    // the picker is never empty.
-    if (Array.isArray(couriers) && couriers.length) {
-      const sTypeOf = (c) => String(c?.s_type || c?.service_type || c?.serviceType || c?.service || '').toLowerCase();
-      const isSurface = (c) => { const t = sTypeOf(c); return !t || /econom|surface|ground|standard|deliver/i.test(t); };
-      const surface = couriers.filter(isSurface);
-      if (surface.length) couriers = surface;
-    }
-
+    const providerName = await shippingProviderFactory.getProviderName(order.brand_id || 1);
+    const provider = await shippingProviderFactory.getShippingProvider(order.brand_id || 1);
+    const route = await getIThinkRoute(order);
+    const couriers = await getCustomIThinkCouriers(provider, route);
     return res.json({
       success: true,
       provider: providerName,
       order_number: order.order_number,
-      route: {
-        from: warehousePincode,
-        to: order.ShippingAddress.pincode,
-        city: order.ShippingAddress.city,
-        payment_type: order.payment_type,
-      },
+      route: { from: route.from, to: route.to, city: order.ShippingAddress.city, payment_type: order.payment_type },
       warnings: validation.warnings,
       couriers,
     });
@@ -1715,8 +1673,12 @@ module.exports.getAvailableCouriers = async (req, res) => {
 module.exports.syncWithCourier = async (req, res) => {
   try {
     const { id } = req.params;
-    let { logistics, s_type, auto } = req.body;
-    s_type = s_type || 'surface';
+    const { logistics: requestedCourier, s_type, auto } = req.body || {};
+    const logistics = auto ? '' : String(requestedCourier || '').trim().toLowerCase();
+    const serviceType = String(s_type || '').trim().toLowerCase();
+    if (logistics && (!/^[a-z0-9 _-]{1,48}$/.test(logistics) || !isCustomCourierMode(serviceType))) {
+      return res.status(400).json({ success: false, message: 'Choose a courier and confirm its Air or Surface service.' });
+    }
 
     logger.debug(`=== SYNC WITH COURIER (queued): Order ${id}, Logistics: ${logistics}, Auto: ${auto} ===`);
 
@@ -1763,8 +1725,8 @@ module.exports.syncWithCourier = async (req, res) => {
     // is down, enqueue() runs the job inline AFTER this response is sent, so
     // the request still never holds a connection during the provider call.
     if (!await queueManualBooking(order, {
-      logistics: (auto ? null : logistics) || null,
-      serviceType: s_type,
+      logistics: logistics || null,
+      serviceType: logistics ? serviceType : null,
     })) {
       return res.status(409).json({ success: false, message: 'The booking changed. Refresh the order and check its current status.' });
     }
@@ -1776,10 +1738,12 @@ module.exports.syncWithCourier = async (req, res) => {
     return res.status(202).json({
       success: true,
       queued: true,
-      message: `Booking queued for ${order.order_number}. If iThink rejects the selected courier for this route, another eligible courier will be tried.`,
+      message: logistics ? `Booking queued with ${logistics} · ${serviceType}. Checking current availability.`
+        : `Booking queued for ${order.order_number}.`,
       data: {
         auto: !!auto || !logistics,
-        logistics: (auto ? null : logistics) || null,
+        logistics: logistics || null,
+        serviceType: logistics ? serviceType : null,
         order: { id: order.id, order_number: order.order_number, status: order.status, action: 'queued' },
       },
     });
