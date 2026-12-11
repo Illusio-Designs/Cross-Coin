@@ -112,8 +112,9 @@ async function releaseHeldPickups() {
   if (!due.length) return 'No orders waiting to be booked';
   const { enqueue } = require('../services/integrationQueue.js');
   let queued = 0;
+  // Held bookings must keep the same surface-only policy when released.
   for (const o of due) {
-    try { await enqueue('shipping:sync-order', { orderId: o.id, attempt: 1 }); queued++; } catch (_) {}
+    try { await enqueue('shipping:sync-order', { orderId: o.id, attempt: 1, surfaceOnly: true }); queued++; } catch (_) {}
   }
   const failed = due.length - queued;
   return {

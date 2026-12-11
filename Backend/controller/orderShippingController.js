@@ -21,7 +21,7 @@ const { AddressQualityScore } = require('../model/addressQualityScoreModel.js');
 const { auditLog: orderAuditLog } = require('../services/orderService.js');
 const crypto = require('crypto');
 const { deferTransactionEffect, commitTransaction, rollbackTransaction } = require('../utils/transactionEffects.js');
-const { bookForwardShipment } = require('../services/forwardBookingAttemptService.js');
+const { bookForwardShipment, REVIEW_MESSAGE } = require('../services/forwardBookingAttemptService.js');
 const { applyShipmentTransition } = require('../services/shipmentTransitionService.js');
 
 // ── Shipping sync retry policy ──────────────────────────────────────────────
@@ -107,7 +107,9 @@ const {
 
 // Build the eligible courier list before booking. A manual pick is first, then
 // the monthly pincode choice, then the existing fallbacks. Advance only on a definitive rejection.
-async function autoSelectCourierWithFallback(order, provider, transaction = null, selected = null, recovery = null) {
+const BOOK_NOW_CARRIERS = ['delhivery', 'xpressbees', 'dtdc'];
+
+async function autoSelectCourierWithFallback(order, provider, transaction = null, selected = null, recovery = null, { surfaceOnly = false } = {}) {
   if (!order.ShippingAddress || !order.OrderItems) {
     const reloaded = await Order.findByPk(order.id, {
       transaction,
@@ -140,6 +142,9 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
     if (recovery) args.push(recovery.bookingError);
     const result = await module.exports.enhancedSyncSingleOrder(...args);
     if (result.success) {
+      if (surfaceOnly && !result.waybill) {
+        return { success: false, requiresReview: true, error: REVIEW_MESSAGE };
+      }
       logger.info(`[auto-courier] ${order.order_number}: booked with ${key}`);
       return { success: true, courier: result.courier || courier.logistics,
         selection: { courier: key, source, paymentMode: route.paymentMode, pickupPincode: route.from, deliveryPincode: route.to },
@@ -158,8 +163,12 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
   ]);
   if (rateReply.status === 'rejected') logger.warn(`[auto-courier] ${order.order_number}: rate check failed: ${rateReply.reason.message}`);
   if (matrixReply.status === 'rejected') logger.warn(`[auto-courier] ${order.order_number}: pincode check failed: ${matrixReply.reason.message}`);
-  const rates = rateReply.status === 'fulfilled' ? rateReply.value : [];
-  const matrix = matrixReply.status === 'fulfilled' ? matrixReply.value : null;
+  const allowed = (courier) => !surfaceOnly ||
+    (BOOK_NOW_CARRIERS.includes(courier.logistics) && courier.s_type === 'surface');
+  const rates = rateReply.status === 'fulfilled'
+    ? rateReply.value.filter((courier) => allowed(courier) && (!surfaceOnly || courier.serviceType))
+    : [];
+  const matrix = matrixReply.status === 'fulfilled' ? matrixReply.value.filter(allowed) : null;
   const rateByKey = new Map(rates.map((courier) => [courierKey(courier), courier]));
   const candidates = matrix === null ? rates : matrix.map((courier) => {
     const quoted = rateByKey.get(courierKey(courier));
@@ -170,7 +179,7 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
     logistics: String(selected.logistics || '').trim().toLowerCase(),
     s_type: String(selected.s_type || 'surface').trim().toLowerCase(),
   }) : null;
-  const firstCarriers = ['delhivery', 'shadowfax'];
+  const firstCarriers = surfaceOnly ? BOOK_NOW_CARRIERS : ['delhivery', 'shadowfax'];
   const quotedServices = orderIThinkOptions(rates.filter(courier =>
     (recovery || firstCarriers.includes(courier.logistics) || isPincodeCourier(route, courier)) && isQuotedIThinkService(courier, route)), route);
   const eligible = new Map();
@@ -210,7 +219,7 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
   }
 
   const shippingRoute = describeIThinkRoute(route);
-  if (matrix === null && !rates.length) {
+  if (matrix === null && (surfaceOnly ? rateReply.status === 'rejected' : !rates.length)) {
     return { success: false, permanent: false, error: `iThink could not confirm courier availability for ${shippingRoute}. Try booking again.` };
   }
   const attempted = [...tried].join(', ');
@@ -222,7 +231,9 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
       ? `No eligible iThink courier accepted ${shippingRoute}. Tried: ${attempted}.`
       : recovery?.skipCourier
         ? `iThink returned no other eligible courier service for ${shippingRoute}.`
-        : `iThink returned no eligible courier for ${shippingRoute}.`,
+        : surfaceOnly
+          ? `No eligible surface service for ${shippingRoute} from Delhivery, Xpressbees or DTDC.`
+          : `iThink returned no eligible courier for ${shippingRoute}.`,
   };
 }
 
@@ -1447,7 +1458,7 @@ module.exports.recoverIThinkBooking = async (req, res) => {
       attributes: ['id', 'status', 'shipping_waybill', 'tracking_number', 'shipping_sync_status', 'shipping_sync_error'],
     });
     if (!order) return res.status(404).json({ success: false, message: 'Order not found.' });
-    if (order.shipping_waybill || order.tracking_number || order.shipping_sync_status !== 'failed' ||
+    if (order.shipping_waybill || order.tracking_number || !['pending', 'failed'].includes(order.shipping_sync_status) ||
         !ITHINK_RECOVERY_ORDER_STATES.includes(order.status) ||
         !canRecoverIThinkBooking(order.shipping_sync_error) || isActiveIThinkRecovery(order.shipping_sync_error) || req.body.reviewedError !== order.shipping_sync_error) {
       return res.status(409).json({ success: false, message: 'The booking has changed or cannot be retried. Refresh the order and check iThink again.' });
@@ -1457,7 +1468,7 @@ module.exports.recoverIThinkBooking = async (req, res) => {
       where: {
         id: order.id, shipping_waybill: null,
         [Op.or]: [{ tracking_number: null }, { tracking_number: '' }],
-        shipping_sync_status: 'failed', status: { [Op.in]: ITHINK_RECOVERY_ORDER_STATES },
+        shipping_sync_status: order.shipping_sync_status, status: { [Op.in]: ITHINK_RECOVERY_ORDER_STATES },
         shipping_sync_error: order.shipping_sync_error,
       },
     });
@@ -1466,7 +1477,8 @@ module.exports.recoverIThinkBooking = async (req, res) => {
     try {
       await enqueue('shipping:sync-order', {
         orderId: order.id, auto: false,
-        ...(logistics ? { logistics, serviceType } : {}),
+        ...(logistics ? { logistics, serviceType }
+          : order.shipping_sync_status === 'pending' ? { surfaceOnly: true } : {}),
         recovery: { reviewedError: queuedError, reviewedBy: req.user?.id },
       }, { attempts: 3, backoff: { type: 'fixed', delay: 5000 }, requireProcessor: true });
     } catch (error) {
@@ -1509,7 +1521,7 @@ module.exports.syncSingleOrderWithShipping = async (req, res) => {
     // Mark "booking in progress" so the row shows Pending Sync, then hand the
     // actual courier booking to the shipping:sync-order worker (auto-selects the
     // best courier, retries on transient failure, records the AWB / error).
-    if (!await queueManualBooking(order)) {
+    if (!await queueManualBooking(order, { surfaceOnly: true })) {
       return res.status(409).json({ success: false, message: 'The booking changed. Refresh the order and check its current status.' });
     }
 
