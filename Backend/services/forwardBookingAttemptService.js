@@ -139,4 +139,4 @@ async function bookForwardShipment(order, provider, payload, { checkOnly = false
   return { success: false, requiresReview: true, message: result?.message || REVIEW_MESSAGE };
 }
 
-module.exports = { bookForwardShipment, getRecordedBookingWaybill };
+module.exports = { bookForwardShipment, getRecordedBookingWaybill, REVIEW_MESSAGE };

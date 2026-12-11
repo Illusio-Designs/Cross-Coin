@@ -608,3 +608,81 @@ test('the uploaded pincode preference is tried first, then an eligible fallback 
   expect(result.success).toBe(true);
   expect(choice.mock.calls.map((call) => call[4])).toEqual(['xpressbees', 'delhivery']);
 });
+
+test('Book now queues the surface-only policy', async () => {
+  const { Order } = require('../../model/orderModel.js');
+  const { enqueue } = require('../../services/integrationQueue.js');
+  enqueue.mockClear();
+  jest.spyOn(Order, 'findByPk').mockResolvedValue({ ...order, status: 'confirmed', shipping_sync_status: 'pending' });
+  jest.spyOn(Order, 'update').mockResolvedValue([1]);
+  const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+
+  await shipping.syncSingleOrderWithShipping({ params: { id: order.id } }, res);
+
+  expect(enqueue).toHaveBeenCalledWith('shipping:sync-order', {
+    orderId: order.id, auto: false, surfaceOnly: true,
+  }, expect.objectContaining({ requireProcessor: true }));
+  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ queued: true }));
+});
+
+test('surface-only booking awaits each response and only falls back to the three allowed services', async () => {
+  const { getSetting } = require('../../services/settingsHelper.js');
+  getSetting.mockResolvedValueOnce('363641').mockResolvedValueOnce('amazon').mockResolvedValueOnce('');
+  const rates = [
+    ['Amazon', 'Surface'], ['Delhivery', 'Air'], ['Shadowfax', 'Surface'],
+    ['Delhivery', 'Surface'], ['Xpressbees', 'Surface'], ['DTDC', 'Surface'],
+  ].map(([logistics, service_type]) => ({ logistics, service_type, cod: 'Y', rate: 80 }));
+  const provider = providerWith(rates);
+  let finish;
+  let start;
+  const firstStarted = new Promise(resolve => { start = resolve; });
+  const book = jest.spyOn(shipping, 'enhancedSyncSingleOrder')
+    .mockImplementationOnce(() => {
+      start();
+      return new Promise(resolve => { finish = resolve; });
+    })
+    .mockResolvedValueOnce(rejected)
+    .mockResolvedValueOnce({ success: true, waybill: '1234567890' });
+
+  const booking = shipping.autoSelectCourierWithFallback(order, provider, null, null, null, { surfaceOnly: true });
+  await firstStarted;
+  expect(book).toHaveBeenCalledTimes(1);
+  finish(rejected);
+  await expect(booking).resolves.toMatchObject({ success: true, result: { waybill: '1234567890' } });
+  expect(book.mock.calls.map(call => call.slice(4, 6))).toEqual([
+    ['delhivery', 'surface'], ['xpressbees', 'surface'], ['dtdc', 'surface'],
+  ]);
+});
+
+test('Book now keeps an unconfirmed response pending and a repeated job only checks for an AWB', async () => {
+  const { Order } = require('../../model/orderModel.js');
+  const { registerProcessor } = require('../../services/integrationQueue.js');
+  const { registerWorkers } = require('../../services/integrationQueueWorkers.js');
+  const provider = providerWith();
+  const state = { ...order, status: 'confirmed', shipping_sync_status: 'pending', shipping_sync_error: null };
+  jest.spyOn(Order, 'findByPk').mockImplementation(async () => ({ ...state }));
+  jest.spyOn(Order, 'update').mockImplementation(async (values) => {
+    Object.assign(state, values);
+    return [1];
+  });
+  jest.spyOn(shipping, 'resolveProviderForOrder').mockResolvedValue({ name: 'ithink', service: provider });
+  const lookup = jest.spyOn(shipping, 'checkExistingIThinkBooking').mockResolvedValue({ success: false });
+  const book = jest.spyOn(shipping, 'enhancedSyncSingleOrder').mockResolvedValue({
+    success: false, requiresReview: true, error: 'Provider timeout',
+  });
+  registerWorkers();
+  const processor = registerProcessor.mock.calls.find(([name]) => name === 'shipping:sync-order')[2];
+  const job = { data: { orderId: order.id, surfaceOnly: true } };
+
+  await expect(processor(job)).resolves.toMatchObject({ success: false, requiresReview: true });
+  expect(state).toMatchObject({
+    status: 'confirmed',
+    shipping_sync_status: 'pending',
+    shipping_sync_error: expect.stringContaining('iThink did not confirm an AWB'),
+    pickup_hold_until: null,
+  });
+  await expect(processor(job)).resolves.toMatchObject({ success: false, requiresReview: true });
+  expect(state.shipping_sync_status).toBe('pending');
+  expect(lookup).toHaveBeenCalledTimes(1);
+  expect(book).toHaveBeenCalledTimes(1);
+});

@@ -13,12 +13,13 @@
 const { registerProcessor } = require('./integrationQueue.js');
 const { logger } = require('../config/logging.js');
 const { Op } = require('sequelize');
+const { REVIEW_MESSAGE } = require('./forwardBookingAttemptService.js');
 const { ITHINK_RECOVERY_ORDER_STATES, canRecoverIThinkBooking, isActiveIThinkRecovery, isUnconfirmedIThinkBooking, makeRecoveryStatus, reviewedCourierKey } = require('./iThinkCourierRouting.js');
 
 function registerWorkers() {
   // ── shipping:sync-order ────────────────────────────────────────────
   const bookQueuedOrder = async (job) => {
-    const { orderId, logistics = null, serviceType = null, auto = false, recovery = null } = job.data;
+    const { orderId, logistics = null, serviceType = null, auto = false, recovery = null, surfaceOnly = false } = job.data;
     if (!orderId) throw new Error('orderId required');
 
     // Manual booking mode (default): skip only AUTO-origin jobs (the cron bulk
@@ -64,9 +65,9 @@ function registerWorkers() {
       shipping_sync_error: fullOrder.shipping_sync_error ?? null,
       shipping_sync_status: fullOrder.shipping_sync_status,
     };
-    const markFailed = (reason, park = false) => {
+    const recordBookingIssue = (reason, park = false, status = 'failed') => {
       const values = {
-        shipping_sync_status: 'failed',
+        shipping_sync_status: status,
         shipping_sync_error: String(reason || 'sync failed').slice(0, 1000),
         ...(park ? { shipping_sync_attempts: 999, pickup_hold_until: null } : {}),
       };
@@ -79,7 +80,7 @@ function registerWorkers() {
       return Order.update(values, { where: unchangedBooking }).catch(() => {});
     };
 
-    if (recovery && (auto || fullOrder.tracking_number || fullOrder.shipping_sync_status !== 'failed' ||
+    if (recovery && (auto || fullOrder.tracking_number || !['pending', 'failed'].includes(fullOrder.shipping_sync_status) ||
         !ITHINK_RECOVERY_ORDER_STATES.includes(fullOrder.status) ||
         !canRecoverIThinkBooking(fullOrder.shipping_sync_error) || recovery.reviewedError !== fullOrder.shipping_sync_error ||
         (/^iThink booking retry queued at /.test(recovery.reviewedError) && !isActiveIThinkRecovery(recovery.reviewedError)))) {
@@ -91,7 +92,8 @@ function registerWorkers() {
         const checked = await orderShippingController.checkExistingIThinkBooking(fullOrder);
         if (checked.success) return checked;
         await Order.update({
-          shipping_sync_status: 'failed', shipping_sync_attempts: 999, pickup_hold_until: null,
+          shipping_sync_status: fullOrder.shipping_sync_status === 'pending' ? 'pending' : 'failed',
+          shipping_sync_attempts: 999, pickup_hold_until: null,
         }, { where: { id: orderId, shipping_waybill: null, shipping_sync_error: error } });
       }
       return { success: false, requiresReview: true, error };
@@ -110,7 +112,7 @@ function registerWorkers() {
         if (holdUntil) {
           if (recovery) {
             const error = `Pickup is blocked on ${holdUntil}. Check iThink again when pickup is available.`;
-            await markFailed(error, true);
+            await recordBookingIssue(error, true);
             return { success: false, held: true, holdUntil, error };
           }
           let nextAllowed = null;
@@ -129,9 +131,9 @@ function registerWorkers() {
 
       const { service, name } = await orderShippingController.resolveProviderForOrder(fullOrder);
       let result;
-      if (recovery && name !== 'ithink') {
+      if ((recovery || surfaceOnly) && name !== 'ithink') {
         const error = 'This order is no longer assigned to iThink. Review the shipping provider.';
-        await markFailed(error, true);
+        await recordBookingIssue(error, true);
         return { success: false, error };
       }
       if (name === 'ithink') {
@@ -143,7 +145,7 @@ function registerWorkers() {
           const bookingError = makeRecoveryStatus('running', recovery.reviewedError, 'Checking and booking an eligible courier service.');
           const [claimed] = await Order.update({ shipping_sync_error: bookingError }, {
             where: {
-              id: orderId, shipping_waybill: null, [Op.or]: [{ tracking_number: null }, { tracking_number: '' }], shipping_sync_status: 'failed',
+              id: orderId, shipping_waybill: null, [Op.or]: [{ tracking_number: null }, { tracking_number: '' }], shipping_sync_status: fullOrder.shipping_sync_status,
               shipping_sync_error: recovery.reviewedError,
               status: { [Op.in]: ITHINK_RECOVERY_ORDER_STATES },
             },
@@ -154,6 +156,10 @@ function registerWorkers() {
           args.push({ bookingError, skipCourier: reviewedCourierKey(recovery.reviewedError) });
           logger.info(`[queue] iThink booking retry for ${fullOrder.order_number} confirmed by user ${recovery.reviewedBy ?? 'unknown'}`);
         }
+        if (surfaceOnly) {
+          if (!recovery) args.push(null);
+          args.push({ surfaceOnly: true });
+        }
         const booking = await orderShippingController.autoSelectCourierWithFallback(...args);
         result = booking.success ? booking.result : booking;
       } else {
@@ -161,11 +167,14 @@ function registerWorkers() {
       }
 
       if (result.held || result.action === 'skipped') {
-        if (recovery && result.error) await markFailed(result.error, true);
+        if (recovery && result.error) await recordBookingIssue(result.error, true);
         return result;
       }
       if (result.requiresReview) {
-        await markFailed(result.error, true);
+        const reason = surfaceOnly && !isUnconfirmedIThinkBooking(result.error)
+          ? REVIEW_MESSAGE
+          : result.error;
+        await recordBookingIssue(reason, true, surfaceOnly ? 'pending' : 'failed');
         logger.warn(`[queue] shipping:sync-order AWB unconfirmed for ${fullOrder.order_number}: ${result.error}`);
         try { require('./errorReporter.js').notify('📦 Booking needs review', [`Order ${fullOrder.order_number}`, result.error], { dedupeKey: `book-fail:${fullOrder.id}` }); } catch (_) {}
         return result;
@@ -174,20 +183,20 @@ function registerWorkers() {
       if (!result.success) {
         const err = result.error || 'Booking did not return an AWB.';
         if (recovery) {
-          await markFailed(err, true);
+          await recordBookingIssue(err, true);
           return { ...result, error: err };
         }
         // Permanent failures (bad address / non-serviceable pincode / no courier)
         // will never succeed on retry. Park the order and return WITHOUT throwing.
         if (result.permanent ?? orderShippingController.isPermanentShippingFailure(err)) {
-          await markFailed(err, true);
+          await recordBookingIssue(err, true);
           logger.warn(`[queue] shipping:sync-order gave up (permanent) — ${fullOrder.order_number}: ${err}`);
           try { require('./errorReporter.js').notify('📦 Courier booking failed', [`Order ${fullOrder.order_number}`, err, 'Review iThink courier availability or the order address.'], { dedupeKey: `book-fail:${fullOrder.id}` }); } catch (_) {}
           return { success: false, permanent: true, error: err };
         }
         // Transient — retry with backoff, but surface it as failed on the last try.
         if (isLastAttempt) {
-          await markFailed(err);
+          await recordBookingIssue(err);
           logger.warn(`[queue] shipping:sync-order FAILED after ${attempts} attempts — ${fullOrder.order_number}: ${err}`);
           try { require('./errorReporter.js').notify('📦 Courier booking failed', [`Order ${fullOrder.order_number}`, err, `Gave up after ${attempts} attempts.`], { dedupeKey: `book-fail:${fullOrder.id}` }); } catch (_) {}
         }
@@ -200,9 +209,9 @@ function registerWorkers() {
       // A thrown exception from the provider call (not a success:false result).
       // Surface it on the final attempt so the order never stays stuck.
       if (recovery) {
-        await markFailed(err.message || err, true);
+        await recordBookingIssue(err.message || err, true);
       } else if (isLastAttempt && fullOrder.shipping_sync_status !== 'failed') {
-        await markFailed(err.message || err);
+        await recordBookingIssue(err.message || err);
         logger.warn(`[queue] shipping:sync-order FAILED after ${attempts} attempts — ${fullOrder.order_number}: ${err.message || err}`);
         try { require('./errorReporter.js').notify('📦 Courier booking failed', [`Order ${fullOrder.order_number}`, err.message || String(err), `Gave up after ${attempts} attempts.`], { dedupeKey: `book-fail:${fullOrder.id}` }); } catch (_) {}
       }

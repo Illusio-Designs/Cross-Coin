@@ -78,9 +78,9 @@ function parseTab(v) {
 
 const orderWaybill = (row) => String(row.Shipment?.waybill || '').trim() || String(row.shipping_waybill || row.Shipment?.tracking_number || row.tracking_number || '').trim();
 
-const needsIThinkBookingReview = (error) => /partially saved|^iThink (?:did not confirm an AWB|issued AWB|booking retry )|^iThink returned no other eligible courier service/i.test(error || '');
+const needsIThinkBookingReview = (error) => /partially saved|saved part of the shipment|^iThink (?:did not confirm an AWB|issued AWB|booking retry )|^iThink returned no other eligible courier service/i.test(error || '');
 const recipientAddressUnavailable = /no shipping services available for (?:the )?recipient address/i;
-const isPincodeServiceabilityIssue = (error) => recipientAddressUnavailable.test(error || '') || /pincode serviceability error|(?:not|non)[\s-]*serviceable|unserviceable|no eligible ithink courier|no eligible courier|no other eligible courier service/i.test(error || '');
+const isPincodeServiceabilityIssue = (error) => recipientAddressUnavailable.test(error || '') || /pincode serviceability error|(?:not|non)[\s-]*serviceable|unserviceable|no eligible ithink courier|no eligible courier|no eligible surface service|no other eligible courier service/i.test(error || '');
 const hasPincodeServiceabilityIssue = (order) => isPincodeServiceabilityIssue(order.shipping_sync_error || order.Shipment?.sync_error);
 
 function pincodeServiceabilityNotice(order) {
@@ -1010,9 +1010,10 @@ const Orders = ({ initialTab } = {}) => {
         const recovery = bookingRecoveryStatus(row.shipping_sync_error);
         const bookingNeedsReview = pendingSync && needsIThinkBookingReview(row.shipping_sync_error || row.Shipment?.sync_error);
         const canRetryReviewedBooking = bookingNeedsReview && ['confirmed', 'processing'].includes(st) &&
-            row.shipping_sync_status === 'failed' && needsIThinkBookingReview(row.shipping_sync_error) &&
+            ['pending', 'failed'].includes(row.shipping_sync_status) && needsIThinkBookingReview(row.shipping_sync_error) &&
             !row.tracking_number && !row.Shipment?.tracking_number && !recovery?.active &&
             !/^iThink issued AWB /i.test(recovery?.reason || row.shipping_sync_error);
+        const awaitingAwb = bookingNeedsReview && row.shipping_sync_status === 'pending' && !recovery?.active;
         const ndr = row.ndr_case;
         const ret = row.open_return;
         const wa = row.last_whatsapp;
@@ -1022,8 +1023,9 @@ const Orders = ({ initialTab } = {}) => {
         else if (needsRtoVerification) issue = { tone: 'warn', tag: 'Verify receipt', text: 'Courier marked delivered back. Check the parcel and AWB.' };
         else if (bookingNeedsReview) issue = {
             tone: recovery?.active ? 'info' : 'warn',
-            tag: recovery?.active ? 'Booking retry' : isPincodeServiceabilityIssue(syncError) ? 'Not serviceable' : 'Booking review',
-            text: isPincodeServiceabilityIssue(syncError) ? pincodeServiceabilityNotice(row) : syncError,
+            tag: recovery?.active ? 'Booking retry' : awaitingAwb ? 'Booking pending' : isPincodeServiceabilityIssue(syncError) ? 'Not serviceable' : 'Booking review',
+            text: awaitingAwb ? 'Waiting for iThink to confirm an AWB. Check the booking before retrying.'
+                : isPincodeServiceabilityIssue(syncError) ? pincodeServiceabilityNotice(row) : syncError,
         };
         else if (syncError && pendingSync) issue = isPincodeServiceabilityIssue(syncError)
             ? { tone: 'warn', tag: 'Not serviceable', text: pincodeServiceabilityNotice(row) }
@@ -1062,7 +1064,7 @@ const Orders = ({ initialTab } = {}) => {
             disabled: true,
         };
         else if (bookingNeedsReview || (pendingSync && isPincodeServiceabilityIssue(syncError))) primary = {
-            label: bookingNeedsReview ? 'Review booking' : 'Custom booking',
+            label: awaitingAwb ? 'Check booking' : bookingNeedsReview ? 'Review booking' : 'Custom booking',
             onClick: () => openOrderDetails(row),
         };
         else if (pendingSync) primary = {
