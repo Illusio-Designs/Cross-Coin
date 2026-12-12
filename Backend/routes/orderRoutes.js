@@ -115,6 +115,20 @@ router.post('/labels/bulk-download',    isAuthenticated, isOrderManager, bulkDow
 router.post('/labels/:orderId/downloaded', isAuthenticated, isOrderManager, markLabelDownloaded);
 router.get('/labels/:orderId/download', isAuthenticated, isOrderManager, downloadLabel);
 router.put('/:id/shipping/sync',       isAuthenticated, isOrderManager, syncSingleOrderWithShipping);
+// A separate write URL lets a newer dashboard fail safely if it reaches a
+// worker version that still falls back to Air on the legacy booking routes.
+router.post('/:id/shipping/book', isAuthenticated, isOrderManager, (req, res) => {
+    switch (req.body?.action) {
+        case 'surface': return syncSingleOrderWithShipping(req, res);
+        case 'custom':
+            if (typeof req.body.logistics === 'string' && req.body.logistics.trim() && !req.body.auto) {
+                return syncWithCourier(req, res);
+            }
+            break;
+        case 'reviewed': return recoverIThinkBooking(req, res);
+    }
+    return res.status(400).json({ success: false, message: 'Choose a valid booking action.' });
+});
 router.post('/:id/shipping/check-booking', isAuthenticated, isOrderManager, checkIThinkBooking);
 router.post('/:id/shipping/recover',    isAuthenticated, isOrderManager, recoverIThinkBooking);
 router.get('/:id/shipping/couriers',   isAuthenticated, isOrderManager, getAvailableCouriers);

@@ -250,7 +250,7 @@ async function autoSelectCourierWithFallback(order, provider, transaction = null
     permanent: true,
     notServiceable: true,
     error: attempted
-      ? `No eligible iThink courier accepted ${shippingRoute}. Tried: ${attempted}.`
+      ? `No eligible ${surfaceOnly ? 'surface service' : 'iThink courier'} accepted ${shippingRoute}. Tried: ${attempted}.`
       : recovery?.skipCourier
         ? `iThink returned no other eligible courier service for ${shippingRoute}.`
         : surfaceOnly
@@ -590,7 +590,10 @@ module.exports.getShippingLabelForOrder = async (req, res) => {
 // now auto-selected per order from iThink's live rate/serviceability check
 // (see autoSelectCourierWithFallback), so there is no static list to return.
 module.exports.getShippingCouriers = async (req, res) => {
-  res.json({ couriers: [] });
+  res.set('Cache-Control', 'no-store').json({
+    couriers: [],
+    bookingPolicy: 'surface-only-v1',
+  });
 };
 
 // Cancel orders at the shipping provider (bulk). Routes each order to the
@@ -1499,8 +1502,7 @@ module.exports.recoverIThinkBooking = async (req, res) => {
     try {
       await enqueue('shipping:sync-order', {
         orderId: order.id, auto: false,
-        ...(logistics ? { logistics, serviceType }
-          : order.shipping_sync_status === 'pending' ? { surfaceOnly: true } : {}),
+        ...(logistics ? { logistics, serviceType } : { surfaceOnly: true }),
         recovery: { reviewedError: queuedError, reviewedBy: req.user?.id },
       }, { attempts: 3, backoff: { type: 'fixed', delay: 5000 }, requireProcessor: true });
     } catch (error) {
@@ -1727,6 +1729,7 @@ module.exports.syncWithCourier = async (req, res) => {
     if (!await queueManualBooking(order, {
       logistics: logistics || null,
       serviceType: logistics ? serviceType : null,
+      surfaceOnly: !logistics,
     })) {
       return res.status(409).json({ success: false, message: 'The booking changed. Refresh the order and check its current status.' });
     }

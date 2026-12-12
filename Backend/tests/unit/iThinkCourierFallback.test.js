@@ -541,7 +541,7 @@ test('the recovery endpoint requires confirmation for the current failed booking
   expect(queuedError).toMatch(/^iThink booking retry queued at .*Skipped service: delhivery\/surface\./);
   expect(update.mock.invocationCallOrder[0]).toBeLessThan(enqueue.mock.invocationCallOrder[0]);
   expect(enqueue).toHaveBeenCalledWith('shipping:sync-order', {
-    orderId: order.id, auto: false, recovery: { reviewedError: queuedError, reviewedBy: 7 },
+    orderId: order.id, auto: false, surfaceOnly: true, recovery: { reviewedError: queuedError, reviewedBy: 7 },
   }, expect.objectContaining({ requireProcessor: true }));
   current.shipping_sync_error = queuedError;
   await shipping.recoverIThinkBooking({ ...req, body: { confirmedNoShipment: true, reviewedError: queuedError } }, res);
@@ -726,4 +726,19 @@ test('Book now keeps an unconfirmed response pending and a repeated job only che
   expect(state.shipping_sync_status).toBe('pending');
   expect(lookup).toHaveBeenCalledTimes(1);
   expect(book).toHaveBeenCalledTimes(1);
+});
+
+test('an air-only pincode returns no eligible surface service without submitting a booking', async () => {
+  const provider = providerWith(
+    [{ logistics: 'Delhivery', service_type: 'Air', cod: 'Y', rate: 72 }],
+    { data: { 422010: { Delhivery: { Air: { cod: 'Y' } } } } },
+    { data: { 363641: { Delhivery: { Air: { pickup: 'Y' } } } } },
+  );
+  const book = jest.spyOn(shipping, 'enhancedSyncSingleOrder');
+  await expect(shipping.autoSelectCourierWithFallback(order, provider, null, null, null, { surfaceOnly: true }))
+    .resolves.toMatchObject({
+      success: false, permanent: true, notServiceable: true,
+      error: expect.stringContaining('No eligible surface service'),
+    });
+  expect(book).not.toHaveBeenCalled();
 });

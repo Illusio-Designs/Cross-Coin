@@ -223,6 +223,8 @@ const Orders = ({ initialTab } = {}) => {
     const [orderDetailRetry, setOrderDetailRetry] = useState(0);
     const [trackingBusy, setTrackingBusy] = useState(false);
     const [customBooking, setCustomBooking] = useState(null);
+    const [bookingPolicyReady, setBookingPolicyReady] = useState(false);
+    const [bookingPollUntil, setBookingPollUntil] = useState(0);
     const selectedOrderId = selectedOrder?.id;
 
     useEffect(() => {
@@ -532,13 +534,14 @@ const Orders = ({ initialTab } = {}) => {
     };
 
     const syncSingleOrder = async (orderId, orderNumber, reviewedError) => {
-        if (syncingOrders.has(orderId)) { showError('syncInProgress'); return; }
+        if (syncingOrders.has(orderId) || !bookingPolicyReady) return;
         try {
             setSyncingOrders(prev => new Set(prev).add(orderId));
             const result = reviewedError
                 ? await orderService.recoverIThinkBooking(orderId, reviewedError)
                 : await orderService.syncSingleOrderWithShipping(orderId);
             if (result.success) {
+                if (result.queued) setBookingPollUntil(Date.now() + 120_000);
                 if (reviewedError && result.bookingStatus) {
                     setOrders(prev => prev.map(row => row.id === orderId && !orderWaybill(row) &&
                         row.shipping_sync_error === reviewedError
@@ -548,7 +551,9 @@ const Orders = ({ initialTab } = {}) => {
                 showSuccess('orderSynced', result.message || `Booking requested for ${orderNumber}.`);
                 fetchOrders(currentPage, { silent: true }); fetchAllOrdersForStats();
             } else { showError('syncFailed', result.message || 'Failed to sync order'); }
-        } catch (error) { showError('syncFailed', error.message || error.error || 'Failed to sync order');
+        } catch (error) {
+            if (error.code === 'BOOKING_POLICY_UNAVAILABLE') setBookingPolicyReady(false);
+            showError('syncFailed', error.message || error.error || 'Failed to sync order');
         } finally {
             setSyncingOrders(prev => { const s = new Set(prev); s.delete(orderId); return s; });
         }
@@ -615,7 +620,7 @@ const Orders = ({ initialTab } = {}) => {
 
     const submitCustomBooking = async (order, booking) => {
         const choice = booking.couriers.find(courier => courier.logistics === booking.selected && courier.s_type === booking.mode);
-        if (!choice || booking.busy) return;
+        if (!choice || booking.busy || !bookingPolicyReady) return;
         const courier = { logistics: choice.logistics, s_type: choice.s_type };
         const reviewRequired = rowState(order).bookingNeedsReview;
         if (reviewRequired && !booking.confirmed) return;
@@ -625,11 +630,13 @@ const Orders = ({ initialTab } = {}) => {
                 ? await orderService.recoverIThinkBooking(order.id, order.shipping_sync_error, courier)
                 : await orderService.syncOrderWithCourier(order.id, courier);
             if (!result.success) throw new Error(result.message || 'Could not queue the booking.');
+            if (result.queued) setBookingPollUntil(Date.now() + 120_000);
             showSuccess('orderSynced', result.message);
             setCustomBooking(null);
             setOrderDetailRetry((count) => count + 1);
             fetchOrders(currentPage, { silent: true });
         } catch (error) {
+            if (error.code === 'BOOKING_POLICY_UNAVAILABLE') setBookingPolicyReady(false);
             setCustomBooking({ ...booking, busy: false, error: error.message || 'Could not queue the booking.' });
         }
     };
@@ -648,18 +655,13 @@ const Orders = ({ initialTab } = {}) => {
         try {
             const result = await orderService.confirmOrder(orderId);
             if (result.success) {
-                showSuccess('orderConfirmed', `Order ${orderNumber} confirmed — booking courier…`);
+                showSuccess('orderConfirmed', `Order ${orderNumber} confirmed.`);
                 highlightRow(orderId);
                 // Refresh orders + stats to reflect the new status — silent so the
                 // table doesn't blank to a skeleton while confirming.
                 await fetchOrders(currentPage, { silent: true });
                 await fetchAllOrdersForStats();
-                // Confirm now also BOOKS the courier (best available) in one step —
-                // the old standalone "Sync" button is gone. syncSingleOrder runs its
-                // own refresh + toasts and is non-fatal: if booking fails (e.g. no
-                // serviceable courier) the order stays confirmed and a "Pending Sync"
-                // retry button appears on the row.
-                await syncSingleOrder(orderId, orderNumber);
+                if (bookingPolicyReady) await syncSingleOrder(orderId, orderNumber);
             }
             else { showError('saveFailed', result.message || 'Failed to confirm order'); }
         } catch (error) { showError('saveFailed', error.message || 'Failed to confirm order'); }
@@ -848,12 +850,21 @@ const Orders = ({ initialTab } = {}) => {
         brandService.getAllBrands(true).then(r => { if (r.success) setBrands(r.data || []); }).catch(() => {});
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+    useEffect(() => {
+        let active = true;
+        orderService.getShippingCouriers().then(response => {
+            if (active) setBookingPolicyReady(response.bookingPolicy === 'surface-only-v1');
+        }).catch(() => {});
+        return () => { active = false; };
+    }, []);
+
     const hasActiveBookingRetry = orders.some(row => !orderWaybill(row) && bookingRecoveryStatus(row.shipping_sync_error)?.active);
     useEffect(() => {
         if (!liveUpdates || statusFilter === 'problems') return;
         let timer;
         let disposed = false;
         let lastCountsRefresh = Date.now();
+        const refreshDelay = () => hasActiveBookingRetry || bookingPollUntil > Date.now() ? 4000 : 60_000;
         const refresh = async () => {
             await fetchOrders(currentPage, { silent: true, background: true });
             if (disposed) return;
@@ -862,7 +873,7 @@ const Orders = ({ initialTab } = {}) => {
                 fetchLabelStats();
                 fetchDeskCounts();
             }
-            if (!timer) run(hasActiveBookingRetry ? 4000 : 60_000);
+            if (!timer) run(refreshDelay());
         };
         const run = (delay) => {
             clearTimeout(timer);
@@ -881,14 +892,14 @@ const Orders = ({ initialTab } = {}) => {
         };
         window.addEventListener('dashboard-order-created', onOrder);
         document.addEventListener('visibilitychange', onVisibility);
-        run(hasActiveBookingRetry ? 4000 : 60_000);
+        run(refreshDelay());
         return () => {
             disposed = true;
             clearTimeout(timer);
             window.removeEventListener('dashboard-order-created', onOrder);
             document.removeEventListener('visibilitychange', onVisibility);
         };
-    }, [brandFilter, currentPage, fetchDeskCounts, fetchLabelStats, fetchOrders, hasActiveBookingRetry, liveUpdates, statusFilter]);
+    }, [bookingPollUntil, brandFilter, currentPage, fetchDeskCounts, fetchLabelStats, fetchOrders, hasActiveBookingRetry, liveUpdates, statusFilter]);
 
     // Stats panel re-fetches when its date range changes
     useEffect(() => { fetchAllOrdersForStats(); }, [fetchAllOrdersForStats]);
@@ -1074,7 +1085,7 @@ const Orders = ({ initialTab } = {}) => {
             label: recovery?.active ? (recovery.stage === 'queued' ? 'Retry queued…' : 'Retry in progress…') : 'Booking…',
             disabled: true,
         };
-        else if (bookingNeedsReview || (pendingSync && isPincodeServiceabilityIssue(syncError))) primary = {
+        else if (bookingNeedsReview || (pendingSync && (!bookingPolicyReady || isPincodeServiceabilityIssue(syncError)))) primary = {
             label: awaitingAwb ? 'Check booking' : bookingNeedsReview ? 'Review booking' : 'Custom booking',
             onClick: () => openOrderDetails(row),
         };
@@ -1281,7 +1292,7 @@ const Orders = ({ initialTab } = {}) => {
                 onCancel={() => setCancelPrompt(null)}
             />
             <ConfirmModal
-                message={confirmPrompt ? `Are you sure you want to confirm order ${confirmPrompt.orderNumber}? This will trigger shipping provider sync.` : null}
+                message={confirmPrompt ? `Are you sure you want to confirm order ${confirmPrompt.orderNumber}?` : null}
                 title="Confirm order"
                 confirmLabel="Confirm order"
                 tone="primary"
@@ -1734,7 +1745,7 @@ const Orders = ({ initialTab } = {}) => {
                                     onClick={() => checkBooking(selectedOrder.id)}>
                                     {syncingOrders.has(selectedOrder.id) ? 'Checking iThink…' : 'Check iThink for AWB'}
                                 </Button>
-                                {rowState(selectedOrder).canRetryReviewedBooking && (
+                                {bookingPolicyReady && rowState(selectedOrder).canRetryReviewedBooking && (
                                     <Button variant="secondary" disabled={syncingOrders.has(selectedOrder.id)} onClick={() => {
                                         setIsViewModalOpen(false);
                                         setBookingRetryPrompt(selectedOrder);
@@ -1748,13 +1759,17 @@ const Orders = ({ initialTab } = {}) => {
                                 <div className="odm-card-title">Custom booking</div>
                                 <p>Delivery pincode {customBooking?.orderId === selectedOrder.id && customBooking.pincode
                                     ? customBooking.pincode : selectedOrder.ShippingAddress?.pincode || 'unavailable'}</p>
-                                {hasPincodeServiceabilityIssue(selectedOrder) && (
+                                {(!bookingPolicyReady || hasPincodeServiceabilityIssue(selectedOrder)) && (
                                     <a href="https://my.ithinklogistics.com/" target="_blank" rel="noopener noreferrer">Open iThink</a>
                                 )}
-                                <Button variant="secondary" loading={customBooking?.orderId === selectedOrder.id && customBooking.loading}
-                                    disabled={customBooking?.orderId === selectedOrder.id && customBooking.busy}
-                                    onClick={() => loadCustomBooking(selectedOrder)}>Check available couriers</Button>
-                                {customBooking?.orderId === selectedOrder.id && !customBooking.loading && (
+                                {bookingPolicyReady ? (
+                                    <Button variant="secondary" loading={customBooking?.orderId === selectedOrder.id && customBooking.loading}
+                                        disabled={customBooking?.orderId === selectedOrder.id && customBooking.busy}
+                                        onClick={() => loadCustomBooking(selectedOrder)}>Check available couriers</Button>
+                                ) : (
+                                    <p>Booking from OBZUS is unavailable. Check for an existing AWB in iThink before booking a Surface courier there.</p>
+                                )}
+                                {bookingPolicyReady && customBooking?.orderId === selectedOrder.id && !customBooking.loading && (
                                     <>
                                         {customBooking.error && <p role="alert">{customBooking.error}</p>}
                                         {!customBooking.error || customBooking.couriers.length ? (
