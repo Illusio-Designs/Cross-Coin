@@ -3,7 +3,7 @@
 const express = require('express');
 const multer  = require('multer');
 const { authenticate, isAdmin } = require('../middleware/authMiddleware.js');
-const { auditGhostAwbs, rowsToCsv } = require('../services/ghostAwbAuditService.js');
+const { auditGhostAwbs, rowsToCsv, AuditInputError } = require('../services/ghostAwbAuditService.js');
 const { logger } = require('../config/logging.js');
 
 const router = express.Router();
@@ -34,8 +34,9 @@ router.post('/audit', authenticate, isAdmin, csvUpload.single('file'), async (re
     const result = await auditGhostAwbs(req.file.buffer);
     res.json({ success: true, ...result });
   } catch (error) {
+    if (error instanceof AuditInputError) return res.status(400).json({ success: false, message: error.message });
     logger.error('[ghost-awb] audit failed:', error.message);
-    res.status(500).json({ success: false, message: 'Audit failed: ' + error.message });
+    res.status(500).json({ success: false, message: 'Could not compare the report with the orders database.' });
   }
 });
 
@@ -53,8 +54,9 @@ router.post('/export', authenticate, isAdmin, csvUpload.single('file'), async (r
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send('\uFEFF' + csv); // BOM so Excel opens in UTF-8 correctly
   } catch (error) {
+    if (error instanceof AuditInputError) return res.status(400).json({ success: false, message: error.message });
     logger.error('[ghost-awb] export failed:', error.message);
-    res.status(500).json({ success: false, message: 'Export failed: ' + error.message });
+    res.status(500).json({ success: false, message: 'Could not export the audit results.' });
   }
 });
 
