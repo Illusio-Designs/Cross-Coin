@@ -570,6 +570,20 @@ export const pickupScheduleService = {
   },
 };
 
+async function bookOrderWithShippingPolicy(orderId, booking) {
+  try {
+    return (await adminApi.post(`/api/orders/${orderId}/shipping/book`, booking, { timeout: 30000 })).data;
+  } catch (error) {
+    if (error.response?.status === 404) {
+      const message = error.response.data?.message;
+      if (message !== 'Order not found' && message !== 'Order not found.') {
+        throw Object.assign(new Error('OBZUS booking is unavailable. Open Custom booking to book directly in iThink.'), { code: 'BOOKING_POLICY_UNAVAILABLE' });
+      }
+    }
+    throw error.response?.data || error;
+  }
+}
+
 export const orderService = {
   searchManualOrderProducts: async (brand, search, signal) => {
     const { data } = await adminApi.get('/api/products/catalog', {
@@ -685,16 +699,7 @@ export const orderService = {
 
   // Sync single order with Shipping
   syncSingleOrderWithShipping: async (orderId) => {
-    try {
-      const response = await adminApi.put(
-        `/api/orders/${orderId}/shipping/sync`,
-        {},
-        { timeout: 30000 }
-      );
-      return response.data;
-    } catch (error) {
-      throw error.response?.data || error.message;
-    }
+    return bookOrderWithShippingPolicy(orderId, { action: 'surface' });
   },
 
   checkIThinkBooking: async (orderId) => {
@@ -710,13 +715,9 @@ export const orderService = {
   },
 
   recoverIThinkBooking: async (orderId, reviewedError, courier) => {
-    try {
-      return (await adminApi.post(`/api/orders/${orderId}/shipping/recover`, {
-        confirmedNoShipment: true, reviewedError, ...courier,
-      })).data;
-    } catch (error) {
-      throw error.response?.data || error;
-    }
+    return bookOrderWithShippingPolicy(orderId, {
+      confirmedNoShipment: true, reviewedError, ...courier, action: 'reviewed',
+    });
   },
 
   // Courier updates log — params: { page, pageSize, filter: all|problems|unmatched, q, brandId }.
@@ -1051,12 +1052,7 @@ export const orderService = {
 
   // Sync order with a selected courier
   syncOrderWithCourier: async (orderId, courierData) => {
-    try {
-      const response = await adminApi.post(`/api/orders/${orderId}/sync-with-courier`, courierData, { timeout: 30000 });
-      return response.data;
-    } catch (error) {
-      throw error.response?.data || error.message;
-    }
+    return bookOrderWithShippingPolicy(orderId, { ...courierData, action: 'custom' });
   },
 
   // Generate label for order
