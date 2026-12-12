@@ -5,8 +5,10 @@ import Pagination from '../../../components/ui/Pagination';
 import StatusPill from '../../../components/ui/StatusPill';
 import { Button } from '../../../components/base/buttons/button';
 import { adminApi } from '../../../services';
+import { auditGhostAwbs, rowsToCsv } from '../../../utils/ghostAwbAudit.mjs';
 
 const PAGE_SIZE = 50;
+const MAX_CSV_BYTES = 10 * 1024 * 1024;
 
 const CATEGORIES = {
   ghost_awb: { label: 'Ghost AWB', tone: 'problem' },
@@ -33,7 +35,8 @@ const COLUMNS = [
 
 export default function GhostAwbAudit() {
   const [file, setFile] = useState(null);
-  const [busy, setBusy] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(null);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all');
@@ -44,32 +47,40 @@ export default function GhostAwbAudit() {
     setPage(1);
   };
 
-  async function run(mode) {
+  async function runAudit() {
     if (!file || busy) return;
-    setBusy(mode);
     setError('');
-    if (mode === 'audit') setResult(null);
-    try {
-      const form = new FormData();
-      form.append('file', file);
-      const { data } = await adminApi.post(`/api/admin/ghost-awb/${mode}`, form,
-        mode === 'export' ? { responseType: 'blob' } : {});
-      if (mode === 'audit') {
-        selectFilter('all');
-        setResult(data);
-      } else {
-        const url = URL.createObjectURL(data);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `ghost-awb-audit-${new Date().toISOString().slice(0, 10)}.csv`;
-        link.click();
-        URL.revokeObjectURL(url);
-      }
-    } catch (requestError) {
-      setError(requestError.response?.data?.message || (mode === 'audit' ? 'Could not run the audit.' : 'Could not export the audit.'));
-    } finally {
-      setBusy(null);
+    setResult(null);
+    setProgress(null);
+    if (file.size > MAX_CSV_BYTES) {
+      setError('Choose a CSV up to 10 MB.');
+      return;
     }
+    setBusy(true);
+    try {
+      const report = await auditGhostAwbs(await file.text(), async params => {
+        const { data } = await adminApi.get('/api/orders', { params });
+        return data;
+      }, setProgress);
+      selectFilter('all');
+      setResult(report);
+    } catch (requestError) {
+      const { data, status } = requestError.response || {};
+      setError(status === 429 ? 'The Orders API is busy. Wait a minute and run the audit again.'
+        : data?.message || requestError.message || 'Could not run the audit.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function downloadAudit() {
+    const csv = new Blob(['\uFEFF', rowsToCsv(result.rows)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(csv);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `ghost-awb-audit-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
   const rows = (result?.rows || []).filter(row => filter === 'all'
@@ -91,17 +102,20 @@ export default function GhostAwbAudit() {
               onFiles={files => { setFile(files[0] || null); setResult(null); setError(''); }}>
               Choose CSV
             </FileChooser>
-            <Button onClick={() => run('audit')} disabled={!file || !!busy}>
-              {busy === 'audit' ? 'Running audit…' : 'Run audit'}
+            <Button onClick={runAudit} disabled={!file || !!busy}>
+              {busy ? 'Running audit…' : 'Run audit'}
             </Button>
             {result && (
-              <Button variant="secondary" onClick={() => run('export')} disabled={!!busy}>
-                {busy === 'export' ? 'Preparing CSV…' : 'Download CSV'}
+              <Button variant="secondary" onClick={downloadAudit}>
+                Download CSV
               </Button>
             )}
           </>
         }
       />
+      {busy && progress && (
+        <p role="status">Checking orders · {progress.matched} of {progress.total} references found</p>
+      )}
       {error && <p role="alert">{error}</p>}
       {result && (
         <>
